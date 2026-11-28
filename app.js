@@ -3,9 +3,9 @@ const $ = s => document.querySelector(s)
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : n ?? ''
 const ic = (name, cls = 'i') => `<svg class="${cls}"><use href="#i-${name}"/></svg>`
-const SRC = { thunderstore: 'Thunderstore', modrinth: 'Modrinth', curseforge: 'CurseForge', nexus: 'Nexus Mods', gamebanana: 'GameBanana', workshop: 'Steam Workshop', terraria: 'tModLoader' }
+const SRC = { thunderstore: 'Thunderstore', modrinth: 'Modrinth', curseforge: 'CurseForge', nexus: 'Nexus Mods', gamebanana: 'GameBanana', workshop: 'Steam Workshop', steam: 'Steam Workshop', modio: 'mod.io', terraria: 'tModLoader' }
 const TERRARIA = { name: 'Terraria', icon: 'https://cdn.cloudflare.steamstatic.com/steam/apps/1281930/header.jpg', banner: 'https://cdn.cloudflare.steamstatic.com/steam/apps/1281930/header.jpg' }
-const PICK_TYPES = ['thunderstore', 'curseforge', 'nexus', 'gamebanana']
+const PICK_TYPES = ['thunderstore', 'curseforge', 'nexus', 'gamebanana', 'steam', 'modio']
 let profiles = [], cur = null, tab = 'browse', page = 1, timer, updates = {}, picked = null
 const gameCache = {}
 if (window.platform === 'darwin') document.body.classList.add('mac')
@@ -16,7 +16,7 @@ const toast = (msg, err, action) => {
   t.className = 'toast' + (err ? ' err' : '')
   t.innerHTML = ic(err ? 'alert' : 'check') + `<span>${esc(msg)}</span>`
   if (action) { const b = document.createElement('button'); b.textContent = action.label; b.onclick = () => { t.remove(); action.fn() }; t.append(b) }
-  $('#toasts').append(t); setTimeout(() => t.remove(), err ? 8000 : action ? 7000 : 3500)
+  $('#toasts').append(t); setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 200) }, err ? 8000 : action ? 7000 : 3500)
 }
 const run = async fn => {
   try { return await fn() } catch (e) { const m = e.message.replace(/^Error invoking remote method '\w+': (Error: )?/, ''); m === 'Stopped' ? toast('Cancelled') : toast(m, true) }
@@ -25,7 +25,7 @@ const run = async fn => {
 let profileOrder = []
 const sortProfiles = () => { const r = id => { const i = profileOrder.indexOf(id); return i < 0 ? 1e9 : i }; profiles.sort((a, b) => r(a.id) - r(b.id)) }
 const setProfile = p => { profiles = profiles.map(x => x.id === p.id ? p : x); if (cur?.id === p.id) cur = p }
-const defSrc = p => ({ modrinth: 'modrinth', terraria: 'workshop' })[p.type] || p.type
+const defSrc = p => ({ modrinth: 'modrinth', terraria: 'workshop', steam: 'workshop' })[p.type] || p.type
 const curSrc = () => cur.type === 'modrinth' ? $('#src').value : defSrc(cur)
 const srcOf = m => m.src || defSrc(cur)
 const warn = p => p?.warn?.forEach(w => toast(w, true))
@@ -48,6 +48,8 @@ const SITE = 'https://v3rkku1.github.io/mod-manager/', LINK = SITE + 'join.html#
 let selected = new Set()
 let setupLeft = 0, running = new Set(), status = {}, filterCache = {}, chips = new Set(), pages = 1, remembering = true
 
+// Profile / tab switches cross-fade (View Transitions); off with Settings → Animations.
+const fade = fn => document.startViewTransition && document.documentElement.dataset.motion !== 'off' ? document.startViewTransition(fn) : fn()
 function render() {
   renderRail()
   $('#app').classList.toggle('empty', !cur)
@@ -267,11 +269,12 @@ $('#rail').onclick = e => {
   if (b.id === 'add') return openNew()
   if (b.id === 'friendsBtn') return openFriends()
   if (b.id === 'settings') return openSettings(setupLeft ? 'setup' : 'appearance')
-  cur = profiles.find(p => p.id === b.dataset.id); tab = 'browse'; $('#q').value = ''; chips.clear(); $('#section').value = ''; render()
+  cur = profiles.find(p => p.id === b.dataset.id); tab = 'browse'; $('#q').value = ''; chips.clear(); $('#section').value = ''; fade(render)
 }
 $('#tabs').onclick = e => {
   const b = e.target.closest('[data-tab]'); if (!b) return
-  tab = b.dataset.tab; render()
+  if (b.dataset.tab === tab) return
+  tab = b.dataset.tab; fade(render)
   if (tab === 'installed' && !updates[cur.id] && cur.mods.length) checkUpdates(true)
 }
 $('#q').oninput = () => { clearTimeout(timer); timer = setTimeout(() => search(), 300) }
@@ -352,9 +355,10 @@ $('#list').onclick = async e => {
   const remove = act === 'remove' || (act === 'toggle' && b.classList.contains('done'))
   const was = remove && cur.mods.find(m => m.id === modId)
   const html = b.innerHTML
-  b.disabled = true
+  b.disabled = true; el.classList.add('busy')
   b.innerHTML = `${ic('refresh', 'i spin')} ${act === 'update' ? 'Updating' : remove ? 'Removing' : 'Installing'}…`
   const p = act === 'update' ? await fm(await run(() => api.update(id, modId))) : remove ? await run(() => api.uninstall(id, modId)) : await doInstall(src, modId)
+  el.classList.remove('busy')
   if (!p) return b.disabled = false, b.innerHTML = html
   if (act === 'update') delete updates[id]?.[modId], warn(p)
   if (was && was.src !== 'local') toast(`Removed ${was.name}`, false, { label: 'Undo', fn: async () => { const q = await doInstall(srcOf(was), was.id, was.vid ?? was.version); if (q && cur?.id === id) render() } })
@@ -561,7 +565,7 @@ const lookFrom = f => ({ theme: f.elements.theme.value || 'midnight', accent: f.
   scale: +f.elements.scale.value || 100, motion: f.elements.motion.checked, descs: f.elements.descs.checked })
 async function openSettings(section = 'appearance') {
   const s = await api.getSettings(), f = $('#settingsForm'), el = f.elements
-  el.curseforgeKey.value = s.curseforgeKey || ''; el.nexusKey.value = s.nexusKey || ''; el.nxmHandler.checked = !!s.nxmHandler
+  el.curseforgeKey.value = s.curseforgeKey || ''; el.modioKey.value = s.modioKey || ''; el.nexusKey.value = s.nexusKey || ''; el.nxmHandler.checked = !!s.nxmHandler
   el.msClientId.value = s.msClientId || ''; el.prismPath.value = s.prismPath || ''; el.launcher.value = s.launcher || 'official'; el.customCmd.value = s.customCmd || ''; el.autoStart.checked = !!s.autoStart; el.updateMode.value = s.updateMode || (s.autoUpdate === false ? 'manual' : 'auto'); el.hardlink.checked = s.deployMode === 'hardlink'; el.rememberLast.checked = s.rememberLast !== false
   el.githubToken.value = s.githubToken || ''; el.modrinthToken.value = s.modrinthToken || ''; el.maxMem.value = s.launch?.maxMem || ''
   el.theme.value = look.theme; el.density.value = look.density; el.scale.value = look.scale; el.motion.checked = look.motion; el.descs.checked = look.descs
@@ -582,7 +586,7 @@ $('#settingsDlg').addEventListener('close', () => { if (!lookSaved) applyLook(lo
 $('#settingsForm').onsubmit = async e => {
   e.preventDefault()
   const f = e.target, el = f.elements, l = lookFrom(f)
-  if (await run(() => api.saveSettings({ curseforgeKey: el.curseforgeKey.value.trim(), nexusKey: el.nexusKey.value.trim(), nxmHandler: el.nxmHandler.checked,
+  if (await run(() => api.saveSettings({ curseforgeKey: el.curseforgeKey.value.trim(), modioKey: el.modioKey.value.trim(), nexusKey: el.nexusKey.value.trim(), nxmHandler: el.nxmHandler.checked,
     msClientId: el.msClientId.value.trim(), prismPath: el.prismPath.value.trim(), launcher: el.launcher.value, customCmd: el.customCmd.value.trim(), autoStart: el.autoStart.checked, updateMode: el.updateMode.value, deployMode: el.hardlink.checked ? 'hardlink' : 'copy', rememberLast: el.rememberLast.checked,
     githubToken: el.githubToken.value.trim(), modrinthToken: el.modrinthToken.value.trim(), launch: { maxMem: el.maxMem.value }, ...l }))) {
     look = l; lookSaved = true; applyLook(look); $('#settingsDlg').close(); toast('Settings saved'); Object.keys(gameCache).forEach(k => delete gameCache[k]); searchCache.clear()
@@ -600,14 +604,14 @@ async function showGames() {
     $('#games').innerHTML = t === 'gamebanana' && text.length < 2 ? '<p class="muted">Type a game name to search GameBanana</p>' : '<p class="muted">Loading games…</p>'
     if (t === 'gamebanana' && text.length < 2) return
     list = await run(() => api.games(t, local ? '' : text))
-    if (newType() !== t) return
-    if (!list) return $('#games').innerHTML = `<p class="muted">${t === 'curseforge' ? 'Add your CurseForge API key in Settings first.' : 'Could not load games.'}</p>`
+    if (newType() !== t || (!local && $('#gameQ').value.trim() !== text)) return // a newer search is running
+    if (!list) return $('#games').innerHTML = `<p class="muted">${t === 'curseforge' ? 'Add your CurseForge API key in Settings first.' : t === 'modio' ? 'Add your mod.io API key in Settings → Mod sites first.' : 'Could not load games.'}</p>`
     if (local) gameCache[t] = list
   }
   if (local) list = list.filter(g => g.name.toLowerCase().includes(text.toLowerCase()))
   $('#games').innerHTML = list.map(g =>
     `<button type="button" class="game ${g.wide ? 'wide' : ''} ${g.id === picked?.id ? 'on' : ''}" data-id="${esc(g.id)}"><img src="${esc(g.cover || g.icon)}" alt="" loading="lazy"><span>${esc(g.name)}</span></button>`
-  ).join('') || '<p class="muted">No games found</p>'
+  ).join('') || `<p class="muted">${t === 'steam' && !text ? 'Type a game name to search Steam' : 'No games found'}</p>`
   $('#games').list = list
 }
 let gameTimer
@@ -1694,3 +1698,6 @@ async function socialTick() {
   if (on) loadFriends()
 }
 setTimeout(socialTick, 6000); setInterval(socialTick, 2 * 60e3)
+
+// Images fade in once loaded instead of popping in (and broken ones stay hidden).
+document.addEventListener('load', e => e.target.tagName === 'IMG' && e.target.classList.add('ld'), true)

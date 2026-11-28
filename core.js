@@ -10,9 +10,9 @@ const Social = require('./social')
 
 const TS = 'https://thunderstore.io', MR = 'https://api.modrinth.com/v2'
 // Which sites each profile type can install from; first is the default.
-const SOURCES = { thunderstore: ['thunderstore'], modrinth: ['modrinth', 'curseforge'], curseforge: ['curseforge'], nexus: ['nexus'], gamebanana: ['gamebanana'], terraria: ['workshop'] }
-const ID = { thunderstore: /^[\w.-]+-\w+$/, modrinth: /^\w+$/, curseforge: /^\d+$/, nexus: /^\d+$/, gamebanana: /^\d+$/, workshop: /^\d+$/ }
-const GAME = { thunderstore: /^[\w-]+$/, curseforge: /^\d+$/, nexus: /^\w+$/, gamebanana: /^\d+$/, terraria: /^terraria$/ }
+const SOURCES = { steam: ['workshop'], modio: ['modio'], thunderstore: ['thunderstore'], modrinth: ['modrinth', 'curseforge'], curseforge: ['curseforge'], nexus: ['nexus'], gamebanana: ['gamebanana'], terraria: ['workshop'] }
+const ID = { thunderstore: /^[\w.-]+-\w+$/, modrinth: /^\w+$/, curseforge: /^\d+$/, nexus: /^\d+$/, gamebanana: /^\d+$/, workshop: /^\d+$/, modio: /^\d+$/ }
+const GAME = { steam: /^\d+$/, modio: /^\d+$/, thunderstore: /^[\w-]+$/, curseforge: /^\d+$/, nexus: /^\w+$/, gamebanana: /^\d+$/, terraria: /^terraria$/ }
 const VER = /^[\w.+-]+$/
 const CONFIG_DIR = { thunderstore: 'BepInEx/config', modrinth: 'config', terraria: 'ModConfigs' }
 // tModLoader keeps mods in Documents (or OneDrive Documents) on Windows.
@@ -60,14 +60,16 @@ function gamePid(dir) {
 const killTree = pid => process.platform === 'win32' ? spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }) : process.kill(pid)
 
 // Steam libraries -> installed games, from libraryfolders.vdf + appmanifest_*.acf (Windows only).
-function steamGames() {
+function steamLibs() {
   if (process.platform !== 'win32') return []
   let root = 'C:\\Program Files (x86)\\Steam'
   try { root = execFileSync('reg', ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath']).toString().match(/SteamPath\s+REG_SZ\s+(.+)/)[1].trim() } catch {}
   let vdf = ''
   try { vdf = fs.readFileSync(path.join(root, 'steamapps', 'libraryfolders.vdf'), 'utf8') } catch {}
-  const libs = new Set([root, ...[...vdf.matchAll(/"path"\s+"(.+?)"/g)].map(m => m[1].replace(/\\\\/g, '\\'))].map(l => path.normalize(l)))
-  return [...libs].flatMap(lib => {
+  return [...new Set([root, ...[...vdf.matchAll(/"path"\s+"(.+?)"/g)].map(m => m[1].replace(/\\\\/g, '\\'))].map(l => path.normalize(l)))]
+}
+function steamGames() {
+  return steamLibs().flatMap(lib => {
     const dir = path.join(lib, 'steamapps')
     try {
       return fs.readdirSync(dir).filter(f => /^appmanifest_\d+\.acf$/.test(f)).map(f => {
@@ -147,7 +149,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
   const autoPub = {}, groupT = {}, inGroupSync = {}
   const social = Social(() => settings().githubToken)
   const shareRev = p => crypto.createHash('sha1').update(JSON.stringify(shareData(p))).digest('hex')
-  const ctx = { files, settings, dataDir: path.join(root, '..') }
+  const ctx = { files, settings, dataDir: path.join(root, '..'), steamLibs, steamGames }
   const S = Object.fromEntries(Object.keys(ID).map(k => [k, require(`./sources/${k}`)(ctx)]))
   const srcOf = (p, m) => m.src || SOURCES[p.type][0]
   const vidOf = m => m.vid ?? m.version
@@ -815,7 +817,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
     const p = load(pid), base = path.join(dir(pid), 'files'), used = new Set(p.mods.map(m => m.stage).filter(Boolean))
     if (p.pendingFomod) used.add(`.fomod-${p.pendingFomod.stage}`)
     const du = async d => { let n = 0; for (const f of await fs.promises.readdir(d, { recursive: true, withFileTypes: true }).catch(() => [])) if (f.isFile()) n += (await fs.promises.stat(path.join(f.parentPath ?? f.path, f.name)).catch(() => ({ size: 0 }))).size; return n }
-    const orphans = fs.existsSync(base) ? fs.readdirSync(base, { withFileTypes: true }).filter(d => d.isDirectory() && !used.has(d.name) && /^(\.fomod-|(thunderstore|modrinth|curseforge|nexus|gamebanana|workshop|local)-)/.test(d.name)).map(d => d.name) : []
+    const orphans = fs.existsSync(base) ? fs.readdirSync(base, { withFileTypes: true }).filter(d => d.isDirectory() && !used.has(d.name) && /^(\.fomod-|(thunderstore|modrinth|curseforge|nexus|gamebanana|workshop|modio|local)-)/.test(d.name)).map(d => d.name) : []
     const sizes = await Promise.all(orphans.map(o => du(path.join(base, o))))
     return { total: await du(dir(pid)), mods: await du(base), orphans, orphanSize: sizes.reduce((a, b) => a + b, 0) }
   }
@@ -857,13 +859,13 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
       if ('updateMode' in patch && !['auto', 'ask', 'manual'].includes(patch.updateMode)) delete patch.updateMode
       if ('profileOrder' in patch && !(Array.isArray(patch.profileOrder) && patch.profileOrder.length < 1000 && patch.profileOrder.every(x => typeof x === 'string' && /^\w+$/.test(x)))) delete patch.profileOrder
       if ('presence' in patch) patch.presence = !!patch.presence
-      const pick = ['presence', 'profileOrder', 'curseforgeKey', 'nexusKey', 'nxmHandler', 'modrinthToken', 'msClientId', 'githubToken', 'prismPath', 'launcher', 'customCmd', 'autoStart', 'autoUpdate', 'updateMode', 'tunnel', 'deployMode', ...Object.keys(LOOK)].filter(k => k in patch)
+      const pick = ['presence', 'profileOrder', 'modioKey', 'curseforgeKey', 'nexusKey', 'nxmHandler', 'modrinthToken', 'msClientId', 'githubToken', 'prismPath', 'launcher', 'customCmd', 'autoStart', 'autoUpdate', 'updateMode', 'tunnel', 'deployMode', ...Object.keys(LOOK)].filter(k => k in patch)
       return setSettingsRaw({ ...Object.fromEntries(pick.map(k => [k, patch[k]])), ...(patch.launch ? { launch: cleanLaunch(patch.launch) } : {}) })
     },
 
-    games: (type, text) => S[type].games(text),
+    games: (type, text) => S[SOURCES[type][0]].games(text),
     search: (pid, src, text = '', page = 1, opts = {}) => S[src].search(load(pid), text, page, opts),
-    details: async (pid, src, id) => { const p = load(pid); return { ...await S[src].details(p, id), url: S[src].url(p, id) } },
+    details: async (pid, src, id) => { const p = load(pid); return { ...await S[src].details(p, id), url: await S[src].url(p, id) } },
     pageUrl: (pid, src, id) => S[src].url(load(pid), id),
 
     install,
@@ -908,7 +910,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
 
     findGame: id => {
       const p = load(id)
-      let found = p.type === 'modrinth' ? fs.existsSync(minecraftDir()) && minecraftDir() : p.type === 'terraria' ? tmlDir() : null
+      let found = p.type === 'modrinth' ? fs.existsSync(minecraftDir()) && minecraftDir() : p.type === 'terraria' ? tmlDir() : p.type === 'steam' ? steamGames().find(g => g.appid === p.game)?.dir : null
       if (!found && p.type === 'terraria') throw new Error('tModLoader folder not found — start tModLoader once, or pick Documents/My Games/Terraria/tModLoader')
       if (!found) {
         const games = allGames(), n = norm(p.gameName || p.game)
@@ -930,6 +932,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
       }
       const steamRun = appid => run('explorer.exe', [args ? `steam://run/${appid}//${args}/` : `steam://rungameid/${appid}`])
       if (p.type === 'terraria') return steamRun(1281930)
+      if (p.type === 'steam') return steamRun(p.game)
       const t = path.normalize(p.target || '').toLowerCase()
       const g = t && allGames().find(g => (t + path.sep).startsWith(path.normalize(g.dir).toLowerCase() + path.sep))
       if (!g) throw new Error('Game not found in Steam, Epic or GOG — start it yourself')

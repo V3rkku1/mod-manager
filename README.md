@@ -1,6 +1,6 @@
 # Mod Manager
 
-Windows mod manager with a Discord-style UI and one-paste profile sharing. Sources: **Thunderstore**, **Terraria** (tModLoader, Steam Workshop), **Minecraft** (Modrinth mods + modpacks, CurseForge), **CurseForge**, **Nexus Mods**, **GameBanana**.
+Windows mod manager with a Discord-style UI and one-paste profile sharing. Sources: **Thunderstore**, **Steam Workshop** (any game), **mod.io**, **Terraria** (tModLoader, Steam Workshop), **Minecraft** (Modrinth mods + modpacks, CurseForge), **CurseForge**, **Nexus Mods**, **GameBanana**.
 
 **First time? See [SETUP.md](SETUP.md)** (also in the app: Settings → Setup).
 
@@ -139,6 +139,14 @@ Microsoft requires every launcher to have its own app ID:
 
 - **CurseForge**: free key from console.curseforge.com.
 - **Nexus Mods**: personal key from Account → API access. Premium accounts download directly; free accounts turn on "Handle Nexus Mod Manager Download buttons" and click that button on the Nexus site.
+
+## Steam Workshop (any game)
+
++ → Steam Workshop → pick a game (your installed Steam games are listed; type to search the store). Browse and install Workshop items; each one goes into its own folder (`<item id>/`) in the target folder, so point the target at the game's mods folder. Downloads come from Steam itself if you subscribed there, otherwise from Valve's steamcmd (anonymous, Windows). Games that block anonymous downloads open the item in Steam: press Subscribe, then Install again.
+
+## mod.io
+
++ → mod.io → pick a game (Baldur's Gate 3, SnowRunner, Deep Rock Galactic…). Needs a free API key from mod.io/me/access in Settings → Mod sites. Mods are unpacked into the target folder; dependencies install too.
 
 ## Terraria
 

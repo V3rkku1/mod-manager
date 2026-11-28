@@ -133,6 +133,8 @@
       <label><input type="radio" name="type" value="curseforge"><svg class="i"><use href="#i-flame"/></svg>CurseForge</label>
       <label><input type="radio" name="type" value="nexus"><svg class="i"><use href="#i-star"/></svg>Nexus Mods</label>
       <label><input type="radio" name="type" value="gamebanana"><svg class="i"><use href="#i-banana"/></svg>GameBanana</label>
+      <label><input type="radio" name="type" value="steam"><svg class="i"><use href="#i-cube"/></svg>Steam Workshop</label>
+      <label><input type="radio" name="type" value="modio"><svg class="i"><use href="#i-package"/></svg>mod.io</label>
       <label><input type="radio" name="type" value="terraria"><svg class="i"><use href="#i-globe"/></svg>Terraria</label>
       <label><input type="radio" name="type" value="import"><svg class="i"><use href="#i-import"/></svg>Import</label>
     </div>
@@ -146,6 +148,8 @@
     </div>
     <label class="mc">START WITH<select name="template"><option value="">No mods</option><option value="perf">Performance (faster FPS, less memory)</option><option value="plus">Vanilla+ (performance + minimap, item info, quality of life)</option></select></label>
     <label class="mc check"><input type="checkbox" id="snapshots" class="switch"> Show snapshots</label>
+    <p class="steamnote muted small">Your installed Steam games are listed; type to search the whole store. Set the target folder to the game's mods folder. If a game blocks anonymous downloads, press Subscribe in Steam and Install again.</p>
+    <p class="modnote muted small">Needs a free mod.io API key (Settings → Mod sites). Mods are unpacked into the target folder.</p>
     <p class="terr muted small">tModLoader mods from the Steam Workshop. Needs tModLoader installed (free on Steam).</p>
     <div class="imp">
       <label>SHARE CODE<textarea name="code" rows="3" placeholder="Paste an MM1… code, or an r2modman profile code"></textarea></label>
@@ -236,6 +240,8 @@
         <h2>Mod sites</h2>
         <label><span>MODRINTH TOKEN <span class="muted">(optional, for Following)</span></span><input name="modrinthToken" type="password" autocomplete="off" placeholder="Personal access token">
           <a class="muted small" data-href="https://modrinth.com/settings/pats">Create one at modrinth.com/settings/pats</a></label>
+        <label>MOD.IO API KEY<input name="modioKey" type="password" autocomplete="off" placeholder="Needed for mod.io games">
+          <a class="muted small" data-href="https://mod.io/me/access">Get a free key at mod.io/me/access (API access)</a></label>
         <label>CURSEFORGE API KEY<input name="curseforgeKey" type="password" autocomplete="off" placeholder="Needed for CurseForge mods">
           <a class="muted small" data-href="https://console.curseforge.com/">Get a free key at console.curseforge.com</a></label>
         <label><span>GITHUB TOKEN <span class="muted">(optional, for Live share)</span></span><input name="githubToken" type="password" autocomplete="off" placeholder="Token with gist scope">

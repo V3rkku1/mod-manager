@@ -1,20 +1,21 @@
-// Steam Workshop for Terraria (tModLoader, app 1281930).
-// Browse: the Workshop page's embedded JSON. Download: Valve's steamcmd with an anonymous login (Windows only).
+// Steam Workshop: Terraria (tModLoader, app 1281930) and any other Steam game (profile type "steam", game = app id).
+// Browse: the Workshop page's embedded JSON. Download: the Steam client's own Workshop folder if you subscribed there,
+// else Valve's steamcmd with an anonymous login (Windows only); games that block anonymous downloads open the item in Steam.
 const fs = require('fs'), path = require('path')
 const { spawn } = require('child_process')
 const { get, bytes, q, write, walk, extract } = require('../lib')
-const APP = 1281930
+const TML = 1281930, appOf = p => p.type === 'terraria' ? TML : +p.game
 const TAGS = ['New Content', 'Quality of Life', 'Utilities', 'Library', 'Gameplay Tweaks', 'Visual Tweaks', 'Audio Tweaks', 'Player Character', 'Custom World Gen', 'Translation']
 const SORT = { popular: 'totaluniquesubscribers', updated: 'lastupdated', newest: 'mostrecent', rated: 'toprated' }
 // Values in the page are JSON-escaped twice.
 const un = s => JSON.parse(`"${JSON.parse(`"${s}"`).replace(/\\?"/g, '\\"')}"`)
 const ITEM = /\{\\"publishedfileid\\":\\"(\d+)\\",\\"creator\\":\\"\d+\\",\\"consumer_appid\\":\d+,.*?\\"preview_url\\":\\"(.*?)\\",\\"title\\":\\"(.*?)\\",\\"short_description\\":\\"(.*?)\\",\\"workshop_accepted.*?\\"time_updated\\":(\d+)/g
 
-module.exports = ({ files, dataDir }) => {
-  const details = async id => {
+module.exports = ({ files, dataDir, steamLibs, steamGames }) => {
+  const details = async (p, id) => {
     const r = await get('https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/', {}, { method: 'POST', body: new URLSearchParams({ itemcount: '1', 'publishedfileids[0]': id }) })
     const d = (await r.json()).response.publishedfiledetails[0]
-    if (d.result !== 1 || d.consumer_app_id !== APP) throw new Error('Workshop item not found')
+    if (d.result !== 1 || d.consumer_app_id !== appOf(p)) throw new Error('Workshop item not found')
     return d
   }
   // "Required items" listed on the item's Workshop page.
@@ -30,14 +31,14 @@ module.exports = ({ files, dataDir }) => {
     if (!fs.existsSync(exe)) for (const [f, d] of Object.entries(await extract('steamcmd.zip', await bytes('https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip')))) write(dir, f, d)
     return exe
   }
-  const download = (exe, id) => new Promise((ok, fail) => {
+  const download = (exe, app, id) => new Promise((ok, fail) => {
     const out = path.join(dataDir, 'workshop')
-    const p = spawn(exe, ['+force_install_dir', out, '+login', 'anonymous', '+workshop_download_item', String(APP), String(id), '+quit'])
+    const p = spawn(exe, ['+force_install_dir', out, '+login', 'anonymous', '+workshop_download_item', String(app), String(id), '+quit'])
     let log = ''
     p.stdout.on('data', d => log += d); p.stderr.on('data', d => log += d)
     p.on('error', fail)
     p.on('exit', () => {
-      const dir = path.join(out, 'steamapps', 'workshop', 'content', String(APP), String(id))
+      const dir = path.join(out, 'steamapps', 'workshop', 'content', String(app), String(id))
       if (/Success\. Downloaded item/.test(log) && fs.existsSync(dir)) ok(dir)
       else fail(new Error(`steamcmd could not download ${id}: ${log.trim().split('\n').at(-1)}`))
     })
@@ -49,19 +50,43 @@ module.exports = ({ files, dataDir }) => {
     return list.sort((a, b) => ver(b).localeCompare(ver(a)))[0]
   }
 
+  // Already downloaded by the Steam client (you pressed Subscribe): no steamcmd needed, works for games that need ownership.
+  const subscribed = (app, id) => steamLibs().map(l => path.join(l, 'steamapps', 'workshop', 'content', String(app), String(id))).find(d => fs.existsSync(d) && walk(d).length)
+  async function fetchItem(p, id) {
+    const app = appOf(p), local = subscribed(app, id)
+    if (local) return local
+    try { return await download(await steamcmd(), app, id) } catch (e) {
+      if (p.type === 'terraria') throw e
+      throw Object.assign(new Error(`Steam won't hand out this item anonymously. Press Subscribe on the page that opened in Steam, wait for the download, then press Install again.`), { open: `steam://url/CommunityFilePage/${id}` })
+    }
+  }
+
   return {
-    filters: async () => ({ categories: TAGS.map(t => ({ id: t, name: t })) }),
+    // Installed Steam games first (no typing needed), store search when typing.
+    games: async text => text
+      ? (await (await get(`https://store.steampowered.com/api/storesearch/?term=${q(text)}&l=english&cc=US`)).json()).items.map(g => ({ id: String(g.id), name: g.name }))
+        .map(g => ({ ...g, cover: `https://cdn.cloudflare.steamstatic.com/steam/apps/${g.id}/header.jpg`, banner: `https://cdn.cloudflare.steamstatic.com/steam/apps/${g.id}/header.jpg`, wide: true }))
+      : steamGames().filter(g => g.appid && !/^(Steamworks|Proton|Steam Linux)/.test(g.name)).map(g => ({ id: g.appid, name: g.name, cover: `https://cdn.cloudflare.steamstatic.com/steam/apps/${g.appid}/header.jpg`,
+        banner: `https://cdn.cloudflare.steamstatic.com/steam/apps/${g.appid}/header.jpg`, wide: true })),
+
+    filters: async p => ({ categories: p.type === 'terraria' ? TAGS.map(t => ({ id: t, name: t })) : [] }),
 
     search: async (p, text, page, { sort, categories = [] }) => {
-      const tags = categories.filter(t => TAGS.includes(t)).map(t => `&requiredtags%5B%5D=${q(t)}`).join('')
-      const html = await (await get(`https://steamcommunity.com/workshop/browse/?appid=${APP}&searchtext=${q(text)}&browsesort=${text ? 'textsearch' : SORT[sort] || SORT.popular}&section=readytouseitems&days=-1&p=${page}${tags}`)).text()
+      const tags = categories.filter(t => p.type === 'terraria' && TAGS.includes(t)).map(t => `&requiredtags%5B%5D=${q(t)}`).join('')
+      const html = await (await get(`https://steamcommunity.com/workshop/browse/?appid=${appOf(p)}&searchtext=${q(text)}&browsesort=${text ? 'textsearch' : SORT[sort] || SORT.popular}&section=readytouseitems&days=-1&p=${page}${tags}`)).text()
       const items = [...html.matchAll(ITEM)].map(m => ({ id: m[1], icon: un(m[2]), title: un(m[3]), desc: un(m[4]), author: '' }))
       return { pages: Math.min(+html.match(/\\"total_pages\\":(\d+)/)?.[1] || 1, 1000), items }
     },
 
     async install(p, id) {
-      const [d, deps, exe] = await Promise.all([details(id), required(id).catch(() => []), steamcmd()])
-      const dir = await download(exe, id), tmod = pickTmod(dir)
+      const [d, deps] = await Promise.all([details(p, id), required(id).catch(() => [])])
+      const dir = await fetchItem(p, id), ver = { version: new Date(d.time_updated * 1000).toLocaleDateString('en-CA'), vid: String(d.time_updated) }
+      // Other games: the whole item goes into its own folder (<id>/...) inside the target (the game's mods folder).
+      if (p.type !== 'terraria') {
+        const out = walk(dir).map(f => (write(files(p), `${id}/${f}`, fs.readFileSync(path.join(dir, f))), `${id}/${f}`))
+        return { mod: { id: String(id), name: d.title, ...ver, icon: d.preview_url, files: out }, deps: deps.map(id => ({ id })) }
+      }
+      const tmod = pickTmod(dir)
       if (!tmod) throw new Error(`${d.title}: no .tmod file in the download`)
       const rel = `Mods/${path.basename(tmod)}`
       write(files(p), rel, fs.readFileSync(path.join(dir, tmod)))
@@ -71,10 +96,10 @@ module.exports = ({ files, dataDir }) => {
       }
     },
 
-    latest: async (p, m) => { const d = await details(m.id); return { version: new Date(d.time_updated * 1000).toLocaleDateString('en-CA'), vid: String(d.time_updated) } },
+    latest: async (p, m) => { const d = await details(p, m.id); return { version: new Date(d.time_updated * 1000).toLocaleDateString('en-CA'), vid: String(d.time_updated) } },
 
     async details(p, id) {
-      const d = await details(id)
+      const d = await details(p, id)
       return {
         title: d.title, author: '', icon: d.preview_url, summary: `${d.subscriptions?.toLocaleString?.() ?? 0} subscribers`, body: d.description.replace(/\n/g, '<br>'), format: 'bbcode',
         gallery: [d.preview_url].filter(Boolean), website: `https://steamcommunity.com/sharedfiles/filedetails/?id=${id}`,
