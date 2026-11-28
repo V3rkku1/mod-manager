@@ -18,7 +18,7 @@ module.exports = getToken => {
     if (!t) throw new Error('Add a GitHub token (gist scope) in Settings → Mod sites to use friends and groups')
     return { authorization: `Bearer ${t}`, accept: 'application/vnd.github+json', 'content-type': 'application/json' }
   }
-  const me = async () => logins[getToken()] ||= (await json(`${GH}/user`, h())).login
+  const me = async () => logins[getToken()] ||= (await json(`${GH}/user`, h()).catch(e => Promise.reject(e.status === 401 ? new Error('GitHub rejected your token. Check it in Settings → Mod sites (it needs gist access).') : e))).login
   const key = (u, f) => `${u}/${f}`.toLowerCase()
   // shortcut: looks at a user's newest 100 gists; page through them if someone keeps more.
   const gistId = async (u, f) => ids[key(u, f)] ||= (await json(`${GH}/users/${q(u)}/gists?per_page=100`, h())).find(g => g.files?.[f])?.id

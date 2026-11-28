@@ -532,7 +532,7 @@ button[data-href] { color: #fff; text-decoration: none !important; }
 .pfp.shared { outline: 2px solid var(--ok); outline-offset: 2px; }
 .pfp.friends { color: var(--text); }
 /* Share tab */
-.share { display: grid; gap: 16px; max-width: 1100px; }
+.sharetab { display: grid; gap: 16px; max-width: 1100px; }
 .card { background: var(--card); border-radius: 18px; padding: 18px 20px; }
 .card h4 { margin: 16px 0 6px; }
 .chead { display: flex; gap: 14px; align-items: center; margin-bottom: 14px; }
@@ -565,3 +565,11 @@ img.ld { opacity: 1; }
 #tabs button:hover:not(.on) { padding-left: 14px; }
 .pfp:active { transform: scale(.94); }
 .card { animation: in .25s ease both; }
+/* Simple share */
+.bigshare { display: flex; gap: 10px; background: var(--input); border-radius: 16px; padding: 8px; margin-bottom: 12px; }
+.bigshare input { background: none; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.bigshare input:focus { box-shadow: none; }
+.bigshare button { flex: none; padding: 10px 22px; font-size: 15px; }
+details.more summary { cursor: pointer; font-weight: 600; color: var(--muted); list-style: none; }
+details.more summary::before { content: "▸ "; } details.more[open] summary::before { content: "▾ "; }
+details.more[open] summary { margin-bottom: 14px; }

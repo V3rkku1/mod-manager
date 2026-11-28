@@ -523,23 +523,39 @@ const shareBox = (id, label, hint, value, extra = '') => `<label class="sbox"><s
 async function showShare() {
   const id = cur.id, code = await run(() => api.exportCode(id)) || ''
   if (cur?.id !== id || tab !== 'share') return
-  const gid = cur.follow?.gist || cur.publish // followed pack: pass on the owner's link; only the owner can publish changes
-  $('#list').innerHTML = `<div class="share"><section class="card" id="gcard"><div class="skel"></div></section>
-    <section class="card"><div class="chead">${ic('share')}<div><h3>Share with anyone</h3><p class="muted small">No account needed: friends click the link, or paste a code in + → Import.</p></div></div>
-      ${shareBox('invite', 'Invite link', 'one-click import, paste it in Discord', code && LINK + 'import/' + code)}
-      ${shareBox('live', 'Live share', cur.follow ? `only ${esc(cur.follow.owner || 'the owner')} can change this pack; friends you send it follow them too` : 'friends who open it get a Sync button whenever you change mods',
-        gid ? LINK + 'follow/' + gid : '', cur.follow ? '' : `<button type="button" id="makeLive">${ic('up')} ${cur.publish ? 'Update' : 'Publish'}</button>`)}
-      ${shareBox('code', 'Mod list code', 'short text code', code)}
+  // One link: the live (auto-updating) link when on, else the plain invite link. Followed pack: pass on the owner's link.
+  const gid = cur.follow?.gist || cur.publish, link = gid ? LINK + 'follow/' + gid : code && LINK + 'import/' + code
+  $('#list').innerHTML = `<div class="sharetab">
+    <section class="card"><div class="chead">${ic('share')}<div><h3>Share ${esc(cur.name)}</h3><p class="muted small">Friends click the link and get the same ${cur.mods.length} mod${cur.mods.length === 1 ? '' : 's'}. No account needed.</p></div></div>
+      <div class="bigshare"><input id="shareLink" readonly value="${esc(link)}"><button type="button" class="primary big" data-copy="shareLink">${ic('copy')} Copy link</button></div>
+      ${cur.follow ? `<p class="muted small">This pack follows ${esc(cur.follow.owner || 'a friend')}: only they can change it. Friends you send the link follow them too.</p>`
+        : `<label class="check"><input type="checkbox" class="switch" id="liveToggle" ${cur.publish ? 'checked' : ''}> Keep friends up to date: when you change mods, they get a Sync button <span class="muted small">(needs a GitHub token)</span></label>`}</section>
+    <section class="card" id="gcard"><div class="skel"></div></section>
+    <details class="card more"><summary>More ways to share</summary>
+      ${shareBox('code', 'Mod list code', 'short text code to paste in + → Import', code)}
       ${cur.type === 'thunderstore' ? shareBox('r2code', 'Code with configs', 'uploads your configs to Thunderstore, also works in r2modman', '', `<button type="button" id="makeR2">${ic('up')} Create</button>`) : ''}
       <div class="row"><button type="button" class="grow0" id="saveFile">${ic('file')} Save as file (mods + configs)</button>
-        ${cur.publishUser ? `<button type="button" class="linkish grow0" data-href="${esc(SITE + '#u/' + cur.publishUser)}">Your public page</button>` : ''}</div></section></div>`
+        ${cur.publishUser ? `<button type="button" class="linkish grow0" data-href="${esc(SITE + '#u/' + cur.publishUser)}">Your public page</button>` : ''}</div></details></div>`
   groupCard()
 }
+$('#list').addEventListener('change', async e => {
+  if (e.target.id !== 'liveToggle') return
+  e.target.disabled = true
+  const p = await run(() => e.target.checked ? api.publish(cur.id) : api.unpublish(cur.id))
+  if (p) setProfile(p), toast(e.target.checked ? 'Link now updates your friends. Copy it again and send it.' : 'Friends keep the pack but get no more updates')
+  showShare()
+})
+// Paste a friend's link or code anywhere (outside text boxes) to import it.
+document.addEventListener('paste', e => {
+  if (e.target.closest?.('input, textarea, [contenteditable=true]') || document.querySelector('dialog[open]')) return
+  const text = e.clipboardData.getData('text').trim()
+  if (!/^(MM1|gist:)|[#/](import|follow)\/\S|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/i.test(text)) return
+  e.preventDefault(); openNew('import'); $('#newForm').elements.code.value = text; importPreview()
+})
 $('#list').addEventListener('click', async e => {
   const t = tab === 'share' && e.target.closest('button'); if (!t) return
   const id = cur.id
   if (t.dataset.copy) return navigator.clipboard.writeText($('#' + t.dataset.copy).value).then(() => toast('Copied — paste it to your friends'))
-  if (t.id === 'makeLive') { t.disabled = true; const np = await run(() => api.publish(id)); if (np) setProfile(np), toast('Live share updated — friends see a Sync button'); return showShare() }
   if (t.id === 'makeR2') { t.disabled = true; const key = await run(() => api.exportR2(id)); t.disabled = false; if (key) $('#r2code').value = key, t.hidden = true, $('[data-copy=r2code]').hidden = false; return }
   if (t.id === 'saveFile') { const file = await api.saveFile(`${cur.name.replace(/[^\w -]/g, '')}.mmpack`); if (!file) return; const n = await run(() => api.exportFile(id, file)); if (n != null) toast(`Saved with ${n} config file${n === 1 ? '' : 's'}`); return }
   if (t.id === 'gCreate') { t.disabled = true; const r = await run(() => api.groupCreate(id)); if (r) groupResult(r), toast('Shared group made. Invite friends below.'); return groupCard() }
@@ -682,6 +698,7 @@ $('#newForm').onsubmit = async e => {
   btn.disabled = true; btn.textContent = f.type === 'import' ? 'Importing mods…' : 'Creating…'
   const into = f.type === 'import' && $('#impInto')?.value
   const res = await run(() => into ? api.sync(into, f.code, { remove: !!$('#impRemove')?.checked })
+    : f.type === 'import' && /[#/]follow\/\w/.test(f.code) ? api.follow(f.code.match(/[#/]follow\/(\w+)/)[1], name)
     : f.type === 'import' ? api.importCode(f.code, name, cur?.type === 'thunderstore' ? cur.game : null)
     : f.type === 'terraria' ? api.createProfile({ name: name || 'Terraria', type: 'terraria', game: 'terraria', gameName: 'Terraria', icon: TERRARIA.icon, banner: TERRARIA.banner })
     : f.type === 'modrinth' ? api.createProfile({ name: name || `Minecraft ${f.version}`, type: 'modrinth', mc: { version: f.version, loader: f.loader } })

@@ -352,7 +352,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
   const validData = d => SOURCES[d?.t] && Array.isArray(d.m) && d.m.every(([id, v, src = SOURCES[d.t][0]] = []) => SOURCES[d.t].includes(src) && ID[src].test(id) && VER.test(v))
   // Share code (MM1…), r2modman key, or gist:<id> -> validated share data.
   async function parseShare(input) {
-    input = String(input).trim()
+    // Links work too: https://…/join.html#import/<code>, modmanager://import/<code>, …#follow/<gist id>
+    input = decodeURIComponent(String(input).trim()).replace(/^\S*?[#/]import\/(?=\S)/, '').replace(/^\S*?[#/]follow\/(\w+)\S*$/, 'gist:$1')
     let d, cfg = {}, rev, owner
     if (input.startsWith('gist:')) {
       const g = await json(`https://api.github.com/gists/${q(input.slice(5))}`, { accept: 'application/vnd.github+json' })
@@ -1139,6 +1140,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
     },
 
     publish: pid => publishGist(pid),
+    // Stop live share: friends keep the pack but get no more updates (the old gist stays as it is).
+    unpublish: pid => { const p = load(pid); delete p.publish; delete p.publishRev; return save(p) },
     // Followers keep their own changes: stop following, the profile becomes a normal one.
     unfollow: pid => { const p = load(pid); delete p.follow; return save(p) },
     follow: async (gist, name) => {
