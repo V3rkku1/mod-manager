@@ -422,14 +422,14 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
   // Each member writes the whole group state to their own public gist; apps merge every member's copy (last change per mod wins).
   const groupHead = p => ({ v: 1, n: p.name, t: p.type, g: p.game, gi: p.gameId, gn: p.gameName, mc: p.mc && { version: p.mc.version, loader: p.mc.loader },
     i: p.icon?.startsWith('https://') ? p.icon : undefined, b: p.banner?.startsWith('https://') ? p.banner : undefined })
-  const localMods = p => Object.fromEntries(p.mods.filter(m => m.src !== 'local').map(m => [m.id, { src: srcOf(p, m), v: vidOf(m), off: !!m.disabled }]))
+  const localMods = p => Object.fromEntries(p.mods.filter(m => m.src !== 'local').map(m => [m.id, { src: srcOf(p, m), v: vidOf(m), off: !!m.disabled, n: String(m.name).slice(0, 80) }]))
   const modsKey = p => JSON.stringify(localMods(p))
   // A friend's gist is untrusted: keep only valid entries, and only for the same game (and Minecraft version + loader).
   const cleanGroup = (s, p) => s && s.t === p.type && (s.g || '') === (p.game || '') && (p.type !== 'modrinth' || (s.mc?.version === p.mc.version && s.mc?.loader === p.mc.loader)) ? {
     members: Object.fromEntries(Object.entries(s.members || {}).filter(([u, m]) => Social.USER.test(u) && typeof m?.t === 'number')
       .map(([u, m]) => [u, { t: m.t, by: String(m.by || '').slice(0, 39), ...(m.del ? { del: true } : {}) }])),
     mods: Object.fromEntries(Object.entries(s.mods || {}).filter(([id, e]) => typeof e?.t === 'number' && SOURCES[p.type].includes(e.src) && ID[e.src].test(id) && VER.test(e.v))
-      .map(([id, e]) => [id, { src: e.src, v: e.v, t: e.t, by: String(e.by || '').slice(0, 39), ...(e.off ? { off: true } : {}), ...(e.del ? { del: true } : {}) }])),
+      .map(([id, e]) => [id, { src: e.src, v: e.v, t: e.t, by: String(e.by || '').slice(0, 39), n: String(e.n || id).slice(0, 80), ...(e.off ? { off: true } : {}), ...(e.del ? { del: true } : {}) }])),
   } : null
   // edit.members: invites / kicks / leaving, as member entries. Returns { profile, changes: [{ by, text }], failed, left }.
   async function groupSync(pid, edit = {}) {
@@ -440,15 +440,25 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
       const g = p.shared, me = await social.me(), now = Date.now(), last = g.state?.mods || {}, mods = { ...last }, skip = new Set(g.failed || [])
       // My own changes since the last sync become timestamped entries (mods that failed to install here are not removals).
       const cur = localMods(p)
-      for (const [id, e] of Object.entries(cur)) { const l = last[id]; if (!l || l.del || l.v !== e.v || l.src !== e.src || !!l.off !== e.off) mods[id] = { ...e, t: now, by: me } }
-      for (const [id, l] of Object.entries(last)) if (!l.del && !cur[id] && !skip.has(id)) mods[id] = { src: l.src, v: l.v, t: now, by: me, del: true }
+      const mine = []
+      for (const [id, e] of Object.entries(cur)) {
+        const l = last[id]; if (l && !l.del && l.v === e.v && l.src === e.src && !!l.off === e.off) continue
+        mods[id] = { ...e, t: now, by: me }
+        mine.push({ by: me, text: !l || l.del ? `added ${e.n}` : l.v !== e.v ? `updated ${e.n}` : `switched ${e.off ? 'off' : 'on'} ${e.n}` })
+      }
+      for (const [id, l] of Object.entries(last)) if (!l.del && !cur[id] && !skip.has(id)) mods[id] = { src: l.src, v: l.v, n: l.n, t: now, by: me, del: true }, mine.push({ by: me, text: `removed ${l.n || id}` })
+      if (!g.state) mine.splice(0, mine.length, { by: me, text: 'made the group' }) // not one line per existing mod
       const members = Social.lww(g.state?.members, edit.members)
       if (!members[me]) members[me] = { t: now, by: me }
       const others = Object.keys(members).filter(u => !members[u].del && u.toLowerCase() !== me.toLowerCase())
-      const remote = (await Promise.all(others.map(u => social.group(u, g.id).then(s => cleanGroup(s, p), () => null)))).filter(Boolean)
+      const got = await Promise.all(others.map(u => social.group(u, g.id).then(s => cleanGroup(s, p), () => null)))
+      const remote = got.filter(Boolean), joined = others.filter((u, i) => got[i])
       const merged = { members: Social.lww(members, ...remote.map(r => r.members)), mods: Social.lww(mods, ...remote.map(r => r.mods)) }
       // Apply the merged list here.
-      const changes = [], failed = [], failedIds = [], name = id => load(pid).mods.find(m => m.id === id)?.name || id
+      const changes = [], failed = [], failedIds = [], name = id => load(pid).mods.find(m => m.id === id)?.name || merged.mods[id]?.n || id
+      // Members who joined, left or were invited / removed since the last sync.
+      if (g.state) for (const [u, e] of Object.entries(merged.members)) { const was = g.state.members?.[u]; if (!was || !!was.del !== !!e.del) changes.push({ by: e.by || u, text: e.del ? (e.by === u ? 'left the group' : `removed ${u}`) : e.by === u ? 'joined' : `invited ${u}` }) }
+      if (g.state) for (const u of joined) if (!(g.joined || []).includes(u)) changes.push({ by: u, text: 'joined' }) // their first copy of the group showed up
       for (const [id, e] of Object.entries(merged.mods)) {
         const have = cur[id]
         if (e.del) { if (have) changes.push({ by: e.by, text: `removed ${name(id)}` }), uninstall(pid, id); continue }
@@ -460,13 +470,14 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
       for (const m of p.mods) { const e = merged.mods[m.id]; if (e && !e.del && !!m.disabled !== !!e.off) m.disabled = e.off || undefined, changes.push({ by: e.by, text: `switched ${e.off ? 'off' : 'on'} ${m.name}` }) }
       const state = { ...groupHead(p), id: g.id, ...merged }, rev = crypto.createHash('sha1').update(JSON.stringify(state)).digest('hex')
       if (rev !== g.rev) await social.setGroup(g.id, state)
-      p.shared = { id: g.id, state: merged, rev, failed: failedIds, key: modsKey(p), synced: now }
+      const log = [...mine, ...changes].map(c => ({ ...c, t: now })).concat(g.log || []).slice(0, 60) // activity feed (this PC only)
+      p.shared = { id: g.id, state: merged, rev, failed: failedIds, key: modsKey(p), synced: now, joined, log }
       const left = !!merged.members[me]?.del
       if (left) delete p.shared // left the group, or a member removed me: the profile stays as a normal one
       return { profile: save(p), changes: changes.filter(c => c.by.toLowerCase() !== me.toLowerCase()), failed, left }
     } finally { delete inGroupSync[pid] }
   }
-  const member = (u, del) => ({ [u]: { t: Date.now(), by: u, ...(del ? { del: true } : {}) } })
+  const member = async (u, del) => ({ [u]: { t: Date.now(), by: await social.me(), ...(del ? { del: true } : {}) } })
   async function presenceTick() {
     const s = settings()
     if (!s.githubToken || s.presence === false) return false
@@ -1050,13 +1061,13 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
     groupSync: pid => groupSync(pid),
     groupInvite: async (pid, user) => {
       if (!Social.USER.test(user)) throw new Error('Unknown user')
-      const r = await groupSync(pid, { members: member(user) }), s = settings()
+      const r = await groupSync(pid, { members: await member(user) }), s = settings()
       setSettingsRaw({ sentInvites: [...(s.sentInvites || []).filter(i => !(i.to === user && i.group === r.profile.shared.id)), { to: user, group: r.profile.shared.id, name: r.profile.name, t: Date.now() }].slice(-50) })
       await presenceTick().catch(() => {})
       return r
     },
-    groupKick: (pid, user) => groupSync(pid, { members: member(user, true) }),
-    groupLeave: async pid => groupSync(pid, { members: member(await social.me(), true) }),
+    groupKick: async (pid, user) => groupSync(pid, { members: await member(user, true) }),
+    groupLeave: async pid => groupSync(pid, { members: await member(await social.me(), true) }),
     groupJoin: async (from, gid, name) => {
       if (!Social.USER.test(from) || !/^[0-9a-f]{12}$/.test(gid)) throw new Error('Invalid invite')
       const raw = await social.group(from, gid)

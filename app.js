@@ -43,7 +43,7 @@ const avatar = p => p.icon ? `<img src="${esc(p.icon)}" alt="">` : p.type === 'm
 const hours = s => s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m` : `${Math.floor(s / 60)}m`
 const ago = t => { const m = (Date.now() - t) / 60e3; return m < 60 ? 'just now' : m < 1440 ? `${Math.round(m / 60)}h ago` : m < 2 * 1440 ? 'yesterday' : `${Math.round(m / 1440)}d ago` }
 const meta = p => (p.type === 'modrinth' ? `Minecraft ${p.mc.version} · ${p.mc.loader}` : `${p.gameName || p.game} · ${SRC[p.type]}`) + (p.playtime ? ` · ${hours(p.playtime)} played` : '') + (p.lastPlayed ? ` · last ${ago(p.lastPlayed)}` : '')
-const TITLES = { browse: ['Browse', 'compass'], installed: ['Installed', 'package'], worlds: ['Worlds', 'globe'], logs: ['Logs', 'terminal'], server: ['Server', 'server'], options: ['Options', 'sliders'] }
+const TITLES = { browse: ['Browse', 'compass'], installed: ['Installed', 'package'], share: ['Share', 'share'], worlds: ['Worlds', 'globe'], logs: ['Logs', 'terminal'], server: ['Server', 'server'], options: ['Options', 'sliders'] }
 const SITE = 'https://v3rkku1.github.io/mod-manager/', LINK = SITE + 'join.html#'
 let selected = new Set()
 let setupLeft = 0, running = new Set(), status = {}, filterCache = {}, chips = new Set(), pages = 1, remembering = true
@@ -70,7 +70,7 @@ function renderMain() {
   document.body.classList.toggle('mc-banner', mc && !cur.banner)
   document.body.classList.toggle('mr', mc && curSrc() === 'modrinth' && !['following'].includes($('#kind').value))
   $('#kind option[value=following]').hidden = curSrc() !== 'modrinth'
-  if (!mc && !['browse', 'installed', 'options'].includes(tab)) tab = 'browse'
+  if (!mc && !['browse', 'installed', 'share', 'options'].includes(tab)) tab = 'browse'
   playButton()
   $('#banner').style.backgroundImage = cur.banner ? `url("${encodeURI(cur.banner)}")` : ''
   $('#pname').textContent = cur.name
@@ -87,7 +87,7 @@ function renderMain() {
   $('#title').textContent = TITLES[tab][0]
   $('main .hd use').setAttribute('href', '#i-' + TITLES[tab][1])
   const list = $('#list'); list.classList.remove('enter'); void list.offsetWidth; list.classList.add('enter')
-  ;({ browse: search, installed: showInstalled, worlds: showWorlds, logs: showLogs, server: showServer, options: showOptions })[tab]()
+  ;({ browse: search, installed: showInstalled, share: showShare, worlds: showWorlds, logs: showLogs, server: showServer, options: showOptions })[tab]()
   remember()
 
 }
@@ -512,42 +512,40 @@ $('#del').onclick = () => confirm(`Delete profile "${cur.name}" and its download
   && run(async () => { await api.deleteProfile(cur.id); cur = null; await refresh() })
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close())
 
-// Share
-$('#share').onclick = () => run(async () => {
-  $('#code').value = await api.exportCode(cur.id)
-  $('#invite').value = LINK + 'import/' + $('#code').value
-  // Followed pack: pass on the owner's link; only the owner can publish changes.
-  const gid = cur.follow?.gist || cur.publish
-  $('#live').value = gid ? LINK + 'follow/' + gid : ''
-  $('#makeLive').hidden = !!cur.follow; $('#liveNote').textContent = cur.follow ? `Only ${cur.follow.owner || 'the owner'} can change this pack. Friends you send this link follow them too.`
-    : cur.publish ? 'Mod changes reach your friends automatically.' : ''
-  $('#makeLive').lastChild.textContent = cur.publish ? ' Update' : ' Publish'; $('[data-copy=live]').hidden = !gid; profileLink()
-  $('#r2code').value = ''; $('[data-copy=r2code]').hidden = true; $('#makeR2').hidden = false
-  $('.tsOnly').hidden = cur.type !== 'thunderstore'
-  $('#shareDlg').showModal(); $('#code').select()
+// Share tab: shared group + codes / links / file. The sidebar Share button opens it.
+$('#share').onclick = () => { tab = 'share'; render() }
+const shareBox = (id, label, hint, value, extra = '') => `<label class="sbox"><span><b>${label}</b> <span class="muted small">${hint}</span></span>
+  <div class="codebox"><input id="${id}" readonly value="${esc(value)}" placeholder="${extra ? 'Press the button to create' : ''}">${extra}<button type="button" class="primary" data-copy="${id}" ${value ? '' : 'hidden'}>${ic('copy')} Copy</button></div></label>`
+async function showShare() {
+  const id = cur.id, code = await run(() => api.exportCode(id)) || ''
+  if (cur?.id !== id || tab !== 'share') return
+  const gid = cur.follow?.gist || cur.publish // followed pack: pass on the owner's link; only the owner can publish changes
+  $('#list').innerHTML = `<div class="share"><section class="card" id="gcard"><div class="skel"></div></section>
+    <section class="card"><div class="chead">${ic('share')}<div><h3>Share with anyone</h3><p class="muted small">No account needed: friends click the link, or paste a code in + → Import.</p></div></div>
+      ${shareBox('invite', 'Invite link', 'one-click import, paste it in Discord', code && LINK + 'import/' + code)}
+      ${shareBox('live', 'Live share', cur.follow ? `only ${esc(cur.follow.owner || 'the owner')} can change this pack; friends you send it follow them too` : 'friends who open it get a Sync button whenever you change mods',
+        gid ? LINK + 'follow/' + gid : '', cur.follow ? '' : `<button type="button" id="makeLive">${ic('up')} ${cur.publish ? 'Update' : 'Publish'}</button>`)}
+      ${shareBox('code', 'Mod list code', 'short text code', code)}
+      ${cur.type === 'thunderstore' ? shareBox('r2code', 'Code with configs', 'uploads your configs to Thunderstore, also works in r2modman', '', `<button type="button" id="makeR2">${ic('up')} Create</button>`) : ''}
+      <div class="row"><button type="button" class="grow0" id="saveFile">${ic('file')} Save as file (mods + configs)</button>
+        ${cur.publishUser ? `<button type="button" class="linkish grow0" data-href="${esc(SITE + '#u/' + cur.publishUser)}">Your public page</button>` : ''}</div></section></div>`
+  groupCard()
+}
+$('#list').addEventListener('click', async e => {
+  const t = tab === 'share' && e.target.closest('button'); if (!t) return
+  const id = cur.id
+  if (t.dataset.copy) return navigator.clipboard.writeText($('#' + t.dataset.copy).value).then(() => toast('Copied — paste it to your friends'))
+  if (t.id === 'makeLive') { t.disabled = true; const np = await run(() => api.publish(id)); if (np) setProfile(np), toast('Live share updated — friends see a Sync button'); return showShare() }
+  if (t.id === 'makeR2') { t.disabled = true; const key = await run(() => api.exportR2(id)); t.disabled = false; if (key) $('#r2code').value = key, t.hidden = true, $('[data-copy=r2code]').hidden = false; return }
+  if (t.id === 'saveFile') { const file = await api.saveFile(`${cur.name.replace(/[^\w -]/g, '')}.mmpack`); if (!file) return; const n = await run(() => api.exportFile(id, file)); if (n != null) toast(`Saved with ${n} config file${n === 1 ? '' : 's'}`); return }
+  if (t.id === 'gCreate') { t.disabled = true; const r = await run(() => api.groupCreate(id)); if (r) groupResult(r), toast('Shared group made. Invite friends below.'); return groupCard() }
+  if (t.id === 'gSync') { t.disabled = true; t.lastChild.textContent = ' Syncing…'; const r = await run(() => api.groupSync(id)); if (r) groupResult(r), r.changes.length || toast('Already up to date'); return groupCard() }
+  if (t.id === 'gLeave' && confirm('Leave this group? The profile stays here with its mods; it just stops syncing.')) { const r = await run(() => api.groupLeave(id)); if (r) setProfile(r.profile), renderRail(), toast('Left the group'); return groupCard() }
+  if (t.dataset.gkick && confirm(`Remove ${t.dataset.gkick} from the group? Their copy stops syncing.`)) { const r = await run(() => api.groupKick(id, t.dataset.gkick)); if (r) groupResult(r); return groupCard() }
+  if (t.dataset.ginvite) { t.disabled = true; t.textContent = 'Inviting…'; const r = await run(() => api.groupInvite(id, t.dataset.ginvite)); if (r) groupResult(r), toast(`Invited ${t.dataset.ginvite}. They see it under Friends within a couple of minutes.`); return groupCard() }
+  if (t.id === 'gFriends') return ftab = 'add', openFriends()
+  if (t.id === 'gSettings') return openSettings('sites')
 })
-$('#shareDlg').addEventListener('click', e => {
-  const b = e.target.closest('[data-copy]'); if (!b) return
-  navigator.clipboard.writeText($('#' + b.dataset.copy).value).then(() => toast('Copied — paste it to your friends'))
-})
-$('#makeLive').onclick = async () => {
-  const b = $('#makeLive'); b.disabled = true
-  const np = await run(() => api.publish(cur.id)); b.disabled = false
-  if (!np) return
-  setProfile(np); $('#liveNote').textContent = 'Mod changes reach your friends automatically.'; $('#live').value = LINK + 'follow/' + cur.publish; $('[data-copy=live]').hidden = false; b.lastChild.textContent = ' Update'; profileLink()
-  toast('Live share updated — friends see a Sync button')
-}
-const profileLink = () => { const a = $('#myPage'); a.hidden = !cur.publishUser; a.dataset.href = SITE + '#u/' + cur.publishUser }
-$('#makeR2').onclick = async () => {
-  const b = $('#makeR2'); b.disabled = true
-  const key = await run(() => api.exportR2(cur.id)); b.disabled = false
-  if (key) $('#r2code').value = key, b.hidden = true, $('[data-copy=r2code]').hidden = false
-}
-$('#saveFile').onclick = async () => {
-  const file = await api.saveFile(`${cur.name.replace(/[^\w -]/g, '')}.mmpack`); if (!file) return
-  const n = await run(() => api.exportFile(cur.id, file))
-  if (n != null) toast(`Saved with ${n} config file${n === 1 ? '' : 's'}`)
-}
 
 // Settings (+ live preview of appearance; Cancel reverts)
 const LOOK = { theme: 'midnight', accent: '#5865f2', density: 'comfy', scale: 100, motion: true, descs: true }
@@ -809,7 +807,7 @@ async function showOptions() {
   if (cur.type !== 'modrinth') return $('#list').innerHTML = `<form class="opts" id="optsForm">
     <label>STEAM LAUNCH ARGUMENTS <span class="muted small">(used by Play)</span><input name="args" value="${esc(o.args || '')}" placeholder="-windowed -nosplash"></label>
     <div class="row"><button class="primary">${ic('check')} Save options</button><button type="button" id="playVanilla">${ic('play')} Play without mods</button></div>
-    <p class="muted small">"Play without mods" removes this profile's files from the game folder and starts the game. Your mod list is kept; press Deploy or Play to bring the mods back.</p></form>` + await gameExtras() + groupBox + diskBox, showDisk(), showGroupBox()
+    <p class="muted small">"Play without mods" removes this profile's files from the game folder and starts the game. Your mod list is kept; press Deploy or Play to bring the mods back.</p></form>` + await gameExtras() + diskBox, showDisk()
   const javas = await api.javaList().catch(() => [])
   $('#list').innerHTML = `<form class="opts" id="optsForm">
     <div class="row"><label>MAX MEMORY (MB)<input name="maxMem" type="number" min="512" step="512" value="${o.maxMem || ''}" placeholder="Default"></label>
@@ -828,8 +826,8 @@ async function showOptions() {
     <h4 class="muted">INSTANCE</h4>
     <div class="row"><button type="button" id="optRepair">${ic('wrench')} Repair game files</button><button type="button" id="optExport">${ic('file')} Export .mrpack</button>
       <button type="button" id="optDup">${ic('copy')} Duplicate</button><button type="button" id="optDir">${ic('folder')} Open folder</button></div>
-    <p class="muted small">Loader: ${esc(cur.mc.loader)} ${esc(cur.mc.loaderVersion || '(latest on first launch)')} · Game folder: ${esc(cur.target)}</p></form>` + groupBox + diskBox
-  showDisk(); showGroupBox()
+    <p class="muted small">Loader: ${esc(cur.mc.loader)} ${esc(cur.mc.loaderVersion || '(latest on first launch)')} · Game folder: ${esc(cur.target)}</p></form>` + diskBox
+  showDisk()
 }
 const diskBox = `<div class="opts"><h4 class="muted">DISK SPACE</h4><div class="row" id="disk"><span class="muted small">Measuring…</span></div></div>`
 async function showDisk() {
@@ -1430,12 +1428,6 @@ $('#list').addEventListener('keydown', e => {
   api.serverCmd(cur.id, e.target.value); e.target.value = ''
 })
 $('#list').addEventListener('change', async e => { if (e.target.id === 'autoBackup') { const p = await run(() => api.updateProfile(cur.id, { backupWorlds: e.target.checked })); if (p) setProfile(p) } })
-$('#list').addEventListener('change', async e => {
-  if (e.target.id !== 'gInvite' || !e.target.value) return
-  const u = e.target.value; e.target.disabled = true
-  const r = await run(() => api.groupInvite(cur.id, u)); if (r) groupResult(r), toast(`Invited ${u}. They see it under Friends within a couple of minutes.`)
-  showOptions()
-})
 $('#list').addEventListener('change', e => { if (e.target.id === 'javaPick') { const i = $('#optsForm [name=java]'); i.hidden = e.target.value !== 'custom'; if (!i.hidden) i.focus() } })
 
 // ---- Import preview (diff against an existing profile) ----
@@ -1569,10 +1561,6 @@ $('#list').addEventListener('click', async e => {
   if (t.id === 'toolAdd') { const exe = await api.openFile(['exe', 'bat', 'cmd']); if (!exe) return; const name = await ask('Tool name', exe.split(/[\\/]/).pop().replace(/\.\w+$/, '')); if (name !== null) { const args = await ask('Arguments (optional)', ''); save([...(cur.tools || []), { name, exe, args: args || '' }]) } }
   if (t.dataset.lo) { const row = t.closest('.lo'), to = +t.dataset.lo < 0 ? row.previousElementSibling : row.nextElementSibling; if (to?.querySelector('[data-lo]:not([disabled])')) +t.dataset.lo < 0 ? to.before(row) : to.after(row) }
   if (t.id === 'loSave') { const rows = [...document.querySelectorAll('#loList .lo')]; const p = await run(() => api.setLoadOrder(id, rows.map(r => r.dataset.plug), rows.filter(r => !r.querySelector('input').checked).map(r => r.dataset.plug))); if (p) setProfile(p), toast('Load order saved — Deploy to apply') }
-  if (t.id === 'gCreate') { t.disabled = true; const r = await run(() => api.groupCreate(id)); if (r) groupResult(r), toast('Shared group made. Invite friends below.'); return showOptions() }
-  if (t.id === 'gSync') { t.disabled = true; const r = await run(() => api.groupSync(id)); if (r) groupResult(r), r.changes.length || toast('Already up to date'); return showOptions() }
-  if (t.id === 'gLeave' && confirm('Leave this group? The profile stays here with its mods; it just stops syncing.')) { const r = await run(() => api.groupLeave(id)); if (r) setProfile(r.profile), renderRail(), toast('Left the group'); return showOptions() }
-  if (t.dataset.gkick && confirm(`Remove ${t.dataset.gkick} from the group? Their copy stops syncing.`)) { const r = await run(() => api.groupKick(id, t.dataset.gkick)); if (r) groupResult(r); return showOptions() }
   if (t.id === 'diskClean') { t.disabled = true; const n = await run(() => api.cleanup(id)); if (n != null) toast(`Removed ${n} leftover folder${n === 1 ? '' : 's'}`); return showDisk() }
   if (t.id === 'purge') { const p = await run(() => api.purge(id)); if (p) setProfile(p), toast('Mods removed from the game folder') }
   if (t.id === 'collOpen') { $('#collQ').value = ''; $('#collDlg').showModal(); collSearch() }
@@ -1614,6 +1602,7 @@ const avatarOf = u => `https://github.com/${encodeURIComponent(u)}.png?size=64`
 async function loadFriends() {
   social = await api.friends().catch(e => ({ friends: [], invites: [], error: e.message.replace(/^Error invoking remote method '\w+': (Error: )?/, '') }))
   renderRail(); if ($('#friendsDlg').open) drawFriends()
+  if (cur && tab === 'share' && $('#gcard')) groupCard()
 }
 function openFriends() { $('#friendsDlg').showModal(); drawFriends(); loadFriends() }
 function drawFriends() {
@@ -1632,7 +1621,7 @@ function drawFriends() {
     ${groups.length ? `<select data-finvite="${esc(f.login)}"><option value="">Invite to group…</option>${groups.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>` : ''}
     <button class="icon" data-fremove="${esc(f.login)}" title="Remove friend">${ic('trash')}</button></div>`).join('')
     || `<p class="muted center">${ftab === 'online' ? 'No friends online.' : 'No friends yet.'} <button class="linkish" data-ftab="add">Add a friend</button></p>`)
-    + (groups.length ? '' : '<p class="muted small">To invite friends, open a profile → Options → Make shared group.</p>')
+    + (groups.length ? '' : '<p class="muted small">To invite friends, open a profile → Share → Make shared group.</p>')
 }
 $('#ftabs').onclick = e => { const b = e.target.closest('[data-ftab]'); if (b) ftab = b.dataset.ftab, drawFriends() }
 $('#friendsBody').addEventListener('click', async e => {
@@ -1669,21 +1658,34 @@ function groupResult(r, quiet) {
   if (!quiet && r.failed?.length) toast(`${r.failed.length} group mod(s) couldn't install here: ${r.failed[0]}`, true)
   if (r.left) toast(`You're no longer in this group. "${r.profile.name}" stays here as a normal profile.`)
   if (r.changes?.length && cur?.id === r.profile.id && tab === 'installed') showInstalled()
+  if (cur?.id === r.profile.id && tab === 'share') groupCard()
 }
-const groupBox = `<div class="opts"><h4 class="muted">SHARED GROUP</h4><div id="gbox"><span class="muted small">Loading…</span></div></div>`
-async function showGroupBox() {
+const since = t => { const sec = (Date.now() - t) / 1000; return sec < 60 ? 'just now' : sec < 3600 ? `${Math.floor(sec / 60)} min ago` : ago(t) }
+// Shared group card (Share tab): members with status, invite friends, activity feed.
+async function groupCard() {
   const id = cur.id
-  if (cur.shared && !social.me && !social.error) await loadFriends()
-  const el = $('#gbox'), g = cur.shared; if (!el || cur.id !== id) return
-  if (!g) return el.innerHTML = `<p class="muted small">Share this profile with friends: everyone in the group can add, remove, update and switch off mods, and every member's app keeps the same list. Needs a GitHub token (Settings → Mod sites).</p>
-    <div class="row"><button type="button" class="primary grow0" id="gCreate">${ic('user')} Make shared group</button></div>`
-  const members = Object.entries(g.state?.members || {}).filter(([, m]) => !m.del).map(([u]) => u), mine = u => u.toLowerCase() === social.me?.toLowerCase()
-  const canInvite = social.friends.filter(f => !members.some(m => m.toLowerCase() === f.login.toLowerCase()))
-  el.innerHTML = members.map(u => `<div class="friend"><span class="av"><img src="${avatarOf(u)}" alt=""></span><div><b>${esc(u)}${mine(u) ? ' (you)' : ''}</b></div>
-      ${mine(u) ? '' : `<button type="button" class="icon" data-gkick="${esc(u)}" title="Remove from group">${ic('x')}</button>`}</div>`).join('')
-    + `<div class="row">${canInvite.length ? `<select id="gInvite"><option value="">Invite a friend…</option>${canInvite.map(f => `<option>${esc(f.login)}</option>`).join('')}</select>` : '<span class="muted small">Add friends (left bar → Friends) to invite them.</span>'}
-      <button type="button" class="grow0" id="gSync">${ic('refresh')} Sync now</button><button type="button" class="danger grow0" id="gLeave">Leave group</button></div>
-    <p class="muted small">Changes reach the others within a couple of minutes, and every Play syncs first.${g.synced ? ` Last synced ${new Date(g.synced).toLocaleTimeString()}.` : ''}${g.failed?.length ? ` ${g.failed.length} mod(s) couldn't install here.` : ''}</p>`
+  if (!social.me && !social.error) await loadFriends()
+  const el = $('#gcard'); if (!el || cur?.id !== id || tab !== 'share') return
+  const g = cur.shared, head = (title, sub, right = '') => `<div class="chead">${ic('user')}<div><h3>${title}</h3><p class="muted small">${sub}</p></div>${right}</div>`
+  if (!g) return el.innerHTML = head('Play this pack together', "Make it a shared group: friends you invite can add, remove, update and switch off mods, and every member's game keeps the same mod list.")
+    + (cur.follow ? `<p class="muted small">This pack follows ${esc(cur.follow.owner || 'a friend')}. Unfollow it first (Installed tab) to make it a group.</p>`
+      : social.error ? `<p class="muted small">${esc(social.error)}</p><div class="row"><button type="button" class="grow0" id="gSettings">Open Settings</button></div>`
+      : `<div class="row"><button type="button" class="primary grow0" id="gCreate">${ic('plus')} Make shared group</button></div>`)
+  const fr = Object.fromEntries(social.friends.map(f => [f.login.toLowerCase(), f])), lc = u => u.toLowerCase(), isMe = u => lc(u) === lc(social.me || '')
+  const members = Object.entries(g.state?.members || {}).filter(([, m]) => !m.del).map(([u]) => u).sort((a, b) => isMe(b) - isMe(a))
+  const joined = new Set((g.joined || []).map(lc)), on = u => isMe(u) || (joined.has(lc(u)) && fr[lc(u)]?.online)
+  const status = u => { if (isMe(u)) return 'You'; if (!joined.has(lc(u))) return "Invited · hasn't joined yet"; const f = fr[lc(u)]; return !f ? 'Member' : f.playing ? `Playing ${f.playing}` : f.online ? 'Online' : f.seen ? `Last seen ${ago(f.seen)}` : 'Offline' }
+  const person = (u, sub, dot, btn) => `<div class="friend"><span class="av"><img src="${avatarOf(u)}" alt="" loading="lazy"><i class="dot ${dot ? 'on' : ''}"></i></span><div><b>${esc(u)}</b><small class="muted">${esc(sub)}</small></div>${btn}</div>`
+  const invitable = social.friends.filter(f => !members.some(m => lc(m) === lc(f.login)))
+  el.innerHTML = head(`${esc(cur.name)} <span class="tag">Shared group</span>`, `${members.length} member${members.length === 1 ? '' : 's'} · anyone can add, remove, update and switch off mods · synced ${g.synced ? since(g.synced) : 'not yet'}`,
+      `<button type="button" class="grow0" id="gSync">${ic('refresh')} Sync now</button>`)
+    + (g.failed?.length ? `<div class="banner warn">${ic('alert')}<div><b>${g.failed.length} mod${g.failed.length === 1 ? '' : 's'} couldn't install on this PC</b><p>They stay in the group. Sync now tries again.</p></div></div>` : '')
+    + `<div class="gcols"><div><h4 class="muted">MEMBERS — ${members.length}</h4>${members.map(u => person(u, status(u), on(u), isMe(u) ? '' : `<button type="button" class="icon" data-gkick="${esc(u)}" title="Remove from group">${ic('x')}</button>`)).join('')}
+        <h4 class="muted">INVITE FRIENDS</h4>${invitable.map(f => person(f.login, f.mutual ? (f.online ? 'Online' : 'Offline') : "Hasn't added you back yet", f.online && f.mutual,
+          `<button type="button" class="primary grow0" data-ginvite="${esc(f.login)}" ${f.mutual ? '' : 'disabled title="They need to add you as a friend first"'}>Invite</button>`)).join('') || '<p class="muted small">All your friends are in this group.</p>'}
+        <button type="button" class="linkish" id="gFriends">${ic('plus', 'i sm')} Add friends</button></div>
+      <div><h4 class="muted">ACTIVITY</h4><div class="feed">${(g.log || []).slice(0, 30).map(l => `<div><img src="${avatarOf(l.by)}" alt="" loading="lazy"><span><b>${esc(isMe(l.by) ? 'You' : l.by)}</b> ${esc(l.text)}</span><small class="muted">${since(l.t)}</small></div>`).join('') || '<p class="muted small">Changes by anyone in the group show up here.</p>'}</div></div></div>
+    <div class="row gfoot"><span class="muted small">Every Play syncs first. Changes reach the others within a couple of minutes.</span><button type="button" class="danger grow0" id="gLeave">Leave group</button></div>`
 }
 // Every 2 minutes: publish my status, sync shared groups, refresh friends + invites.
 async function socialTick() {
