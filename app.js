@@ -58,6 +58,7 @@ function render() {
 }
 // Rail only: background checks call this so an open form or console isn't rebuilt.
 function renderRail() {
+  if (railDrag) return
   const groups = [...new Set(profiles.map(p => p.group || ''))].sort()
   $('#rail').innerHTML = `<button class="pfp friends" id="friendsBtn" data-tip="Friends">${ic('user')}${social.invites.length ? `<i class="rbadge">${social.invites.length}</i>` : ''}</button><div class="sep"></div>`
     + groups.map(g => (g ? `<div class="sep"></div><div class="rail-group" title="${esc(g)}">${esc(g)}</div>` : '')
@@ -929,24 +930,26 @@ document.addEventListener('dragover', e => e.preventDefault())
 document.addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; $('#drop').hidden = true; if (cur) addPaths([...e.dataTransfer.files].map(filePath)) })
 
 // Drag and drop reordering: installed mods (load order: lower wins) and profiles on the rail (Discord-style; dropping next to a grouped profile joins its group).
-const dropMark = (el, e) => { dropClear(true); const r = el.getBoundingClientRect(); el.classList.add(e.clientY > r.top + r.height / 2 ? 'dropa' : 'dropb') }
+// The slot nearest the pointer (anywhere over the list / rail, gaps and the top included): [element, after?]
+const nearest = (sel, y) => { const all = [...document.querySelectorAll(sel)]; const i = all.findIndex(el => { const r = el.getBoundingClientRect(); return y < r.top + r.height / 2 }); return i < 0 ? [all.at(-1), true] : [all[i], false] }
+const dropMark = ([el, after]) => { dropClear(true); el?.classList.add(after ? 'dropa' : 'dropb') }
 const dropClear = keepDrag => document.querySelectorAll(keepDrag ? '.dropa, .dropb' : '.dropa, .dropb, .dragging').forEach(x => x.classList.remove('dropa', 'dropb', ...(keepDrag ? [] : ['dragging'])))
 let modDrag, railDrag
 $('#list').addEventListener('dragstart', e => { const el = tab === 'installed' && e.target.closest?.('.mod[draggable=true]'); if (el) modDrag = el.dataset.id, e.dataTransfer.effectAllowed = 'move', el.classList.add('dragging') })
-$('#list').addEventListener('dragover', e => { const el = modDrag && e.target.closest('.mod'); if (el) e.preventDefault(), dropMark(el, e) })
+$('#list').addEventListener('dragover', e => { if (modDrag) e.preventDefault(), dropMark(nearest('#list .mod:not([hidden])', e.clientY)) })
 $('#list').addEventListener('drop', async e => {
-  const el = modDrag && e.target.closest('.mod'), id = modDrag; if (!el) return
-  e.preventDefault(); e.stopPropagation(); const after = el.classList.contains('dropa'); dropClear()
+  const id = modDrag, [el, after] = id ? nearest('#list .mod:not([hidden])', e.clientY) : []; if (!el) return
+  e.preventDefault(); e.stopPropagation(); modDrag = null; dropClear()
   if (el.dataset.id === id) return
   const ids = cur.mods.map(m => m.id).filter(x => x !== id), i = ids.indexOf(el.dataset.id)
   const p = await run(() => api.moveMod(cur.id, id, after ? el.dataset.id : i > 0 ? ids[i - 1] : null))
   if (p) setProfile(p), showInstalled(), toast('Order changed — lower in the list wins. Deploy to apply')
 })
 $('#rail').addEventListener('dragstart', e => { const b = e.target.closest('[data-id]'); if (b) railDrag = b.dataset.id, e.dataTransfer.effectAllowed = 'move', $('#tip').hidden = true })
-$('#rail').addEventListener('dragover', e => { const b = railDrag && e.target.closest('[data-id]'); if (b) e.preventDefault(), dropMark(b, e) })
+$('#rail').addEventListener('dragover', e => { if (railDrag) e.preventDefault(), e.dataTransfer.dropEffect = 'move', dropMark(nearest('#rail [data-id]', e.clientY)) })
 $('#rail').addEventListener('drop', async e => {
-  const b = railDrag && e.target.closest('[data-id]'), id = railDrag; if (!b) return
-  e.preventDefault(); e.stopPropagation(); const after = b.classList.contains('dropa'); dropClear()
+  const id = railDrag, [b, after] = id ? nearest('#rail [data-id]', e.clientY) : []; if (!b) return
+  e.preventDefault(); e.stopPropagation(); railDrag = null; dropClear()
   if (b.dataset.id === id) return
   const moved = profiles.find(p => p.id === id), target = profiles.find(p => p.id === b.dataset.id), list = profiles.filter(p => p !== moved)
   list.splice(list.indexOf(target) + after, 0, moved); profiles = list; profileOrder = list.map(p => p.id)
