@@ -36,7 +36,8 @@
       "!test-sync.js",
       "!test-sync-friend.js",
       "!test-groups.js",
-      "!test-mrpack.js"
+      "!test-mrpack.js",
+      "!test-marketplace.js"
     ],
     "win": {
       "target": [

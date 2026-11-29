@@ -3,7 +3,7 @@ const $ = s => document.querySelector(s)
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : n ?? ''
 const ic = (name, cls = 'i') => `<svg class="${cls}"><use href="#i-${name}"/></svg>`
-const SRC = { thunderstore: 'Thunderstore', modrinth: 'Modrinth', curseforge: 'CurseForge', nexus: 'Nexus Mods', gamebanana: 'GameBanana', workshop: 'Steam Workshop', steam: 'Steam Workshop', modio: 'mod.io', terraria: 'tModLoader' }
+const SRC = { thunderstore: 'Thunderstore', modrinth: 'Modrinth', curseforge: 'CurseForge', nexus: 'Nexus Mods', gamebanana: 'GameBanana', workshop: 'Steam Workshop', steam: 'Steam Workshop', modio: 'mod.io', terraria: 'tModLoader', github: 'Marketplace' }
 const TERRARIA = { name: 'Terraria', icon: 'https://cdn.cloudflare.steamstatic.com/steam/apps/1281930/header.jpg', banner: 'https://cdn.cloudflare.steamstatic.com/steam/apps/1281930/header.jpg' }
 const PICK_TYPES = ['thunderstore', 'curseforge', 'nexus', 'gamebanana', 'steam', 'modio']
 let profiles = [], cur = null, tab = 'browse', page = 1, timer, updates = {}, picked = null
@@ -83,6 +83,7 @@ function renderMain() {
   $('#target').classList.toggle('unset', !cur.target)
   $('#kind option[value=modpack]').hidden = curSrc() === 'curseforge'
   if (curSrc() === 'curseforge' && $('#kind').value === 'modpack') $('#kind').value = 'mod'
+  for (const s of ['#kind', '#env', '#sort']) $(s).style.display = curSrc() === 'github' ? 'none' : '' // marketplace: one short list, no filters
   $('#q').placeholder = `Search ${SRC[curSrc()]}`
   updateBadges()
   document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab))
@@ -1091,12 +1092,18 @@ $('#favs').onclick = () => { favMode = !favMode; $('#favs').classList.toggle('on
 
 // ---- Background update check: badges on the profile rail + one desktop notification ----
 async function backgroundUpdates() {
-  let total = 0
+  let total = 0, auto = []
   // followed packs get versions from the owner
   await Promise.all(profiles.filter(p => p.mods.some(m => m.src !== 'local') && !p.follow).map(async p => {
     const r = await api.checkUpdates(p.id).catch(() => null)
+    // Marketplace mods (your own repo) update by themselves; other sources only get a badge.
+    for (const id of Object.keys(r || {})) {
+      const m = p.mods.find(m => m.id === id)
+      if (m?.src === 'github' && await api.update(p.id, id).then(setProfile, () => false) !== false) delete r[id], auto.push(m.name)
+    }
     if (r) updates[p.id] = r, total += Object.keys(r).length
   }))
+  if (auto.length) try { new Notification('Mod Manager', { body: `Marketplace updated: ${[...new Set(auto)].join(', ')}`, silent: true }) } catch {}
   const friends = (await Promise.all(profiles.filter(p => p.follow).map(async p => (await api.checkFollow(p.id).catch(() => null))?.changed && p.name))).filter(Boolean)
   if (friends.length) try { new Notification('Mod Manager', { body: `Your friend updated ${friends.join(', ')}. Open it and press Sync now.`, silent: true }) } catch {}
   // Rail + badges only: a full render() wiped unsaved Options / server forms and typed text.

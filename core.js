@@ -10,8 +10,8 @@ const Social = require('./social')
 
 const TS = 'https://thunderstore.io', MR = 'https://api.modrinth.com/v2'
 // Which sites each profile type can install from; first is the default.
-const SOURCES = { steam: ['workshop'], modio: ['modio'], thunderstore: ['thunderstore'], modrinth: ['modrinth', 'curseforge'], curseforge: ['curseforge'], nexus: ['nexus'], gamebanana: ['gamebanana'], terraria: ['workshop'] }
-const ID = { thunderstore: /^[\w.-]+-\w+$/, modrinth: /^\w+$/, curseforge: /^\d+$/, nexus: /^\d+$/, gamebanana: /^\d+$/, workshop: /^\d+$/, modio: /^\d+$/ }
+const SOURCES = { steam: ['workshop'], modio: ['modio'], thunderstore: ['thunderstore'], modrinth: ['modrinth', 'curseforge', 'github'], curseforge: ['curseforge'], nexus: ['nexus'], gamebanana: ['gamebanana'], terraria: ['workshop'] }
+const ID = { thunderstore: /^[\w.-]+-\w+$/, modrinth: /^\w+$/, curseforge: /^\d+$/, nexus: /^\d+$/, gamebanana: /^\d+$/, workshop: /^\d+$/, modio: /^\d+$/, github: /^[\w.+-]+$/ }
 const GAME = { steam: /^\d+$/, modio: /^\d+$/, thunderstore: /^[\w-]+$/, curseforge: /^\d+$/, nexus: /^\w+$/, gamebanana: /^\d+$/, terraria: /^terraria$/ }
 const VER = /^[\w.+-]+$/
 const CONFIG_DIR = { thunderstore: 'BepInEx/config', modrinth: 'config', terraria: 'ModConfigs' }
