@@ -1,24 +1,10 @@
-## What's new in 0.20.0
+## What's new in 0.20.1
 
-**Friends and shared groups**
-- Friends (top of the left bar): add friends by GitHub username, see who's online and what they're playing.
-- Shared groups: turn any profile into a group (Share tab). Everyone in it can add, remove, update and switch off mods, and every member's game keeps the same mod list. Invite friends, see who changed what in the activity feed. Needs a GitHub token (Settings → Mod sites).
-
-**Easier sharing**
-- New Share tab: one Copy link button. Friends click it and get the same mods, no account needed. Turn on "Keep friends up to date" to send them your changes.
-- Got a link or code from a friend? Press Ctrl+V anywhere in the app to import it.
-
-**More games**
-- Steam Workshop for any Steam game (your installed games are listed).
-- mod.io (Baldur's Gate 3, SnowRunner and more; free API key in Settings → Mod sites).
-
-**Installed tab**
-- Drag mods to change which one wins file conflicts. Select all, Shift-click ranges, sort by name / newest / updates / disabled.
-- Paste list: install many mods at once from names or links.
-- Options → Disk space: see a profile's size and clean up leftovers.
-
-**Look and speed**
-- Drag profiles on the left bar to reorder them (drop anywhere, including the very top).
-- Rounder, smoother UI: fades between tabs, progress bar on mods while installing.
-- Faster Deploy / Play (unchanged files are skipped) and faster update checks for Minecraft mods.
-- Fixed: the background update check could wipe what you were typing in Options or the server settings.
+**Modpacks (.mrpack)**
+- Fixed: big modpacks could get stuck while importing and never create the instance. Stalled downloads are now retried, and a single progress row shows how many pack files are done.
+- A failed import no longer leaves an empty instance behind.
+- Drop a friend's newer .mrpack on an instance to update it: mods you already have are not downloaded again, newer versions replace old ones, mods removed from the pack are removed. Your own mods and disabled mods stay as they are.
+- An older pack never downgrades your mods: if you already have a newer version of a mod, yours is kept.
+- After an update you see what changed (new, updated, removed, unchanged).
+- Downloaded pack files are checked against the pack, so a broken download is fetched again instead of crashing the game.
+- Drop a .mrpack with no profile open to create a new instance from it.
