@@ -901,7 +901,9 @@ $('#list').addEventListener('submit', async e => {
 
 
 // Local files: button + drag and drop
-const addPaths = paths => paths.length && run(async () => { let p; for (const f of paths) p = await fm(await api.addLocal(cur.id, [f])); setProfile(p); tab = 'installed'; render(); toast(paths.some(f => /\.mrpack$/i.test(f)) ? 'Modpack installed / updated (unchanged mods kept)' : `Added ${paths.length} file(s)`) })
+const addPaths = paths => paths.length && run(async () => { let p; for (const f of paths) p = await fm(await api.addLocal(cur.id, [f])); setProfile(p); tab = 'installed'; render(); toast(paths.some(f => /\.mrpack$/i.test(f)) ? packMsg(p.packUpdate) : `Added ${paths.length} file(s)`) })
+const packMsg = u => `${u.name} ${u.version || ''}: ${[[u.added, 'new'], [u.updated, 'updated'], [u.removed, 'removed']].map(([l, w]) => `${l.length} ${w}`).join(', ')}, ${u.kept} unchanged`
+  + (u.newer.length ? ` · kept your newer ${u.newer.join(', ')}` : '') + (u.updated.length ? ` · ${u.updated.slice(0, 3).join('; ')}${u.updated.length > 3 ? '…' : ''}` : '')
 // Paste a list: Modrinth / Thunderstore links become IDs; anything else is tried as an ID, then as a search (top result).
 $('#pasteList').onclick = () => { $('#pasteText').value = ''; $('#pasteDlg').showModal() }
 const lineId = l => l.match(/modrinth\.com\/\w+\/([\w.-]+)/)?.[1] || (([, ns, n]) => ns && `${ns}-${n}`)(l.match(/thunderstore\.io\/c\/[\w-]+\/p\/([\w.-]+)\/([\w.-]+)/) || [])

@@ -38,7 +38,10 @@ module.exports = ({ files, settings }) => {
         for (let f; (f = queue.shift());) {
           const url = f.downloads.find(u => PACK_HOSTS.test(u))
           if (!url) throw new Error(`Modpack file from untrusted host: ${f.path}`)
-          const data = await bytes(url)
+          // Checked against the pack's sha1: a cut-off or wrong file is fetched once more, then the import fails instead of a broken jar.
+          const ok = d => !f.hashes?.sha1 || crypto.createHash('sha1').update(d).digest('hex') === f.hashes.sha1
+          let data = await bytes(url)
+          if (!ok(data) && !ok(data = await bytes(url))) throw new Error(`Download corrupted (hash mismatch): ${f.path}`)
           write(files(p), f.path, data); out.push(f.path); got += data.length; done++; tick()
         }
       }).map(w => w.catch(e => { queue.length = 0; throw e })))

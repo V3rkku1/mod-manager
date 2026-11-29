@@ -4,7 +4,7 @@ const { zipSync, strToU8 } = require('fflate')
 const sha = d => crypto.createHash('sha1').update(d).digest('hex')
 const jar = n => Buffer.from(`jar ${n}`)
 const got = []
-let stallOnce = true
+let stallOnce = true, badOnce = true
 global.fetch = async (url, init = {}) => {
   url = String(url)
   if (url.endsWith('/version_files')) return Response.json({}) // all mods treated as local
@@ -13,6 +13,7 @@ global.fetch = async (url, init = {}) => {
   if (!n) throw new Error(`unexpected ${url}`)
   got.push(n)
   if (n === 'slow.jar' && stallOnce) { stallOnce = false; return new Promise((_, rej) => init.signal.addEventListener('abort', () => rej(init.signal.reason))) }
+  if (n === 'c.jar' && badOnce) { badOnce = false; return new Response('truncated') } // wrong hash -> fetched again
   return new Response(jar(n))
 }
 const pack = (version, names, cfg) => zipSync({
@@ -32,10 +33,13 @@ const t0 = setTimeout; global.setTimeout = (f, ms, ...a) => t0(f, ms === 30e3 ? 
 
   // User adds own mod; friend's v2: b changed, slow dropped, c new. Same filename.
   p = await core.addLocal(p.id, [(fs.writeFileSync(path.join(tmp, 'mine.jar'), 'mine'), path.join(tmp, 'mine.jar'))])
+  p = await core.setDisabled(p.id, 'local:a.jar', true)
   got.length = 0
   fs.writeFileSync(f1, pack('2', ['a.jar', 'b2.jar', 'c.jar'], 'v2'))
   p = await core.addLocal(p.id, [f1])
-  assert.deepEqual(got.sort(), ['b2.jar', 'c.jar'], 'only new files downloaded')
+  assert.deepEqual(got.sort(), ['b2.jar', 'c.jar', 'c.jar'], 'only new files downloaded (c twice: bad hash)')
+  assert(p.mods.find(m => m.name === 'a').disabled, 'disabled mod stays off')
+  assert.deepEqual([p.packUpdate.added.sort(), p.packUpdate.removed.sort(), p.packUpdate.kept], [['b2', 'c'], ['b', 'slow'], 1])
   assert.deepEqual(p.mods.map(m => m.name).sort(), ['Friends configs', 'a', 'b2', 'c', 'mine.jar'])
   const cfg = p.mods.find(m => m.name === 'Friends configs')
   assert.equal(fs.readFileSync(path.join(tmp, 'profiles', p.id, 'files', cfg.stage, 'config/a.txt'), 'utf8'), 'v2')

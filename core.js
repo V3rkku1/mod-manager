@@ -240,6 +240,20 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
     const want = new Set([...(index.files || []).map(f => f.hashes?.sha1),
       ...Object.entries(zip).filter(([n]) => S.modrinth.PACK_FILE.test(n.replace(/^(client-)?overrides\//, ''))).map(([, d]) => sha(d))])
     const skip = new Set([...have.keys()].filter(h => want.has(h))), keep = new Set([...skip].map(h => have.get(h)))
+    // Same Modrinth project, other version: keep yours if it is newer than the pack's (by publish date), else the pack's replaces it.
+    const byId = new Map(p.mods.filter(m => m.vid).map(m => [m.id, m])), newer = []
+    const pairs = (index.files || []).filter(f => !skip.has(f.hashes?.sha1)).map(f => {
+      const [, pid, vid] = f.downloads?.map(u => u.match(/^https:\/\/cdn\.modrinth\.com\/data\/(\w{8})\/versions\/(\w{8})\//)).find(Boolean) || []
+      const m = byId.get(pid)
+      return m && m.vid !== vid && { f, m, vid }
+    }).filter(Boolean)
+    if (pairs.length) {
+      const ids = [...new Set(pairs.flatMap(x => [x.vid, x.m.vid]))], date = {}
+      for (let i = 0; i < ids.length; i += 100)
+        for (const v of await json(`${MR}/versions?ids=${q(JSON.stringify(ids.slice(i, i + 100)))}`).catch(() => [])) date[v.id] = Date.parse(v.date_published)
+      for (const { f, m, vid } of pairs) if (date[m.vid] > date[vid]) skip.add(f.hashes.sha1), keep.add(m), newer.push(m.name)
+    }
+    const before = new Map(p.mods.map(m => [m.id, m]))
     // Unique stage: the old pack's configs entry may still use the stage of a same-named file.
     const stage = `${stageKey('local', file)}-${Date.now().toString(36)}`; p.__stage = stage
     let r
@@ -251,7 +265,15 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
     p.mods = p.mods.filter(m => !m.fromPack || keep.has(m)); keep.forEach(m => m.fromPack = true)
     if (VER.test(mc.version || '')) p.mc = { version: mc.version, loader: mc.loader, ...(VER.test(mc.loaderVersion || '') ? { loaderVersion: mc.loaderVersion } : {}) }
     p.mods.push({ ...r.mod, src: 'local', stage })
-    return splitPack(p, p.mods.at(-1))
+    await splitPack(p, p.mods.at(-1))
+    for (const m of p.mods) if (before.get(m.id)?.disabled) m.disabled = true // mods you turned off stay off after an update
+    // What changed, for the toast: shown once, then stays as the profile's last pack update.
+    const mods = p.mods.filter(m => !/ configs$/.test(m.id)), now = new Set(p.mods.map(m => m.id))
+    p.packUpdate = { name: index.name, version: index.versionId, kept: keep.size - newer.length, newer,
+      added: mods.filter(m => !before.has(m.id)).map(m => m.name),
+      updated: mods.filter(m => before.has(m.id) && before.get(m.id).version !== m.version).map(m => `${m.name} ${before.get(m.id).version} → ${m.version}`),
+      removed: [...before.values()].filter(m => !now.has(m.id) && !/ configs$/.test(m.id)).map(m => m.name) }
+    return p
   }
   const rmMod = (p, m) => m.stage ? fs.rmSync(mbase(p, m), { recursive: true, force: true }) : m.files.forEach(f => remove(files(p), f))
   const uninstall = (pid, id) => {
