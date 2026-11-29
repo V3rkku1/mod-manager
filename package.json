@@ -15,6 +15,7 @@
   "build": {
     "appId": "dev.modmanager.app",
     "productName": "Mod Manager",
+    "executableName": "ModManagerApp",
     "directories": {
       "output": "dist",
       "buildResources": "build"

@@ -30,6 +30,7 @@ app.whenReady().then(() => {
     try { return await fn(...a) } catch (e) { if (e.open) shell.openExternal(e.open); throw e }
   })
   const loginItem = on => app.isPackaged && app.setLoginItemSettings({ openAtLogin: !!on })
+  if (core.getSettings().autoStart) loginItem(true) // re-register: the exe was renamed in 0.21.1
   ipcMain.handle('saveSettings', async (_, s) => { const r = await core.setSettings(s); nxmProtocol(!!r.nxmHandler); loginItem(r.autoStart); return r })
   ipcMain.handle('pickFolder', async () => (await dialog.showOpenDialog({ properties: ['openDirectory'] })).filePaths[0])
   const FILTERS = { mmpack: 'Mod Manager profile', mrpack: 'Modrinth modpack' }
