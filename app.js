@@ -901,7 +901,7 @@ $('#list').addEventListener('submit', async e => {
 
 
 // Local files: button + drag and drop
-const addPaths = paths => paths.length && run(async () => { let p; for (const f of paths) p = await fm(await api.addLocal(cur.id, [f])); setProfile(p); tab = 'installed'; render(); toast(`Added ${paths.length} file(s)`) })
+const addPaths = paths => paths.length && run(async () => { let p; for (const f of paths) p = await fm(await api.addLocal(cur.id, [f])); setProfile(p); tab = 'installed'; render(); toast(paths.some(f => /\.mrpack$/i.test(f)) ? 'Modpack installed / updated (unchanged mods kept)' : `Added ${paths.length} file(s)`) })
 // Paste a list: Modrinth / Thunderstore links become IDs; anything else is tried as an ID, then as a search (top result).
 $('#pasteList').onclick = () => { $('#pasteText').value = ''; $('#pasteDlg').showModal() }
 const lineId = l => l.match(/modrinth\.com\/\w+\/([\w.-]+)/)?.[1] || (([, ns, n]) => ns && `${ns}-${n}`)(l.match(/thunderstore\.io\/c\/[\w-]+\/p\/([\w.-]+)\/([\w.-]+)/) || [])
@@ -927,7 +927,9 @@ let dragDepth = 0
 document.addEventListener('dragenter', e => { if (cur && e.dataTransfer.types.includes('Files')) dragDepth++, $('#drop').hidden = false })
 document.addEventListener('dragleave', () => { if (--dragDepth <= 0) dragDepth = 0, $('#drop').hidden = true })
 document.addEventListener('dragover', e => e.preventDefault())
-document.addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; $('#drop').hidden = true; if (cur) addPaths([...e.dataTransfer.files].map(filePath)) })
+document.addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; $('#drop').hidden = true; const paths = [...e.dataTransfer.files].map(filePath)
+  // No profile open: a dropped .mrpack becomes a new instance.
+  if (cur) addPaths(paths); else for (const f of paths.filter(f => /\.mrpack$/i.test(f))) run(() => api.importInstance(f, '')).then(r => r && created(r)) })
 
 // Drag and drop reordering: installed mods (load order: lower wins) and profiles on the rail (Discord-style; dropping next to a grouped profile joins its group).
 // The slot nearest the pointer (anywhere over the list / rail, gaps and the top included): [element, after?]

@@ -27,17 +27,26 @@ const json = (url, headers, init = {}) => get(url, headers, { signal: AbortSigna
 // Downloads over 256 KB report progress to the hook (download queue UI).
 const progress = { hook: null }
 let dlId = 0
-const bytes = async (url, headers) => {
-  const r = await get(url, headers), total = +r.headers.get('content-length') || 0
-  if (!progress.hook || total < 256e3) return new Uint8Array(await r.arrayBuffer())
-  const id = ++dlId, name = decodeURIComponent(url.split('?')[0].split('/').filter(Boolean).pop() || 'download'), start = Date.now(), chunks = []
-  let got = 0, last = 0
-  for await (const c of r.body) {
-    chunks.push(c); got += c.length
-    if (Date.now() - last > 250) last = Date.now(), progress.hook({ id, name, got, total, speed: got / ((Date.now() - start) / 1000 || 1) })
-  }
-  progress.hook({ id, name, got, total, done: true })
-  return new Uint8Array(Buffer.concat(chunks))
+// A download that sends nothing for 30 s is aborted and retried (fetch alone can hang for minutes on a dead socket).
+const bytes = async (url, headers, tries = 3) => {
+  const ac = new AbortController(), short = url.split('?')[0]
+  let t, end = () => {}
+  const idle = () => { clearTimeout(t); t = setTimeout(() => ac.abort(new Error(`Download stalled: ${short}`)), 30e3) }
+  idle()
+  try {
+    const r = await get(url, headers, { signal: ac.signal }), total = +r.headers.get('content-length') || 0
+    const show = progress.hook && total >= 256e3, id = ++dlId, name = decodeURIComponent(short.split('/').filter(Boolean).pop() || 'download'), start = Date.now(), chunks = []
+    let got = 0, last = 0
+    end = () => show && progress.hook({ id, name, got, total, done: true })
+    for await (const c of r.body) {
+      idle(); chunks.push(c); got += c.length
+      if (show && Date.now() - last > 250) last = Date.now(), progress.hook({ id, name, got, total, speed: got / ((Date.now() - start) / 1000 || 1) })
+    }
+    return new Uint8Array(Buffer.concat(chunks))
+  } catch (e) {
+    if (!ac.signal.aborted || tries <= 1) throw ac.signal.aborted ? ac.signal.reason : e
+    return bytes(url, headers, tries - 1)
+  } finally { clearTimeout(t); end() }
 }
 const q = s => encodeURIComponent(typeof s === 'string' ? s : JSON.stringify(s))
 

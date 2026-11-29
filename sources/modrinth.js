@@ -1,5 +1,6 @@
 const path = require('path')
-const { json, bytes, q, write } = require('../lib')
+const crypto = require('crypto')
+const { json, bytes, q, write, progress } = require('../lib')
 const { unzipSync } = require('fflate')
 const MR = 'https://api.modrinth.com/v2'
 const DIRS = { mod: 'mods', resourcepack: 'resourcepacks', shader: 'shaderpacks' }
@@ -8,6 +9,9 @@ const LOADERS = new Set(['fabric', 'forge', 'neoforge', 'quilt', 'babric', 'lite
 const SORT = { popular: 'downloads', updated: 'updated', newest: 'newest' }
 // .mrpack spec only allows these download hosts.
 const PACK_HOSTS = /^https:\/\/(cdn\.modrinth\.com|github\.com|raw\.githubusercontent\.com|gitlab\.com)\//
+
+// Mod-like pack files that get their own entry when a pack is split.
+const PACK_FILE = /^(mods|resourcepacks|shaderpacks)\/[^/]+\.(jar|zip)$/i
 
 const filter = (p, type) => `game_versions=${q([p.mc.version])}` + ((type === 'mod' || type === 'modpack') && p.mc.loader !== 'vanilla' ? `&loaders=${q([p.mc.loader])}` : '')
 
@@ -19,30 +23,40 @@ module.exports = ({ files, settings }) => {
     return installPackData(p, unzipSync(await bytes(f.url)), { id: proj.id, name: proj.title, version: v.version_number, vid: v.id, icon: proj.icon_url })
   }
   // Installs an unpacked .mrpack (from Modrinth or a local file) as one mod entry.
-  async function installPackData(p, zip, meta) {
+  // skip: sha1s of mod files the profile already has (pack update): those are not downloaded or copied again.
+  async function installPackData(p, zip, meta, skip = new Set()) {
     if (!zip['modrinth.index.json']) throw new Error('Not a Modrinth modpack (.mrpack)')
     const index = JSON.parse(new TextDecoder().decode(zip['modrinth.index.json']))
     const out = []
-    const todo = index.files.filter(f => f.env?.client !== 'unsupported')
-    for (let i = 0; i < todo.length; i += 8) await Promise.all(todo.slice(i, i + 8).map(async f => {
-      const url = f.downloads.find(u => PACK_HOSTS.test(u))
-      if (!url) throw new Error(`Modpack file from untrusted host: ${f.path}`)
-      write(files(p), f.path, await bytes(url)); out.push(f.path)
-    }))
+    const all = index.files.filter(f => f.env?.client !== 'unsupported'), todo = all.filter(f => !skip.has(f.hashes?.sha1))
+    // 8 downloads at a time; one pack-wide progress row, since most mods are too small to show their own.
+    const queue = [...todo], start = Date.now(), id = `pack-${start}`, name = meta.name || index.name
+    let done = 0, got = 0
+    const tick = end => progress.hook?.({ id, name: `${name}: ${done}/${todo.length} files`, got: done, total: todo.length, speed: got / ((Date.now() - start) / 1000 || 1), done: end })
+    try {
+      await Promise.all(Array.from({ length: 8 }, async () => {
+        for (let f; (f = queue.shift());) {
+          const url = f.downloads.find(u => PACK_HOSTS.test(u))
+          if (!url) throw new Error(`Modpack file from untrusted host: ${f.path}`)
+          const data = await bytes(url)
+          write(files(p), f.path, data); out.push(f.path); got += data.length; done++; tick()
+        }
+      }).map(w => w.catch(e => { queue.length = 0; throw e })))
+    } finally { tick(true) }
     for (const [name, data] of Object.entries(zip)) {
       const m = name.match(/^(client-)?overrides\/(.+[^/])$/)
-      if (m) write(files(p), m[2], data), out.push(m[2])
+      if (m && !(PACK_FILE.test(m[2]) && skip.has(crypto.createHash('sha1').update(data).digest('hex')))) write(files(p), m[2], data), out.push(m[2])
     }
     const mc = index.dependencies.minecraft, loader = Object.entries(index.dependencies).find(([k]) => k !== 'minecraft')
     return {
-      mod: { ...meta, name: meta.name || index.name, files: [...new Set(out)], pack: true, clientOnly: todo.filter(f => f.env?.server === 'unsupported').map(f => f.path) },
+      mod: { ...meta, name: meta.name || index.name, files: [...new Set(out)], pack: true, clientOnly: all.filter(f => f.env?.server === 'unsupported').map(f => f.path) },
       deps: [],
       warn: `Modpack needs Minecraft ${mc}${loader ? ` with ${loader[0]} ${loader[1]}` : ''} in your launcher`,
     }
   }
 
   return {
-    installPackData,
+    installPackData, PACK_FILE,
     search: async (p, text, page, { kind = 'mod', sort, categories = [], env }) => {
       if (kind === 'following') {
         const token = settings().modrinthToken

@@ -118,6 +118,12 @@ const PRESETS = [
   { domain: 'mountandblade2bannerlord', name: 'mountbladeiibannerlord', sub: 'Modules' },
   { domain: 'valheim', name: 'valheim', sub: '' },
 ]
+// Minecraft version + loader a .mrpack index asks for.
+const packMc = index => {
+  const d = index.dependencies || {}
+  const loader = d['fabric-loader'] ? 'fabric' : d['quilt-loader'] ? 'quilt' : d.neoforge ? 'neoforge' : d.forge ? 'forge' : 'vanilla'
+  return { version: d.minecraft, loader, loaderVersion: d[{ fabric: 'fabric-loader', quilt: 'quilt-loader' }[loader] || loader] }
+}
 const presetOf = p => PRESETS.find(x => (p.type === 'nexus' && x.domain === p.game) || x.name === norm(p.gameName))
 
 module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } = {}) => {
@@ -202,29 +208,55 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
   // configs and other override files stay in the pack entry, which becomes a local "configs" entry.
   async function splitPack(p, m) {
     const sha = f => crypto.createHash('sha1').update(fs.readFileSync(mf(p, m, f))).digest('hex')
-    const byHash = Object.fromEntries(m.files.filter(f => /^(mods|resourcepacks|shaderpacks)\/[^/]+\.(jar|zip)$/i.test(f)).map(f => [sha(f), f]))
+    const byHash = Object.fromEntries(m.files.filter(f => S.modrinth.PACK_FILE.test(f)).map(f => [sha(f), f]))
     const vers = Object.keys(byHash).length ? await json(`${MR}/version_files`, { 'content-type': 'application/json' },
       { method: 'POST', body: JSON.stringify({ hashes: Object.keys(byHash), algorithm: 'sha1' }) }).catch(() => ({})) : {}
     const ids = [...new Set(Object.values(vers).map(v => v.project_id))]
-    const projs = Object.fromEntries(ids.length ? (await json(`${MR}/projects?ids=${q(JSON.stringify(ids))}`).catch(() => [])).map(x => [x.id, x]) : [])
+    // 100 ids per request: big packs would otherwise hit URL length limits and every mod would fall back to "local".
+    const chunks = Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) => ids.slice(i * 100, i * 100 + 100))
+    const projs = Object.fromEntries((await Promise.all(chunks.map(c => json(`${MR}/projects?ids=${q(JSON.stringify(c))}`).catch(() => [])))).flat().map(x => [x.id, x]))
     for (const [h, rel] of Object.entries(byHash)) {
       const v = vers[h], pr = v && projs[v.project_id], base = path.basename(rel)
       const nm = pr ? { id: pr.id, src: 'modrinth', name: pr.title, version: v.version_number, vid: v.id, icon: pr.icon_url }
         : { id: `local:${base}`, src: 'local', name: base.replace(/\.(jar|zip)$/i, ''), version: 'local' }
-      if (p.mods.some(x => x.id === nm.id)) continue
+      // Same mod already installed (another version): the pack's copy replaces it, two jars of one mod crash the game.
+      for (const old of p.mods.filter(x => x.id === nm.id)) rmMod(p, old)
+      p.mods = p.mods.filter(x => x.id !== nm.id)
       const stage = stageKey(nm.src, nm.id), sdir = path.join(dir(p.id), 'files', stage), to = inside(sdir, rel)
       fs.rmSync(sdir, { recursive: true, force: true }); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.renameSync(mf(p, m, rel), to)
-      p.mods.push({ ...nm, files: [rel], stage, ...(m.clientOnly?.includes(rel) ? { clientOnly: [rel] } : {}), ...(m.disabled ? { disabled: true } : {}) })
+      p.mods.push({ ...nm, files: [rel], stage, fromPack: true, ...(m.clientOnly?.includes(rel) ? { clientOnly: [rel] } : {}), ...(m.disabled ? { disabled: true } : {}) })
       m.files = m.files.filter(f => f !== rel)
     }
     p.mods = p.mods.filter(x => x !== m)
-    if (m.files.length) p.mods.push({ ...m, id: `local:${m.name} configs`, src: 'local', name: `${m.name} configs`, vid: undefined, icon: undefined })
+    if (m.files.length) p.mods.push({ ...m, id: `local:${m.name} configs`, src: 'local', name: `${m.name} configs`, vid: undefined, icon: undefined, fromPack: true })
     return p
   }
+  // Installs a .mrpack into p, or updates the pack p already has (a friend's newer .mrpack):
+  // mod files p already has (same sha1) are kept and not downloaded again; mods from the earlier pack that this one dropped are removed.
+  async function applyPack(p, zip, file) {
+    const index = JSON.parse(strFromU8(zip['modrinth.index.json'] || strToU8('{}'))), mc = packMc(index)
+    const sha = d => crypto.createHash('sha1').update(d).digest('hex'), have = new Map()
+    for (const m of p.mods) for (const f of m.files) if (S.modrinth.PACK_FILE.test(f)) try { have.set(sha(fs.readFileSync(mf(p, m, f))), m) } catch {}
+    const want = new Set([...(index.files || []).map(f => f.hashes?.sha1),
+      ...Object.entries(zip).filter(([n]) => S.modrinth.PACK_FILE.test(n.replace(/^(client-)?overrides\//, ''))).map(([, d]) => sha(d))])
+    const skip = new Set([...have.keys()].filter(h => want.has(h))), keep = new Set([...skip].map(h => have.get(h)))
+    // Unique stage: the old pack's configs entry may still use the stage of a same-named file.
+    const stage = `${stageKey('local', file)}-${Date.now().toString(36)}`; p.__stage = stage
+    let r
+    try { r = await S.modrinth.installPackData(p, zip, { id: `local:${file}`, name: index.name || file.replace(/\.mrpack$/i, ''), version: index.versionId || 'local' }, skip) }
+    catch (e) { fs.rmSync(path.join(dir(p.id), 'files', stage), { recursive: true, force: true }); throw e }
+    finally { delete p.__stage }
+    // Only after the new files are in: drop what the earlier pack brought and this one doesn't (incl. its old configs).
+    for (const m of p.mods.filter(m => m.fromPack && !keep.has(m))) rmMod(p, m)
+    p.mods = p.mods.filter(m => !m.fromPack || keep.has(m)); keep.forEach(m => m.fromPack = true)
+    if (VER.test(mc.version || '')) p.mc = { version: mc.version, loader: mc.loader, ...(VER.test(mc.loaderVersion || '') ? { loaderVersion: mc.loaderVersion } : {}) }
+    p.mods.push({ ...r.mod, src: 'local', stage })
+    return splitPack(p, p.mods.at(-1))
+  }
+  const rmMod = (p, m) => m.stage ? fs.rmSync(mbase(p, m), { recursive: true, force: true }) : m.files.forEach(f => remove(files(p), f))
   const uninstall = (pid, id) => {
     const p = load(pid), m = p.mods.find(m => m.id === id)
-    if (m?.stage) fs.rmSync(mbase(p, m), { recursive: true, force: true })
-    else if (m) for (const f of m.files) remove(files(p), f)
+    if (m) rmMod(p, m)
     p.mods = p.mods.filter(m => m.id !== id)
     return save(p)
   }
@@ -1655,15 +1687,12 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
       const p = load(pid)
       for (const file of paths) {
         const name = path.basename(file), data = fs.readFileSync(file), out = [], stage = stageKey('local', name)
+        if (p.type === 'modrinth' && /\.mrpack$/i.test(name)) { await applyPack(p, unzipSync(data), name); continue }
         fs.rmSync(path.join(dir(p.id), 'files', stage), { recursive: true, force: true })
         p.__stage = stage
         let rel
         if (p.type === 'modrinth') {
-          rel = /\.jar$/i.test(name) ? `mods/${name}` : /\.mrpack$/i.test(name) ? null : (await isShaderPack(data)) ? `shaderpacks/${name}` : `resourcepacks/${name}`
-          if (/\.mrpack$/i.test(name)) {
-            const r = await S.modrinth.installPackData(p, unzipSync(data), { id: `local:${name}`, name: name.replace(/\.mrpack$/i, ''), version: 'local' })
-            delete p.__stage; p.mods = p.mods.filter(m => m.id !== r.mod.id); p.mods.push({ ...r.mod, src: 'local', stage }); continue
-          }
+          rel = /\.jar$/i.test(name) ? `mods/${name}` : (await isShaderPack(data)) ? `shaderpacks/${name}` : `resourcepacks/${name}`
           write(files(p), rel, data); out.push(rel)
         } else if (p.type === 'terraria' && /\.tmod$/i.test(name)) {
           rel = `Mods/${name}`; write(files(p), rel, data); out.push(rel)
@@ -1709,13 +1738,9 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
       if (/\.mrpack$/i.test(src)) {
         const zip = unzipSync(fs.readFileSync(src))
         const index = JSON.parse(strFromU8(zip['modrinth.index.json'] || strToU8('{}')))
-        const d = index.dependencies || {}
-        const loader = d['fabric-loader'] ? 'fabric' : d['quilt-loader'] ? 'quilt' : d.neoforge ? 'neoforge' : d.forge ? 'forge' : 'vanilla'
-        const p = create({ name: name || index.name, type: 'modrinth', mc: { version: d.minecraft, loader, loaderVersion: d[{ fabric: 'fabric-loader', quilt: 'quilt-loader' }[loader] || loader] } })
-        const stage = stageKey('local', path.basename(src)); p.__stage = stage
-        const r = await S.modrinth.installPackData(p, zip, { id: `local:${path.basename(src)}`, name: index.name, version: index.versionId || 'local' }).finally(() => delete p.__stage)
-        p.mods.push({ ...r.mod, src: 'local', stage })
-        return { profile: save(await splitPack(p, p.mods.at(-1))), failed: [] }
+        const p = create({ name: name || index.name, type: 'modrinth', mc: packMc(index) })
+        // A failed download must not leave a half-made, empty instance behind.
+        try { return { profile: save(await applyPack(p, zip, path.basename(src))), failed: [] } } catch (e) { fs.rmSync(dir(p.id), { recursive: true, force: true }); throw e }
       }
       const has = f => fs.existsSync(path.join(src, f)), read = f => JSON.parse(fs.readFileSync(path.join(src, f), 'utf8'))
       let mc, loader = 'vanilla', lv, gameDir = src

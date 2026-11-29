@@ -1,0 +1,52 @@
+// .mrpack import + update by drop: unchanged mods not downloaded again, changed ones replaced, dropped ones removed, stalls retried. Offline (stubbed fetch).
+const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto')
+const { zipSync, strToU8 } = require('fflate')
+const sha = d => crypto.createHash('sha1').update(d).digest('hex')
+const jar = n => Buffer.from(`jar ${n}`)
+const got = []
+let stallOnce = true
+global.fetch = async (url, init = {}) => {
+  url = String(url)
+  if (url.endsWith('/version_files')) return Response.json({}) // all mods treated as local
+  if (url.includes('/projects?')) return Response.json([])
+  const n = url.match(/cdn\.modrinth\.com\/(.+)$/)?.[1]
+  if (!n) throw new Error(`unexpected ${url}`)
+  got.push(n)
+  if (n === 'slow.jar' && stallOnce) { stallOnce = false; return new Promise((_, rej) => init.signal.addEventListener('abort', () => rej(init.signal.reason))) }
+  return new Response(jar(n))
+}
+const pack = (version, names, cfg) => zipSync({
+  'modrinth.index.json': strToU8(JSON.stringify({ formatVersion: 1, game: 'minecraft', name: 'Friends', versionId: version,
+    dependencies: { minecraft: '1.21.1', 'fabric-loader': '0.16.0' },
+    files: names.map(n => ({ path: `mods/${n}`, hashes: { sha1: sha(jar(n)) }, downloads: [`https://cdn.modrinth.com/${n}`], fileSize: 1 })) })),
+  'overrides/config/a.txt': strToU8(cfg),
+})
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mrp'))
+const core = require('./core')(path.join(tmp, 'profiles'), { emit: () => {} })
+const t0 = setTimeout; global.setTimeout = (f, ms, ...a) => t0(f, ms === 30e3 ? 50 : ms, ...a) // speed up stall timeout
+;(async () => {
+  const f1 = path.join(tmp, 'pack.mrpack'); fs.writeFileSync(f1, pack('1', ['a.jar', 'b.jar', 'slow.jar'], 'v1'))
+  let { profile: p } = await core.importInstance(f1, '')
+  assert.deepEqual(p.mods.map(m => m.name).sort(), ['Friends configs', 'a', 'b', 'slow'])
+  assert.equal(got.filter(n => n === 'slow.jar').length, 2, 'stalled download retried')
+
+  // User adds own mod; friend's v2: b changed, slow dropped, c new. Same filename.
+  p = await core.addLocal(p.id, [(fs.writeFileSync(path.join(tmp, 'mine.jar'), 'mine'), path.join(tmp, 'mine.jar'))])
+  got.length = 0
+  fs.writeFileSync(f1, pack('2', ['a.jar', 'b2.jar', 'c.jar'], 'v2'))
+  p = await core.addLocal(p.id, [f1])
+  assert.deepEqual(got.sort(), ['b2.jar', 'c.jar'], 'only new files downloaded')
+  assert.deepEqual(p.mods.map(m => m.name).sort(), ['Friends configs', 'a', 'b2', 'c', 'mine.jar'])
+  const cfg = p.mods.find(m => m.name === 'Friends configs')
+  assert.equal(fs.readFileSync(path.join(tmp, 'profiles', p.id, 'files', cfg.stage, 'config/a.txt'), 'utf8'), 'v2')
+  for (const m of p.mods) for (const f of m.files) assert(fs.existsSync(path.join(tmp, 'profiles', p.id, 'files', m.stage || '', f)), `${m.name} file present`)
+
+  // Failed import leaves no half-made profile.
+  global.fetch = async () => { throw new TypeError('offline') }
+  const n = (await core.listProfiles()).length
+  fs.writeFileSync(f1, pack('3', ['z.jar'], 'v3'))
+  await assert.rejects(core.importInstance(f1, ''))
+  assert.equal((await core.listProfiles()).length, n, 'no empty profile left')
+  console.log('mrpack ok')
+  process.exit(0)
+})().catch(e => { console.error(e); process.exit(1) })
