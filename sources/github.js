@@ -1,5 +1,6 @@
 // Marketplace: the mods built by github.com/V3rkku1/minecraft-mods. Every push there makes a release with all its jars:
-// each jar is one mod, a newer build of a jar is an update, a new jar shows up as a new mod. Skipped: other repos, a manifest file.
+// each jar is one mod, a newer build of a jar is an update, a new jar shows up as a new mod. A build may hold only the jars that
+// changed, so the marketplace is the newest jar of each mod across all releases. Skipped: other repos, a manifest file.
 const { unzipSync, strFromU8 } = require('fflate')
 const { json, bytes, write } = require('../lib')
 const REPO = 'V3rkku1/minecraft-mods', API = `https://api.github.com/repos/${REPO}`, RAW = `https://raw.githubusercontent.com/${REPO}/HEAD/`
@@ -15,7 +16,13 @@ module.exports = ({ files, settings }) => {
   const dl = a => bytes(a.url, { accept: 'application/octet-stream', ...auth() }) // asset API URL: works for private repos too
   // GitHub allows 60 requests an hour without a token: the release list is reused for 5 minutes.
   let cache, at = 0
-  const releases = async () => Date.now() - at < 300e3 ? cache : (cache = (await gh(`${API}/releases?per_page=50`)).filter(r => !r.draft), at = Date.now(), cache)
+  const releases = async () => {
+    if (Date.now() - at < 300e3) return cache
+    const all = []
+    // shortcut: newest 500 releases only, older mods drop out of the marketplace; page further if that ever bites.
+    for (let page = 1; page <= 5; page++) { const r = await gh(`${API}/releases?per_page=100&page=${page}`); all.push(...r); if (r.length < 100) break }
+    return cache = all.filter(r => !r.draft), at = Date.now(), cache
+  }
   // Newest first: every build of one mod.
   const builds = async id => (await releases()).flatMap(r => jars(r).filter(a => modId(a.name) === id).map(a => ({ r, a })))
   // Name, description, icon and Minecraft version come from the jar's fabric.mod.json (jars are small; cached per build).
@@ -34,12 +41,13 @@ module.exports = ({ files, settings }) => {
   return {
     search: async (p, text) => {
       if (!['fabric', 'quilt'].includes(p.mc.loader)) return { pages: 1, items: [] } // all marketplace mods are Fabric mods
-      const r = (await releases())[0]
-      if (!r) return { pages: 1, items: [] }
-      const items = []
-      for (const a of jars(r)) {
+      const newest = {}
+      for (const r of await releases()) for (const a of jars(r)) newest[modId(a.name)] ??= { r, a }
+      // A renamed jar (fatpeapol -> fat-peapol-origins-addon) keeps its fabric.mod.json id: list only its newest name.
+      const items = [], seen = new Set()
+      for (const [id, { r, a }] of Object.entries(newest).sort(([, x], [, y]) => Date.parse(y.r.created_at) - Date.parse(x.r.created_at))) {
         const j = await meta(a)
-        if (fits(p, j)) items.push(card(modId(a.name), j, r))
+        if (fits(p, j) && !seen.has(j.id || id)) seen.add(j.id || id), items.push(card(id, j, r))
       }
       return { pages: 1, items: items.filter(m => !text || `${m.title} ${m.desc}`.toLowerCase().includes(text.toLowerCase())) }
     },

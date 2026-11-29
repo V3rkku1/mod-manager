@@ -7,6 +7,8 @@ const core = require('./core')(path.join(tmp, 'profiles'), { emit: () => {} })
   const { items } = await core.search(p.id, 'github', '')
   console.log(items.map(m => `${m.id}: ${m.title} — ${m.desc}`).join('\n'))
   assert(items.some(m => m.id === 'luckytoken'), 'Lucky Token listed')
+  assert(items.some(m => m.id === 'firearms'), 'mods only in older builds listed too')
+  assert.equal(items.filter(m => /fat ?peapol/i.test(m.title)).length, 1, 'renamed jar listed once')
   const d = await core.details(p.id, 'github', 'luckytoken')
   assert(d.versions.length > 1 && /raw\.githubusercontent\.com/.test(d.body), 'versions + README images')
   // Install an older build, then the update check must offer the newest one.
