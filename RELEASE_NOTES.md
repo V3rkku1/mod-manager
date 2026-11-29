@@ -1,10 +1,12 @@
-## What's new in 0.20.1
+## What's new in 0.21.0
+
+**Marketplace (Minecraft)**
+- New Marketplace source next to Modrinth and CurseForge: mods from github.com/V3rkku1/minecraft-mods (Lucky Token, Origin Extension and every mod added there later).
+- Marketplace mods update by themselves: when a new build is published, the app installs it and removes the old jar.
+- Mods made for another Minecraft version are hidden.
+
+**Installed tab**
+- The problems box (same mod twice, missing or incompatible mods, file conflicts) now shows every problem; the ones past the first 4 fold out.
 
 **Modpacks (.mrpack)**
-- Fixed: big modpacks could get stuck while importing and never create the instance. Stalled downloads are now retried, and a single progress row shows how many pack files are done.
-- A failed import no longer leaves an empty instance behind.
-- Drop a friend's newer .mrpack on an instance to update it: mods you already have are not downloaded again, newer versions replace old ones, mods removed from the pack are removed. Your own mods and disabled mods stay as they are.
-- An older pack never downgrades your mods: if you already have a newer version of a mod, yours is kept.
-- After an update you see what changed (new, updated, removed, unchanged).
-- Downloaded pack files are checked against the pack, so a broken download is fetched again instead of crashing the game.
-- Drop a .mrpack with no profile open to create a new instance from it.
+- Fixed: big modpacks could get stuck while importing. Dropping a friend's newer .mrpack updates the instance and only downloads what changed (see 0.20.1).
