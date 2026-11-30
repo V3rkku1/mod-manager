@@ -777,7 +777,7 @@ window.onEvent?.((e, d) => {
   if (e === 'published') toast('Your friends got the updated mod list')
   if (e === 'group' && d.changes.length) api.listProfiles().then(ps => { const p = ps.find(x => x.id === d.pid); if (p) groupResult({ profile: p, changes: d.changes }, true) })
   if (e === 'toast') toast(d.text, d.error)
-  if (e === 'profile') { setProfile(d); if (cur?.id === d.id && tab === 'installed') render(); toast(`Installed in ${d.name}`) }
+  if (e === 'profile') { setProfile(d); if (cur?.id === d.id && tab === 'installed') render() } // the Workshop window's button shows progress
   if (e === 'appUpdate') appUpdateProgress(d)
   if ((e === 'slog' || e === 'sstatus') && cur?.id === d.pid && tab === 'server') e === 'slog' ? appendTo($('#slog'), d.line) : srvTab !== 'settings' && showServer()
   if (e === 'log' && cur?.id === d.pid && tab === 'logs' && $('#logsel')?.value === 'live') appendLog(d.line)
