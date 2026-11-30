@@ -590,7 +590,7 @@ const lookFrom = f => ({ theme: f.elements.theme.value || 'midnight', accent: f.
 async function openSettings(section = 'appearance') {
   const s = await api.getSettings(), f = $('#settingsForm'), el = f.elements
   el.curseforgeKey.value = s.curseforgeKey || ''; el.modioKey.value = s.modioKey || ''; el.nexusKey.value = s.nexusKey || ''; el.nxmHandler.checked = !!s.nxmHandler
-  el.msClientId.value = s.msClientId || ''; el.prismPath.value = s.prismPath || ''; el.launcher.value = s.launcher || 'official'; el.customCmd.value = s.customCmd || ''; el.autoStart.checked = !!s.autoStart; el.updateMode.value = s.updateMode || (s.autoUpdate === false ? 'manual' : 'auto'); el.hardlink.checked = s.deployMode === 'hardlink'; el.rememberLast.checked = s.rememberLast !== false
+  el.msClientId.value = s.msClientId || ''; el.prismPath.value = s.prismPath || ''; el.launcher.value = s.launcher || 'official'; el.customCmd.value = s.customCmd || ''; el.autoStart.checked = !!s.autoStart; el.updateMode.value = s.updateMode || (s.autoUpdate === false ? 'manual' : 'auto'); el.hardlink.checked = s.deployMode === 'hardlink'; el.rememberLast.checked = s.rememberLast !== false; el.syncOptions.checked = s.syncOptions !== false
   el.githubToken.value = s.githubToken || ''; el.modrinthToken.value = s.modrinthToken || ''; el.maxMem.value = s.launch?.maxMem || ''
   el.theme.value = look.theme; el.density.value = look.density; el.scale.value = look.scale; el.motion.checked = look.motion; el.descs.checked = look.descs
   el.accent.value = look.accent; $('#accentPick').value = look.accent; $('#scaleOut').textContent = look.scale + '%'
@@ -611,7 +611,7 @@ $('#settingsForm').onsubmit = async e => {
   e.preventDefault()
   const f = e.target, el = f.elements, l = lookFrom(f)
   if (await run(() => api.saveSettings({ curseforgeKey: el.curseforgeKey.value.trim(), modioKey: el.modioKey.value.trim(), nexusKey: el.nexusKey.value.trim(), nxmHandler: el.nxmHandler.checked,
-    msClientId: el.msClientId.value.trim(), prismPath: el.prismPath.value.trim(), launcher: el.launcher.value, customCmd: el.customCmd.value.trim(), autoStart: el.autoStart.checked, updateMode: el.updateMode.value, deployMode: el.hardlink.checked ? 'hardlink' : 'copy', rememberLast: el.rememberLast.checked,
+    msClientId: el.msClientId.value.trim(), prismPath: el.prismPath.value.trim(), launcher: el.launcher.value, customCmd: el.customCmd.value.trim(), autoStart: el.autoStart.checked, updateMode: el.updateMode.value, deployMode: el.hardlink.checked ? 'hardlink' : 'copy', rememberLast: el.rememberLast.checked, syncOptions: el.syncOptions.checked,
     githubToken: el.githubToken.value.trim(), modrinthToken: el.modrinthToken.value.trim(), launch: { maxMem: el.maxMem.value }, ...l }))) {
     look = l; lookSaved = true; applyLook(look); $('#settingsDlg').close(); toast('Settings saved'); Object.keys(gameCache).forEach(k => delete gameCache[k]); searchCache.clear()
   }

@@ -446,7 +446,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
     for (const old of mine.slice(9)) fs.rmSync(path.join(d, old.file), { force: true })
     return true
   }
-  const addPlaytime = (pid, start) => serial(id => { const q = load(id); q.playtime = (q.playtime || 0) + Math.round((Date.now() - start) / 1000); q.lastPlayed = Date.now(); save(q) })(pid).catch(() => {})
+  const addPlaytime = (pid, start) => serial(id => { const q = load(id); q.playtime = (q.playtime || 0) + Math.round((Date.now() - start) / 1000); q.lastPlayed = Date.now(); save(q); try { pushOptions(q) } catch {} })(pid).catch(() => {})
   // Game started by the official launcher: spot it by its --gameDir (for 15 min after Play), then track it so Play shows Stop.
   const watching = {}, depNames = {}
   async function watchGame(pid, dir) {
@@ -582,9 +582,25 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
   const isShaderPack = async data => { try { return Object.keys(unzipSync(data)).some(f => f.startsWith('shaders/')) } catch { return false } }
 
   const pluginsTxt = pre => path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), pre.plugins, 'Plugins.txt')
+  // Same Minecraft settings (options.txt: keybinds, mouse, video, sound) in every Minecraft profile, like the Modrinth app:
+  // the last game to close saves its copy, the next one to start gets it. The first copy comes from the normal .minecraft.
+  // A profile keeps its own "version" line and keys the shared copy lacks (keybinds of mods only it has).
+  const sharedOpts = path.join(root, '..', 'minecraft-options.txt')
+  const syncOpts = p => p.type === 'modrinth' && p.target && settings().syncOptions !== false
+  const optLines = f => fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(l => l.includes(':')).map(l => [l.slice(0, l.indexOf(':')), l])
+  const pullOptions = p => {
+    const src = [sharedOpts, path.join(minecraftDir(), 'options.txt')].find(f => fs.existsSync(f)), file = path.join(p.target, 'options.txt')
+    if (!syncOpts(p) || !src) return
+    if (!fs.existsSync(file)) return fs.mkdirSync(p.target, { recursive: true }), fs.copyFileSync(src, file)
+    const mine = new Map(optLines(file))
+    for (const [k, l] of optLines(src)) if (k !== 'version') mine.set(k, l)
+    writeAtomic(file, [...mine.values()].join('\n') + '\n')
+  }
+  const pushOptions = p => { const f = p.target && path.join(p.target, 'options.txt'); if (syncOpts(p) && fs.existsSync(f)) fs.copyFileSync(f, sharedOpts) }
   const deployRaw = (id, { vanilla } = {}) => {
     const p = load(id)
     if (!p.target) throw new Error('Set the target folder first')
+    try { pullOptions(p) } catch {} // never block Play over settings
     const on = vanilla ? [] : p.mods.filter(m => !m.disabled)
     // Later mods in the list win file conflicts; shared configs (extra) win over everything.
     const src = new Map()
@@ -913,7 +929,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
     setSettings: patch => {
       // Appearance values are validated; the rest are plain strings/booleans.
       const LOOK = { theme: v => ['midnight', 'amoled', 'dark', 'light'].includes(v), accent: v => /^#[0-9a-f]{6}$/i.test(v), density: v => ['comfy', 'compact'].includes(v),
-        scale: v => v >= 80 && v <= 130, motion: v => typeof v === 'boolean', descs: v => typeof v === 'boolean', rememberLast: v => typeof v === 'boolean' }
+        scale: v => v >= 80 && v <= 130, motion: v => typeof v === 'boolean', descs: v => typeof v === 'boolean', rememberLast: v => typeof v === 'boolean', syncOptions: v => typeof v === 'boolean' }
       for (const [k, ok] of Object.entries(LOOK)) if (k in patch && !ok(patch[k])) delete patch[k]
       if ('launcher' in patch && !['official', 'prism', 'multimc', 'custom'].includes(patch.launcher)) delete patch.launcher
       if ('updateMode' in patch && !['auto', 'ask', 'manual'].includes(patch.updateMode)) delete patch.updateMode
