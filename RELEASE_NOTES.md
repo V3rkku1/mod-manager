@@ -1,9 +1,9 @@
-## What's new in 0.23.2
+## What's new in 0.24.0
 
-**Garry's Mod**
-- Addons Garry's Mod downloaded by itself (garrysmod/cache/workshop) are found by Import from Steam and used when installing, no download needed.
-- Steam and its games are found on more PCs (Steam installed for all users or in a non-standard folder).
-- Deleting a profile is instant, and its addons are taken out of garrysmod/addons so the game stops loading them.
-
-**Sharing**
-- Send update: switch off "Send my changes automatically" in the Share tab to test changes first, then press Send update when you're ready.
+**Steam games: a real Workshop manager**
+- Sign in with Steam once: Settings → Accounts → Sign in with Steam.
+- Install = Subscribe on your Steam account. The Steam client downloads the mod and keeps it where it always does; the game loads it itself. Remove = Unsubscribe, switching a mod off unsubscribes it when you press Play.
+- No copies, no Deploy, no target folder for Steam games. Play starts the game through Steam, and Steam keeps the mods updated.
+- Sharing works the same: your friend's app subscribes their Steam account to the same mods.
+- Import from Steam lists the mods you're already subscribed to.
+- Existing profiles move over on the next Play: files Mod Manager copied into the game are taken back and those mods get subscribed instead.
