@@ -41,20 +41,36 @@ app.whenReady().then(() => {
     // Steam's own Subscribe buttons (mod page, "Subscribe to all", the + on collection items) become Install buttons:
     // their onclick (which asks for a Steam login) is removed and a click sets #mm-install-<id|all>, which this view watches.
     const page = have => `(() => {
+      if (window.mmSet) return // Steam can fire the load event twice: one copy per page
       const have = new Set(${JSON.stringify(have)}), btns = {}, TXT = { idle: 'Install', busy: 'Installing…', done: 'Installed ✓', fail: 'Retry install' }
       const take = (el, key) => {
-        el.removeAttribute('onclick'); el.removeAttribute('href'); btns[key] = el
+        el.removeAttribute('onclick'); el.removeAttribute('href'); (btns[key] ||= []).push(el) // a mod can be on the page twice
         el.addEventListener('click', e => { e.preventDefault(); e.stopImmediatePropagation(); if (!['busy', 'done'].includes(el.dataset.mm)) location.hash = 'mm-install-' + key }, true)
       }
       const main = document.getElementById('SubscribeItemBtn'), id = main?.getAttribute('onclick')?.match(/'(\\d+)'/)?.[1]
       if (id) take(main, id)
       const all = document.querySelector('a[onclick*="SubscribeCollection("]'); if (all) take(all, 'all')
       for (const el of document.querySelectorAll('a[id^=SubscribeItemBtn]')) if (/^\\d+$/.test(el.id.slice(16))) take(el, el.id.slice(16))
-      window.mmSet = (key, s, text) => {
-        const el = btns[key]; if (!el) return
-        el.dataset.mm = s; el.title = text || TXT[s]; el.classList.toggle('toggled', s === 'done')
-        const t = el.querySelector('.subscribeText'); if (t) t.textContent = text || TXT[s]
+      const mmSet = window.mmSet = (key, s, text) => {
+        for (const el of btns[key] || []) {
+          el.dataset.mm = s; el.title = text || TXT[s]; el.classList.toggle('toggled', s === 'done')
+          const t = el.querySelector('.subscribeText') || (el.classList.contains('mm-add') && el); if (t) t.textContent = text || TXT[s]
+        }
       }
+      // List pages (Workshop home, browse, search): an Install button on every mod thumbnail, also on cards loaded later.
+      // Class names there are generated, so cards are found by their link + picture.
+      const grid = () => {
+        if (/filedetails/.test(location.pathname)) return
+        for (const a of document.querySelectorAll('a[href*="filedetails/?id="]')) {
+          const id = a.href.match(/[?&]id=(\\d+)/)?.[1], box = a.parentElement
+          if (!id || !a.querySelector('img') || box.querySelector('.mm-add')) continue
+          const b = document.createElement('button'); b.className = 'mm-add'
+          b.style.cssText = 'position:absolute;right:6px;bottom:6px;z-index:5;padding:5px 12px;font:600 12px sans-serif;background:#5865f2;color:#fff;border:0;border-radius:6px;cursor:pointer;box-shadow:0 2px 8px #0008'
+          if (getComputedStyle(box).position === 'static') box.style.position = 'relative'
+          box.append(b); take(b, id); mmSet(id, have.has(id) ? 'done' : 'idle')
+        }
+      }
+      let queued; new MutationObserver(() => queued ||= requestAnimationFrame(() => { queued = 0; grid() })).observe(document.body, { childList: true, subtree: true }); grid()
       for (const t of document.querySelectorAll('span')) if (t.textContent.trim() === 'Subscribe to download') t.textContent = 'Install with Mod Manager'
       const ids = Object.keys(btns).filter(k => k !== 'all' && k !== id), left = ids.filter(k => !have.has(k)).length
       for (const k in btns) k === 'all' ? mmSet(k, left ? 'idle' : 'done', left ? 'Install all ' + left : 'All installed ✓') : mmSet(k, have.has(k) ? 'done' : 'idle')
