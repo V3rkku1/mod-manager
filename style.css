@@ -580,3 +580,8 @@ details.more[open] summary { margin-bottom: 14px; }
 #site webview { display: flex; height: 100%; } /* its inner frame stays 150px tall unless the webview is a flex box with a definite height */
 .sitebar { display: flex; gap: 6px; align-items: center; padding: 6px 12px; }
 #siteUrl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .6; font-size: 12px; }
+
+/* Downloads panel: size unknown -> a moving bar */
+#dlq .bar.busy i { animation: dlbusy 1.2s ease-in-out infinite; }
+@keyframes dlbusy { from { margin-left: -30%; } to { margin-left: 100%; } }
+#dlq .bar { overflow: hidden; }

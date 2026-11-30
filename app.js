@@ -1272,7 +1272,7 @@ function dlUpdate(d) {
   if (d.done) delete dls[d.id]; else dls[d.id] = d
   q.hidden = !Object.keys(dls).length
   q.innerHTML = `<b>${ic('download', 'i sm')} Downloads</b>` + Object.values(dls).map(x => `<div class="dl"><span>${esc(x.name)}</span>
-    <small>${x.total ? Math.round(x.got / x.total * 100) + '%' : ''} · ${(x.speed / 1e6).toFixed(1)} MB/s</small><div class="bar"><i data-w="${x.total ? x.got / x.total * 100 : 0}"></i></div></div>`).join('')
+    <small>${x.total ? Math.min(99, Math.round(x.got / x.total * 100)) + '%' : 'Downloading…'}${x.speed ? ` · ${(x.speed / 1e6).toFixed(1)} MB/s` : ''}</small><div class="bar ${x.total ? '' : 'busy'}"><i data-w="${x.total ? Math.min(100, x.got / x.total * 100) : 30}"></i></div></div>`).join('')
   q.querySelectorAll('[data-w]').forEach(i => i.style.width = i.dataset.w + '%') // CSP blocks inline style attributes
 }
 

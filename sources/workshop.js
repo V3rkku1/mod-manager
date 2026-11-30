@@ -3,7 +3,7 @@
 // else Valve's steamcmd with an anonymous login (Windows only); games that block anonymous downloads open the item in Steam.
 const fs = require('fs'), path = require('path')
 const { spawn } = require('child_process')
-const { get, bytes, q, write, walk, extract } = require('../lib')
+const { get, bytes, q, write, walk, extract, progress } = require('../lib')
 const TML = 1281930, GMOD = 4000, appOf = p => p.type === 'terraria' ? TML : +p.game
 const TAGS = ['New Content', 'Quality of Life', 'Utilities', 'Library', 'Gameplay Tweaks', 'Visual Tweaks', 'Audio Tweaks', 'Player Character', 'Custom World Gen', 'Translation']
 const SORT = { popular: 'totaluniquesubscribers', updated: 'lastupdated', newest: 'mostrecent', rated: 'toprated' }
@@ -42,13 +42,19 @@ module.exports = Object.assign(({ files, dataDir, steamLibs, steamGames }) => {
     if (!fs.existsSync(exe)) for (const [f, d] of Object.entries(await extract('steamcmd.zip', await bytes('https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip')))) write(dir, f, d)
     return exe
   }
-  const download = (exe, app, id) => new Promise((ok, fail) => {
+  const download = (exe, app, id, d) => new Promise((ok, fail) => {
     const out = path.join(dataDir, 'workshop')
     const p = spawn(exe, ['+force_install_dir', out, '+login', 'anonymous', '+workshop_download_item', String(app), String(id), '+quit'])
     let log = ''
     p.stdout.on('data', d => log += d); p.stderr.on('data', d => log += d)
-    p.on('error', fail)
+    // steamcmd prints no percentage: the Downloads panel follows its folders growing toward the item's size.
+    const dirs = ['downloads', 'content'].map(k => path.join(out, 'steamapps', 'workshop', k, String(app), String(id))), start = Date.now(), key = `ws-${id}`
+    const size = () => dirs.reduce((n, dir) => n + walk(dir).reduce((m, f) => { try { return m + fs.statSync(path.join(dir, f)).size } catch { return m } }, 0), 0)
+    const show = done => { const got = done ? 0 : size(); progress.hook?.({ id: key, name: d?.title || `Workshop item ${id}`, got, total: +d?.file_size || 0, speed: got / ((Date.now() - start) / 1000 || 1), done }) }
+    show(); const t = setInterval(() => show(), 700)
+    p.on('error', e => { clearInterval(t); show(true); fail(e) })
     p.on('exit', () => {
+      clearInterval(t); show(true)
       const dir = path.join(out, 'steamapps', 'workshop', 'content', String(app), String(id))
       if (/Success\. Downloaded item/.test(log) && fs.existsSync(dir)) ok(dir)
       else fail(new Error(`steamcmd could not download ${id}: ${log.trim().split('\n').at(-1)}`))
@@ -63,10 +69,10 @@ module.exports = Object.assign(({ files, dataDir, steamLibs, steamGames }) => {
 
   // Already downloaded by the Steam client (you pressed Subscribe): no steamcmd needed, works for games that need ownership.
   const subscribed = (app, id) => steamLibs().map(l => path.join(l, 'steamapps', 'workshop', 'content', String(app), String(id))).find(d => fs.existsSync(d) && walk(d).length)
-  async function fetchItem(p, id) {
+  async function fetchItem(p, id, d) {
     const app = appOf(p), local = subscribed(app, id)
     if (local) return local
-    try { return await download(await steamcmd(), app, id) } catch (e) {
+    try { return await download(await steamcmd(), app, id, d) } catch (e) {
       if (p.type === 'terraria') throw e
       throw Object.assign(new Error(`Steam won't hand out this item anonymously. Press Subscribe on the page that opened in Steam, wait for the download, then press Install again.`), { open: `steam://url/CommunityFilePage/${id}` })
     }
@@ -91,7 +97,7 @@ module.exports = Object.assign(({ files, dataDir, steamLibs, steamGames }) => {
 
     async install(p, id) {
       const [d, deps] = await Promise.all([details(p, id), required(id).catch(() => [])])
-      const dir = await fetchItem(p, id), ver = { version: new Date(d.time_updated * 1000).toLocaleDateString('en-CA'), vid: String(d.time_updated) }
+      const dir = await fetchItem(p, id, d), ver = { version: new Date(d.time_updated * 1000).toLocaleDateString('en-CA'), vid: String(d.time_updated) }
       if (appOf(p) === GMOD) {
         const data = await gma(dir)
         if (!data || new TextDecoder().decode(data.subarray(0, 4)) !== 'GMAD') throw new Error(`${d.title}: no Garry's Mod addon (.gma) in the download`)
