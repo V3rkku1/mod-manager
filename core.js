@@ -125,6 +125,44 @@ const packMc = index => {
   const loader = d['fabric-loader'] ? 'fabric' : d['quilt-loader'] ? 'quilt' : d.neoforge ? 'neoforge' : d.forge ? 'forge' : 'vanilla'
   return { version: d.minecraft, loader, loaderVersion: d[{ fabric: 'fabric-loader', quilt: 'quilt-loader' }[loader] || loader] }
 }
+// Mod IDs a jar declares (Fabric/Quilt id + provides, Forge/NeoForge modId) and those of the jars nested in it (jar-in-jar).
+// Only the few metadata entries are unpacked; cached per file size + time.
+const META = /^(fabric\.mod\.json|quilt\.mod\.json|META-INF\/(neoforge\.)?mods\.toml|META-INF\/jars\/[^/]+\.jar)$/
+const idCache = new Map()
+// Only the zip's central directory and the wanted entries are read from disk (big jars like Create are 30+ MB). Skipped: zip64.
+function zipEntries(file, want) {
+  const fd = fs.openSync(file, 'r')
+  try {
+    const size = fs.fstatSync(fd).size, tail = Buffer.alloc(Math.min(size, 65557)), out = {}
+    fs.readSync(fd, tail, 0, tail.length, size - tail.length)
+    const e = tail.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6])); if (e < 0) return out
+    const cd = Buffer.alloc(tail.readUInt32LE(e + 12)); fs.readSync(fd, cd, 0, cd.length, tail.readUInt32LE(e + 16))
+    for (let i = 0; i + 46 <= cd.length && cd.readUInt32LE(i) === 0x02014b50;) {
+      const nl = cd.readUInt16LE(i + 28), name = cd.toString('utf8', i + 46, i + 46 + nl)
+      if (want(name)) {
+        const lh = Buffer.alloc(30), off = cd.readUInt32LE(i + 42); fs.readSync(fd, lh, 0, 30, off)
+        const data = Buffer.alloc(cd.readUInt32LE(i + 20)); fs.readSync(fd, data, 0, data.length, off + 30 + lh.readUInt16LE(26) + lh.readUInt16LE(28))
+        out[name] = cd.readUInt16LE(i + 10) === 8 ? zlib.inflateRawSync(data) : data
+      }
+      i += 46 + nl + cd.readUInt16LE(i + 30) + cd.readUInt16LE(i + 32)
+    }
+    return out
+  } finally { fs.closeSync(fd) }
+}
+function modIds(z, deep = true) {
+  const ids = new Set(), nested = new Set(), txt = n => z[n] && strFromU8(z[n])
+  try { const j = JSON.parse(txt('fabric.mod.json') || 'null'); if (j?.id) ids.add(j.id); for (const x of j?.provides || []) ids.add(typeof x === 'string' ? x : x.id) } catch {}
+  try { const q = JSON.parse(txt('quilt.mod.json') || 'null')?.quilt_loader; if (q?.id) ids.add(q.id) } catch {}
+  // [[dependencies]] tables also say modId: only the [[mods]] part counts.
+  for (const n of ['META-INF/mods.toml', 'META-INF/neoforge.mods.toml']) for (const m of (txt(n) || '').split(/\[\[dependencies/)[0].matchAll(/^\s*modId\s*=\s*"([^"]+)"/gm)) ids.add(m[1])
+  if (deep) for (const n of Object.keys(z).filter(n => n.startsWith('META-INF/jars/'))) try { for (const id of modIds(unzipSync(z[n], { filter: f => META.test(f.name) }), false).ids) nested.add(id) } catch {}
+  return { ids: [...ids], nested: [...nested] }
+}
+const jarIds = file => {
+  const st = fs.statSync(file), key = `${file}|${st.size}|${st.mtimeMs}`
+  if (!idCache.has(key)) { let r = { ids: [], nested: [] }; try { r = modIds(zipEntries(file, n => META.test(n))) } catch {}; idCache.set(key, r) }
+  return idCache.get(key)
+}
 const presetOf = p => PRESETS.find(x => (p.type === 'nexus' && x.domain === p.game) || x.name === norm(p.gameName))
 
 module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } = {}) => {
@@ -1214,8 +1252,25 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
       const key = f => path.basename(f).toLowerCase().replace(/\.jar$/, '').split(/[-_+ ]/).filter((t, i, a) => !a.slice(0, i + 1).some(x => /^(v?\d|mc\d)/.test(x))).join('-')
       const jars = {}
       for (const m of on) for (const f of m.files) if (/^mods\/[^/]+\.jar$/i.test(f) && key(f)) (jars[key(f)] ||= []).push({ m, f })
-      for (const list of Object.values(jars)) if (list.length > 1 && new Set(list.map(x => x.f)).size > 1)
-        out.push({ type: 'duplicate', mods: list.map(x => x.m.name), ids: list.map(x => x.m.id), files: list.map(x => path.basename(x.f)) })
+      // Same mod ID inside two jars catches renamed copies too (Fabric refuses to start with both).
+      if (p.type === 'modrinth') for (const m of on) for (const f of m.files) if (/^mods\/[^/]+\.jar$/i.test(f)) for (const id of jarIds(mf(p, m, f)).ids) (jars[`id:${id}`] ||= []).push({ m, f })
+      const seen = new Set()
+      for (const list of Object.values(jars)) {
+        const files = [...new Set(list.map(x => x.f))].sort()
+        if (files.length < 2 || seen.has(files.join('|'))) continue
+        seen.add(files.join('|')); const one = files.map(f => list.find(x => x.f === f))
+        out.push({ type: 'duplicate', mods: one.map(x => x.m.name), ids: one.map(x => x.m.id), files: files.map(f => path.basename(f)) })
+      }
+      // "All in one" jars: 2+ mods packed inside one jar that are also installed on their own. (One bundled library, like
+      // Cloth Config inside AppleSkin, is normal: the game picks one copy.)
+      if (p.type === 'modrinth') {
+        const top = {}
+        for (const m of on) for (const f of m.files) if (/^mods\/[^/]+\.jar$/i.test(f)) for (const id of jarIds(mf(p, m, f)).ids) top[id] ||= m
+        for (const m of on) for (const f of m.files) if (/^mods\/[^/]+\.jar$/i.test(f)) {
+          const inner = [...new Set(jarIds(mf(p, m, f)).nested.map(id => top[id]).filter(x => x && x !== m))]
+          if (inner.length > 1) out.push({ type: 'bundled', mods: [m.name, ...inner.map(x => x.name)], ids: [m.id, ...inner.map(x => x.id)] })
+        }
+      }
       return out
     },
 

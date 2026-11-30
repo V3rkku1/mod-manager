@@ -244,6 +244,7 @@ async function banners() {
   const d = f?.diff, n = d ? d.add.length + d.change.length + d.remove.length : 0
   $('#banners').innerHTML = (c.length ? `<div class="banner warn">${ic('alert')}<div><b>${c.length} problem${c.length > 1 ? 's' : ''}</b>${c.map((x, i) => `${i === 4 ? `<details><summary>${c.length - 4} more</summary>` : ''}<p>${x.type === 'file' ? `${esc(x.mods.join(' + '))} both write <code>${esc(x.file)}</code> — <b>${esc(x.winner)}</b> wins ${x.ids.slice(0, -1).map((id, i) => `<button class="linkish" data-win="${esc(id)}" data-after="${esc(x.ids.at(-1))}">Use ${esc(x.mods[i])}</button>`).join(' ')}` : x.type === 'missing' ? `${esc(x.mods.join(', '))} need${x.mods.length > 1 ? '' : 's'} <b>${esc(x.depName)}</b> ${x.disabled ? `(switched off) <button class="linkish" data-depon="${esc(x.dep)}">Turn on</button>` : `<button class="linkish" data-depadd="${esc(x.dep)}">Install it</button>`}`
       : x.type === 'duplicate' ? `${esc(x.files.join(' and '))} look like the same mod twice — switch one off`
+      : x.type === 'bundled' ? `<b>${esc(x.mods[0])}</b> already contains ${esc(x.mods.slice(1).join(', '))} — switch those off`
       : `${esc(x.mods.join(' and '))} are incompatible`}</p>`).join('')}${c.length > 4 ? '</details>' : ''}${c.some(x => x.type === 'file') ? '<small class="muted">Lower in the list wins. Change order with these buttons, then Deploy.</small>' : ''}</div></div>` : '')
     + (n ? `<div class="banner${f.changed ? '' : ' warn'}">${ic('refresh')}<div><b>${f.changed ? `${esc(f.owner || 'Your friend')} updated this pack` : `You changed ${esc(f.owner || 'your friend')}'s pack`}</b>
       <p>${diffText(d)}</p>${f.changed ? '' : '<p>Only the owner can change the shared list. Sync puts it back, or unfollow to keep your changes.</p>'}</div>
@@ -499,7 +500,7 @@ async function startGame(id, quick = {}) {
   // Missing required mods, incompatible pairs or a mod twice usually crash the game: ask first.
   const bad = (await api.conflicts(id).catch(() => [])).filter(x => x.type !== 'file')
   if (bad.length && !confirm(`This profile may crash:\n${bad.slice(0, 5).map(x => x.type === 'missing' ? `• ${x.mods.join(', ')} need ${x.depName}${x.disabled ? ' (switched off)' : ''}`
-    : x.type === 'duplicate' ? `• Same mod twice: ${x.files.join(' and ')}` : `• ${x.mods.join(' and ')} are incompatible`).join('\n')}\n\nFix it in Installed, or press OK to play anyway.`)) {
+    : x.type === 'duplicate' ? `• Same mod twice: ${x.files.join(' and ')}` : x.type === 'bundled' ? `• ${x.mods[0]} already contains ${x.mods.slice(1).join(', ')}` : `• ${x.mods.join(' and ')} are incompatible`).join('\n')}\n\nFix it in Installed, or press OK to play anyway.`)) {
     tab = 'installed'; return render()
   }
   if (p.backupWorlds) {
