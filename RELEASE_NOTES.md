@@ -1,7 +1,9 @@
-## What's new in 0.23.1
+## What's new in 0.23.2
 
-**Steam Workshop**
-- Downloads show in the Downloads panel (bottom right) with progress, so you can see an install is running. Mods you already subscribed to in Steam install instantly.
+**Garry's Mod**
+- Addons Garry's Mod downloaded by itself (garrysmod/cache/workshop) are found by Import from Steam and used when installing, no download needed.
+- Steam and its games are found on more PCs (Steam installed for all users or in a non-standard folder).
+- Deleting a profile is instant, and its addons are taken out of garrysmod/addons so the game stops loading them.
 
-**Garry's Mod fix**
-- Profiles made before 0.22 now work: on Deploy or Play the game folder moves to garrysmod/addons and old Workshop items are turned into .gma files GMod loads. No need to reinstall.
+**Sharing**
+- Send update: switch off "Send my changes automatically" in the Share tab to test changes first, then press Send update when you're ready.
