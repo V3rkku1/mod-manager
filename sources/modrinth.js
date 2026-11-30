@@ -15,7 +15,7 @@ const PACK_FILE = /^(mods|resourcepacks|shaderpacks)\/[^/]+\.(jar|zip)$/i
 
 const filter = (p, type) => `game_versions=${q([p.mc.version])}` + ((type === 'mod' || type === 'modpack') && p.mc.loader !== 'vanilla' ? `&loaders=${q([p.mc.loader])}` : '')
 
-module.exports = ({ files, settings }) => {
+module.exports = ({ files, settings, fromStore = () => false }) => {
   const latest = (p, id, type) => json(`${MR}/project/${q(id)}/version?${filter(p, type)}`).then(r => r[0])
 
   async function installPack(p, proj, v) {
@@ -40,6 +40,7 @@ module.exports = ({ files, settings }) => {
           if (!url) throw new Error(`Modpack file from untrusted host: ${f.path}`)
           // Checked against the pack's sha1: a cut-off or wrong file is fetched once more, then the import fails instead of a broken jar.
           const ok = d => !f.hashes?.sha1 || crypto.createHash('sha1').update(d).digest('hex') === f.hashes.sha1
+          if (fromStore(files(p), f.path, f.hashes?.sha1)) { out.push(f.path); done++; tick(); continue } // already in another profile
           let data = await bytes(url)
           if (!ok(data) && !ok(data = await bytes(url))) throw new Error(`Download corrupted (hash mismatch): ${f.path}`)
           write(files(p), f.path, data); out.push(f.path); got += data.length; done++; tick()
@@ -87,7 +88,7 @@ module.exports = ({ files, settings }) => {
       if (!dir) throw new Error(`Unsupported project type: ${proj.project_type}`)
       const f = v.files.find(f => f.primary) || v.files[0]
       const rel = `${dir}/${path.basename(f.filename)}`
-      write(files(p), rel, await bytes(f.url))
+      if (!fromStore(files(p), rel, f.hashes?.sha1)) write(files(p), rel, await bytes(f.url))
       return {
         mod: { id: proj.id, name: proj.title, version: v.version_number, vid: v.id, icon: proj.icon_url, files: [rel] },
         deps: v.dependencies.filter(d => d.dependency_type === 'required' && d.project_id).map(d => ({ id: d.project_id })),

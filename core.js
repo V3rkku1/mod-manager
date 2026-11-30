@@ -198,7 +198,29 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
   const autoPub = {}, groupT = {}, inGroupSync = {}
   const social = Social(() => settings().githubToken)
   const shareRev = p => crypto.createHash('sha1').update(JSON.stringify(shareData(p))).digest('hex')
-  const ctx = { files, settings, dataDir: path.join(root, '..'), steamLibs, steamGames }
+  // Shared storage: each mod file (jar/zip in mods, resourcepacks, shaderpacks; .gma, .tmod) is kept once in store/<sha1>
+  // and hard-linked into every profile that has it, so a pack installed twice takes no extra disk, and Modrinth downloads
+  // of a file already in the store are skipped. Mod files are never edited in place, so sharing them is safe.
+  const store = path.join(root, '..', 'store'), SHARE = /(^(mods|resourcepacks|shaderpacks)\/[^/]+\.(jar|zip)$)|\.(gma|tmod)$/i
+  const shareMod = (p, m) => {
+    if (m.stored) return
+    for (const f of m.files) if (SHARE.test(f)) try {
+      const full = mf(p, m, f), h = crypto.createHash('sha1').update(fs.readFileSync(full)).digest('hex'), s = path.join(store, h)
+      fs.mkdirSync(store, { recursive: true })
+      if (!fs.existsSync(s)) fs.linkSync(full, s)
+      else if (fs.statSync(s).ino !== fs.statSync(full).ino) { const tmp = full + '.mmtmp'; fs.linkSync(s, tmp); fs.renameSync(tmp, full) }
+    } catch {} // other drive or no hard links: the file just stays a normal copy
+    m.stored = true
+  }
+  // Puts a stored file at base/rel instead of downloading it; false if the store doesn't have it.
+  const fromStore = (base, rel, sha1) => {
+    const s = /^[0-9a-f]{40}$/.test(sha1 || '') && path.join(store, sha1)
+    if (!s || !fs.existsSync(s)) return false
+    const to = inside(base, rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.rmSync(to, { force: true })
+    try { fs.linkSync(s, to) } catch { fs.copyFileSync(s, to) }
+    return true
+  }
+  const ctx = { files, settings, dataDir: path.join(root, '..'), steamLibs, steamGames, fromStore }
   const S = Object.fromEntries(Object.keys(ID).map(k => [k, require(`./sources/${k}`)(ctx)]))
   const srcOf = (p, m) => m.src || SOURCES[p.type][0]
   const vidOf = m => m.vid ?? m.version
@@ -242,7 +264,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
     let r
     try { r = await S[src].install(p, id, vid, nxm) } finally { delete p.__stage }
     if (['nexus', 'curseforge', 'gamebanana'].includes(src) && p.type !== 'modrinth' && postInstall(p, src, id, r.mod, stage)) return [{ fomod: stage }]
-    p.mods.push({ ...r.mod, src, stage, ...(r.deps.length ? { deps: r.deps.map(d => d.id) } : {}), ...(r.incompat?.length ? { incompat: r.incompat } : {}), ...(auto ? { auto: true } : {}) }); save(p)
+    p.mods.push({ ...r.mod, src, stage, ...(r.deps.length ? { deps: r.deps.map(d => d.id) } : {}), ...(r.incompat?.length ? { incompat: r.incompat } : {}), ...(auto ? { auto: true } : {}) }); shareMod(p, p.mods.at(-1)); save(p)
     const warns = r.warn ? [r.warn] : []
     if (deps) for (const d of r.deps) warns.push(...await installMod(p, src, d.id, d.vid, true, undefined, true).catch(e => [`Dependency ${d.id}: ${e.message}`]))
     return warns
@@ -309,6 +331,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
     if (VER.test(mc.version || '')) p.mc = { version: mc.version, loader: mc.loader, ...(VER.test(mc.loaderVersion || '') ? { loaderVersion: mc.loaderVersion } : {}) }
     p.mods.push({ ...r.mod, src: 'local', stage })
     await splitPack(p, p.mods.at(-1))
+    for (const m of p.mods) shareMod(p, m)
     for (const m of p.mods) if (before.get(m.id)?.disabled) m.disabled = true // mods you turned off stay off after an update
     // What changed, for the toast: shown once, then stays as the profile's last pack update.
     const mods = p.mods.filter(m => !/ configs$/.test(m.id)), now = new Set(p.mods.map(m => m.id))
@@ -1225,6 +1248,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
     cleanup: async pid => {
       const { orphans } = await diskUsage(pid)
       for (const o of orphans) fs.rmSync(inside(path.join(dir(pid), 'files'), o), { recursive: true, force: true })
+      // Stored files no profile links to any more (only the store's own link left).
+      for (const f of fs.existsSync(store) ? fs.readdirSync(store) : []) try { if (fs.statSync(path.join(store, f)).nlink === 1) fs.rmSync(path.join(store, f)) } catch {}
       return orphans.length
     },
     // Remove everything this profile put into the game folder (like Vortex "Purge").
@@ -1835,6 +1860,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
         p.mods = p.mods.filter(m => m.id !== `local:${name}`)
         p.mods.push({ id: `local:${name}`, src: 'local', name, version: 'local', files: out, stage })
       }
+      for (const m of p.mods) shareMod(p, m)
       return save(p)
     },
 
