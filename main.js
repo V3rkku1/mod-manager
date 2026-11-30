@@ -85,6 +85,64 @@ app.whenReady().then(() => {
     w.webContents.setWindowOpenHandler(({ url }) => { steam(url) ? w.loadURL(url) : /^https?:/.test(url) && shell.openExternal(url); return { action: 'deny' } })
     w.loadURL(`https://steamcommunity.com/app/${p.type === 'terraria' ? 1281930 : +p.game}/workshop/`)
   })
+  // Built-in CurseForge browser. Its layout is not relied on: the site's own Install button (a curseforge://install link)
+  // and any Download are caught; mod pages also get a floating Install button (project looked up by the URL's slug).
+  ipcMain.handle('cfBrowse', async (_, pid) => {
+    const p = (await core.listProfiles()).find(p => p.id === pid)
+    if (!p || !['modrinth', 'curseforge'].includes(p.type)) throw new Error('CurseForge browsing is for Minecraft and CurseForge profiles')
+    const mc = p.type === 'modrinth', game = mc ? 'minecraft' : (await core.games('curseforge').catch(() => [])).find(g => g.id === p.game)?.slug
+    const w = new BrowserWindow({ width: 1200, height: 820, title: 'CurseForge', autoHideMenuBar: true, webPreferences: { partition: 'persist:curseforge', sandbox: true, contextIsolation: true } })
+    const js = code => w.webContents.executeJavaScript(code).catch(() => {})
+    const button = text => js(`{ let b = document.getElementById('mm-btn')
+      if (!b) { b = document.createElement('button'); b.id = 'mm-btn'; b.onclick = () => { if (!b.disabled) location.hash = 'mm-install' }
+        b.style.cssText = 'position:fixed;right:24px;bottom:24px;z-index:2147483647;padding:14px 22px;font:600 16px sans-serif;background:#f16436;color:#fff;border:0;border-radius:10px;cursor:pointer;box-shadow:0 4px 16px #0008'
+        document.body.append(b) }
+      b.textContent = ${JSON.stringify(text)}; b.disabled = !/^Install|^Retry/.test(b.textContent) }`)
+    const KIND = { 'mc-mods': 'mod', 'texture-packs': 'resourcepack', shaders: 'shader' }
+    // /<game>/<class>/<slug> -> CurseForge project (the search is already filtered to this profile's version and loader).
+    const project = async u => {
+      const m = u.match(/^https:\/\/www\.curseforge\.com\/([\w-]+)\/([\w-]+)\/([\w-]+)\/?(?:[?#]|$)/)
+      if (!m || m[1] !== game || m[2] === 'search') return null
+      const r = await core.search(pid, 'curseforge', m[3].replace(/-/g, ' '), 1, { kind: KIND[m[2]] || 'mod' }).catch(() => null)
+      return r ? r.items.find(i => i.slug === m[3]) || false : null
+    }
+    const install = async (id, vid) => {
+      button('Installing…')
+      try { win?.webContents.send('event', 'profile', await core.install(pid, 'curseforge', String(id), vid && String(vid))); button('Installed ✓') } catch (e) {
+        button('Retry install'); win?.webContents.send('event', 'toast', { text: e.message, error: true })
+      }
+    }
+    w.webContents.on('did-finish-load', async () => {
+      const pr = await project(w.webContents.getURL()); if (pr === null) return
+      const have = (await core.listProfiles()).find(x => x.id === pid)?.mods.some(m => m.id === pr?.id)
+      button(!pr ? `Not available for ${mc ? `${p.mc.loader} ${p.mc.version}` : p.name}` : have ? 'Installed ✓' : `Install in ${p.name}`)
+    })
+    w.webContents.on('did-navigate-in-page', async (_, u) => {
+      if (!u.endsWith('#mm-install')) return
+      js("history.replaceState(null, '', location.pathname + location.search)")
+      const pr = await project(u.replace(/#.*/, '')); if (pr) install(pr.id)
+    })
+    // The site's "Install" opens curseforge://install?addonId=..&fileId=.. (meant for the CurseForge app): install it here instead.
+    const cfLink = u => { const q = /^curseforge:\/\/install\?/.test(u) && new URL(u).searchParams; if (q && /^\d+$/.test(q.get('addonId'))) install(q.get('addonId'), /^\d+$/.test(q.get('fileId')) ? q.get('fileId') : null); return !!q }
+    const site = u => /^https:\/\/([\w-]+\.)*(curseforge\.com|forgecdn\.net|overwolf\.com|cloudflare\.com)\//.test(u)
+    w.webContents.on('will-navigate', (e, u) => { if (cfLink(u)) return e.preventDefault(); if (!site(u)) e.preventDefault(), /^https?:/.test(u) && shell.openExternal(u) })
+    w.webContents.on('will-frame-navigate', e => { if (cfLink(e.url)) e.preventDefault() })
+    w.webContents.setWindowOpenHandler(({ url }) => { if (!cfLink(url)) site(url) ? w.loadURL(url) : /^https?:/.test(url) && shell.openExternal(url); return { action: 'deny' } })
+    // A file downloaded on the site goes into the profile as a local mod (works for authors who block API downloads, no API key needed).
+    const onDownload = (_, item) => {
+      const tmp = require('fs').mkdtempSync(path.join(app.getPath('temp'), 'mm-cf-')), file = path.join(tmp, path.basename(item.getFilename()))
+      item.setSavePath(file)
+      item.once('done', async (_, state) => {
+        if (state !== 'completed') return
+        try { win?.webContents.send('event', 'profile', await core.addLocal(pid, [file])); button(`Added ${item.getFilename()} ✓`) }
+        catch (e) { win?.webContents.send('event', 'toast', { text: e.message, error: true }) }
+        finally { require('fs').rm(tmp, { recursive: true, force: true }, () => {}) }
+      })
+    }
+    const ses = w.webContents.session
+    ses.on('will-download', onDownload); w.on('closed', () => ses.off('will-download', onDownload))
+    w.loadURL(`https://www.curseforge.com/${game || ''}`)
+  })
   ipcMain.handle('pickFolder', async () => (await dialog.showOpenDialog({ properties: ['openDirectory'] })).filePaths[0])
   const FILTERS = { mmpack: 'Mod Manager profile', mrpack: 'Modrinth modpack' }
   ipcMain.handle('saveFile', async (_, name, ext = 'mmpack') => (await dialog.showSaveDialog({ defaultPath: name, filters: [{ name: FILTERS[ext], extensions: [ext] }] })).filePath)

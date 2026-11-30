@@ -24,14 +24,14 @@ module.exports = ({ files, settings }) => {
         const page = await api(`/games?index=${i}&pageSize=50`)
         all.push(...page); if (page.length < 50) break
       }
-      return all.filter(g => g.id !== MC).map(g => ({ id: String(g.id), name: g.name, icon: g.assets?.iconUrl, cover: g.assets?.tileUrl, wide: true }))
+      return all.filter(g => g.id !== MC).map(g => ({ id: String(g.id), slug: g.slug, name: g.name, icon: g.assets?.iconUrl, cover: g.assets?.tileUrl, wide: true }))
     },
 
     search: async (p, text, page, { kind = 'mod', sort }) => {
       const mc = isMc(p) ? `&classId=${CLASS[kind] || 6}&gameVersion=${q(p.mc.version)}` + (kind === 'mod' ? `&modLoaderType=${LOADER[p.mc.loader]}` : '') : ''
       const r = await raw(`/mods/search?gameId=${gameId(p)}&searchFilter=${q(text)}&sortField=${SORT[sort] || 2}&sortOrder=desc&index=${(page - 1) * 20}&pageSize=20${mc}`)
       // shortcut: CurseForge caps index+pageSize at 10000.
-      return { pages: Math.min(Math.ceil(r.pagination.totalCount / 20), 500), items: r.data.map(m => ({ id: String(m.id), title: m.name, author: m.authors?.[0]?.name, desc: m.summary, icon: m.logo?.thumbnailUrl, downloads: m.downloadCount })) }
+      return { pages: Math.min(Math.ceil(r.pagination.totalCount / 20), 500), items: r.data.map(m => ({ id: String(m.id), slug: m.slug, title: m.name, author: m.authors?.[0]?.name, desc: m.summary, icon: m.logo?.thumbnailUrl, downloads: m.downloadCount })) }
     },
 
     async install(p, id, vid) {

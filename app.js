@@ -84,7 +84,8 @@ function renderMain() {
   $('#kind option[value=modpack]').hidden = curSrc() === 'curseforge'
   if (curSrc() === 'curseforge' && $('#kind').value === 'modpack') $('#kind').value = 'mod'
   for (const s of ['#kind', '#env', '#sort']) $(s).style.display = curSrc() === 'github' ? 'none' : '' // marketplace: one short list, no filters
-  $('#wsBrowse').hidden = curSrc() !== 'workshop'
+  $('#wsBrowse').hidden = !['workshop', 'curseforge'].includes(curSrc())
+  $('#wsBrowse').lastChild.textContent = curSrc() === 'curseforge' ? ' Browse CurseForge' : ' Browse Workshop'
   $('#q').placeholder = `Search ${SRC[curSrc()]}`
   updateBadges()
   document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab))
@@ -1090,7 +1091,7 @@ function toggleFav(src, el, id) {
   try { localStorage.setItem('mm.favs', JSON.stringify(all)) } catch {}
 }
 const favList = () => Object.values(favs()[favKey(curSrc())] || {}).filter(m => !$('#q').value || m.title.toLowerCase().includes($('#q').value.toLowerCase()))
-$('#wsBrowse').onclick = () => run(() => api.workshopBrowse(cur.id))
+$('#wsBrowse').onclick = () => run(() => curSrc() === 'curseforge' ? api.cfBrowse(cur.id) : api.workshopBrowse(cur.id))
 $('#favs').onclick = () => { favMode = !favMode; $('#favs').classList.toggle('on', favMode); search() }
 
 // ---- Background update check: badges on the profile rail + one desktop notification ----
