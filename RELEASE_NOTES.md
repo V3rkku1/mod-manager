@@ -1,9 +1,16 @@
-## What's new in 0.21.1
+## What's new in 0.22.0
 
-**Steam Workshop browser**
-- Steam game profiles get a Browse Workshop button: the real Steam Workshop opens inside the app, with Steam's own search, tags, sorting and collections. Your Steam login is remembered.
-- Every mod page gets an "Install in <profile>" button. Mods you already have show "Installed ✓".
-- Collection pages get "Install all": installs every item of the collection you don't have yet, with progress on the button.
+**Browse inside the app**
+- Steam Workshop and CurseForge now open inside the Browse area (no second window), with back, forward, reload and close.
+- Steam Workshop: Steam's own Subscribe buttons become Install buttons, no Steam login needed. "Subscribe to all" on collections becomes "Install all", and the + on each collection item installs just that one.
+- CurseForge (new): the site's Install button installs into your profile, any Download from the site is added too (also for mods that block other apps), and mod pages get an Install button. The first visit asks you to confirm you're human once.
+
+**Minecraft**
+- Same settings in every profile: keybinds, mouse sensitivity, resolution, video and sound follow you between profiles (first copy taken from your normal Minecraft). Switch in Settings → App.
+- Marketplace mods show their names in the Installed tab, not only the build number.
+
+**Garry's Mod**
+- Workshop addons now actually load: they go to garrysmod/addons as .gma files, and old "legacy" addons are unpacked. Set the game folder again and reinstall GMod mods added before this version.
 
 **Fixes**
-- Discord no longer shows you as playing "VTOL VR Mod Loader": the app's program file is now ModManagerApp.exe. Pin the app to the taskbar again after updating.
+- The yellow update badge on profiles no longer flickers when switching tabs.
