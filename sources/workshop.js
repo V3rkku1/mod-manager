@@ -1,28 +1,18 @@
-// Steam Workshop: Terraria (tModLoader, app 1281930) and any other Steam game (profile type "steam", game = app id).
-// Browse: the Workshop page's embedded JSON. Download: the Steam client's own Workshop folder if you subscribed there,
-// else Valve's steamcmd with an anonymous login (Windows only); games that block anonymous downloads open the item in Steam.
+// Steam Workshop: any Steam game (profile type "steam", game = app id) and Terraria (tModLoader, app 1281930).
+// Steam games: Install = Subscribe on your own Steam account (signed in once in Browse Workshop); the Steam client downloads
+// and stores the mod where it always does and the game loads it itself. Nothing is copied or deployed.
+// Terraria: the .tmod is copied into the Mods folder (from Steam's folder if subscribed, else Valve's steamcmd, Windows only).
 const fs = require('fs'), path = require('path')
 const { spawn } = require('child_process')
 const { get, bytes, q, write, walk, extract, progress } = require('../lib')
-const TML = 1281930, GMOD = 4000, appOf = p => p.type === 'terraria' ? TML : +p.game
+const TML = 1281930, appOf = p => p.type === 'terraria' ? TML : +p.game
 const TAGS = ['New Content', 'Quality of Life', 'Utilities', 'Library', 'Gameplay Tweaks', 'Visual Tweaks', 'Audio Tweaks', 'Player Character', 'Custom World Gen', 'Translation']
 const SORT = { popular: 'totaluniquesubscribers', updated: 'lastupdated', newest: 'mostrecent', rated: 'toprated' }
 // Values in the page are JSON-escaped twice.
 const un = s => JSON.parse(`"${JSON.parse(`"${s}"`).replace(/\\?"/g, '\\"')}"`)
 const ITEM = /\{\\"publishedfileid\\":\\"(\d+)\\",\\"creator\\":\\"\d+\\",\\"consumer_appid\\":\d+,.*?\\"preview_url\\":\\"(.*?)\\",\\"title\\":\\"(.*?)\\",\\"short_description\\":\\"(.*?)\\",\\"workshop_accepted.*?\\"time_updated\\":(\d+)/g
 
-// Garry's Mod loads garrysmod/addons/<name>.gma; old items arrive as *_legacy.bin, an LZMA-packed .gma.
-async function gma(dir) {
-  const f = walk(dir).find(f => /\.(gma|bin)$/i.test(f))
-  if (!f) return null
-  const data = fs.readFileSync(path.join(dir, f))
-  if (/\.gma$/i.test(f)) return data
-  const sz = await require('7z-wasm')({ print: () => {}, printErr: () => {} })
-  sz.FS.writeFile('/a.lzma', data); sz.FS.mkdir('/o'); sz.callMain(['x', '/a.lzma', '-o/o', '-y'])
-  const out = sz.FS.readdir('/o').filter(n => n !== '.' && n !== '..')[0]
-  return out && sz.FS.readFile(`/o/${out}`)
-}
-module.exports = Object.assign(({ files, dataDir, steamLibs, steamGames }) => {
+module.exports = ({ files, dataDir, steamLibs, steamGames, steamWeb }) => {
   const details = async (p, id) => {
     const r = await get('https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/', {}, { method: 'POST', body: new URLSearchParams({ itemcount: '1', 'publishedfileids[0]': id }) })
     const d = (await r.json()).response.publishedfiledetails[0]
@@ -68,22 +58,9 @@ module.exports = Object.assign(({ files, dataDir, steamLibs, steamGames }) => {
   }
 
   // Already downloaded by the Steam client (you pressed Subscribe): no steamcmd needed, works for games that need ownership.
-  // Garry's Mod also downloads subscribed addons itself, to garrysmod/cache/workshop/<id>.gma: copied into a folder of its own.
-  const gmodCache = id => {
-    const g = steamGames().find(g => g.appid === String(GMOD)), f = g && path.join(g.dir, 'garrysmod', 'cache', 'workshop', `${id}.gma`)
-    if (!f || !fs.existsSync(f)) return null
-    const d = path.join(dataDir, 'workshop-gmod', String(id)); fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d, { recursive: true })
-    fs.copyFileSync(f, path.join(d, `${id}.gma`)); return d
-  }
   const subscribed = (app, id) => steamLibs().map(l => path.join(l, 'steamapps', 'workshop', 'content', String(app), String(id))).find(d => fs.existsSync(d) && walk(d).length)
-    || (app === GMOD ? gmodCache(id) : null)
   async function fetchItem(p, id, d) {
-    const app = appOf(p), local = subscribed(app, id)
-    if (local) return local
-    try { return await download(await steamcmd(), app, id, d) } catch (e) {
-      if (p.type === 'terraria') throw e
-      throw Object.assign(new Error(`Steam won't hand out this item anonymously. Press Subscribe on the page that opened in Steam, wait for the download, then press Install again.`), { open: `steam://url/CommunityFilePage/${id}` })
-    }
+    return subscribed(appOf(p), id) || download(await steamcmd(), appOf(p), id, d)
   }
 
   return {
@@ -103,20 +80,16 @@ module.exports = Object.assign(({ files, dataDir, steamLibs, steamGames }) => {
       return { pages: Math.min(+html.match(/\\"total_pages\\":(\d+)/)?.[1] || 1, 1000), items }
     },
 
+    // A Steam-game mod entry: subscribed on Steam, no files of ours.
+    entry: async (p, id) => { const d = await details(p, id); return { id: String(id), name: d.title, version: new Date(d.time_updated * 1000).toLocaleDateString('en-CA'), vid: String(d.time_updated), icon: d.preview_url, files: [], steam: true } },
+
     async install(p, id) {
       const [d, deps] = await Promise.all([details(p, id), required(id).catch(() => [])])
-      const dir = await fetchItem(p, id, d), ver = { version: new Date(d.time_updated * 1000).toLocaleDateString('en-CA'), vid: String(d.time_updated) }
-      if (appOf(p) === GMOD) {
-        const data = await gma(dir)
-        if (!data || new TextDecoder().decode(data.subarray(0, 4)) !== 'GMAD') throw new Error(`${d.title}: no Garry's Mod addon (.gma) in the download`)
-        write(files(p), `${id}.gma`, data)
-        return { mod: { id: String(id), name: d.title, ...ver, icon: d.preview_url, files: [`${id}.gma`] }, deps: deps.map(id => ({ id })) }
-      }
-      // Other games: the whole item goes into its own folder (<id>/...) inside the target (the game's mods folder).
       if (p.type !== 'terraria') {
-        const out = walk(dir).map(f => (write(files(p), `${id}/${f}`, fs.readFileSync(path.join(dir, f))), `${id}/${f}`))
-        return { mod: { id: String(id), name: d.title, ...ver, icon: d.preview_url, files: out }, deps: deps.map(id => ({ id })) }
+        await steamWeb.call('subscribe', appOf(p), id)
+        return { mod: { id: String(id), name: d.title, version: new Date(d.time_updated * 1000).toLocaleDateString('en-CA'), vid: String(d.time_updated), icon: d.preview_url, files: [], steam: true, subscribed: true }, deps: deps.map(id => ({ id })) }
       }
+      const dir = await fetchItem(p, id, d)
       const tmod = pickTmod(dir)
       if (!tmod) throw new Error(`${d.title}: no .tmod file in the download`)
       const rel = `Mods/${path.basename(tmod)}`
@@ -127,7 +100,7 @@ module.exports = Object.assign(({ files, dataDir, steamLibs, steamGames }) => {
       }
     },
 
-    latest: async (p, m) => { const d = await details(p, m.id); return { version: new Date(d.time_updated * 1000).toLocaleDateString('en-CA'), vid: String(d.time_updated) } },
+    latest: async (p, m) => { if (m.steam) return null; const d = await details(p, m.id); return { version: new Date(d.time_updated * 1000).toLocaleDateString('en-CA'), vid: String(d.time_updated) } },
 
     async details(p, id) {
       const d = await details(p, id)
@@ -140,4 +113,4 @@ module.exports = Object.assign(({ files, dataDir, steamLibs, steamGames }) => {
 
     url: (p, id) => `https://steamcommunity.com/sharedfiles/filedetails/?id=${id}`,
   }
-}, { gma })
+}

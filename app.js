@@ -75,6 +75,7 @@ function renderMain() {
   $('#steamImport').style.display = ['steam', 'terraria'].includes(cur.type) ? '' : 'none'
   const mc = cur.type === 'modrinth'
   document.body.classList.toggle('mc', mc)
+  document.body.classList.toggle('steamgame', cur.type === 'steam') // Steam keeps the mods: no target folder, no Deploy
   document.body.classList.toggle('mc-banner', mc && !cur.banner)
   document.body.classList.toggle('mr', mc && curSrc() === 'modrinth' && !['following'].includes($('#kind').value))
   $('#kind option[value=following]').hidden = curSrc() !== 'modrinth'
@@ -477,12 +478,13 @@ $('#pick').onclick = async () => {
 $('#find').onclick = () => run(async () => { const p = await api.findGame(cur.id); setProfile(p); render(); toast(`Found ${p.target}`) })
 $('#open').onclick = async () => api.openFolder(`${await api.profilesDir()}/${cur.id}/files`)
 const deploy = async () => {
-  if (!cur.target) throw new Error('Set the target folder first (target icon next to TARGET FOLDER)')
+  if (!cur.target && cur.type !== 'steam') throw new Error('Set the target folder first (target icon next to TARGET FOLDER)')
   const p = await api.deploy(cur.id); setProfile(p); return p
 }
 $('#deploy').onclick = () => run(async () => { const p = await deploy(); toast(`Deployed ${p.deployed.length} files`) })
 $('#play').onclick = () => run(async () => {
   const id = cur.id
+  if (cur.type === 'steam') { await deploy(); await api.launch(id); return toast('Starting through Steam with your subscribed mods') }
   if (cur.type !== 'modrinth') { await deploy(); await api.launch(id); return toast('Mods deployed — starting game') }
   if (running.has(id) || status[id]) return api.stop(id)
   await startGame(id)

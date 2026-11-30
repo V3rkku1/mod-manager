@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Tray, Menu, nativeImage, screen } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Tray, Menu, nativeImage, screen, session } = require('electron')
 const path = require('path')
 const { autoUpdater } = require('electron-updater')
 
@@ -19,6 +19,18 @@ app.whenReady().then(() => {
     emit: (event, data) => win?.webContents.send('event', event, data),
     encrypt: s => s && secure ? 'enc:' + safeStorage.encryptString(s).toString('base64') : s,
     decrypt: s => s?.startsWith('enc:') ? safeStorage.decryptString(Buffer.from(s.slice(4), 'base64')) : s,
+    // Subscribe / unsubscribe on the Steam account signed in inside Browse Workshop (its cookies); Steam then downloads.
+    steamWeb: {
+      async call(op, appid, id) {
+        const ses = session.fromPartition('persist:steam'), cookie = async n => (await ses.cookies.get({ url: 'https://steamcommunity.com', name: n }))[0]?.value
+        const sid = await cookie('sessionid')
+        if (!sid || !await cookie('steamLoginSecure')) throw new Error('Sign in to Steam once: open Browse Workshop and press "sign in" at the top. Then Install subscribes on your account and Steam downloads the mod.')
+        const r = await ses.fetch(`https://steamcommunity.com/sharedfiles/${op}`, { method: 'POST', body: new URLSearchParams({ id: String(id), appid: String(appid), sessionid: sid }).toString(),
+          headers: { 'content-type': 'application/x-www-form-urlencoded; charset=UTF-8', origin: 'https://steamcommunity.com', referer: `https://steamcommunity.com/sharedfiles/filedetails/?id=${id}` } })
+        const j = await r.json().catch(() => ({}))
+        if (j.success !== 1) throw new Error(`Steam didn't ${op} (code ${j.success ?? r.status}). Sign in again in Browse Workshop if it keeps happening.`)
+      },
+    },
   })
   const updateMode = () => { const s = core.getSettings(); return s.updateMode || (s.autoUpdate === false ? 'manual' : 'auto') }
   const nxmProtocol = on => app.isPackaged && (on ? app.setAsDefaultProtocolClient('nxm') : app.removeAsDefaultProtocolClient('nxm'))

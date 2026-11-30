@@ -124,7 +124,6 @@ const PRESETS = [
   { domain: 'cyberpunk2077', name: 'cyberpunk2077', sub: '' },
   { domain: 'mountandblade2bannerlord', name: 'mountbladeiibannerlord', sub: 'Modules' },
   { domain: 'valheim', name: 'valheim', sub: '' },
-  { name: 'garrysmod', sub: 'garrysmod/addons' },
 ]
 // Minecraft version + loader a .mrpack index asks for.
 const packMc = index => {
@@ -172,7 +171,7 @@ const jarIds = file => {
 }
 const presetOf = p => PRESETS.find(x => (p.type === 'nexus' && x.domain === p.game) || x.name === norm(p.gameName))
 
-module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } = {}) => {
+module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, steamWeb = { call: async () => { throw new Error('Steam sign-in works in the app only') } } } = {}) => {
   fs.mkdirSync(root, { recursive: true })
   const mcl = MC(path.join(root, '..', 'minecraft'))
   const settingsFile = path.join(root, '..', 'settings.json')
@@ -229,7 +228,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
     try { fs.linkSync(s, to) } catch { fs.copyFileSync(s, to) }
     return true
   }
-  const ctx = { files, settings, dataDir: path.join(root, '..'), steamLibs, steamGames, fromStore }
+  const ctx = { files, settings, dataDir: path.join(root, '..'), steamLibs, steamGames, fromStore, steamWeb }
   const S = Object.fromEntries(Object.keys(ID).map(k => [k, require(`./sources/${k}`)(ctx)]))
   const srcOf = (p, m) => m.src || SOURCES[p.type][0]
   const vidOf = m => m.vid ?? m.version
@@ -351,8 +350,9 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
     return p
   }
   const rmMod = (p, m) => m.stage ? fs.rmSync(mbase(p, m), { recursive: true, force: true }) : m.files.forEach(f => remove(files(p), f))
-  const uninstall = (pid, id) => {
+  const uninstall = async (pid, id) => {
     const p = load(pid), m = p.mods.find(m => m.id === id)
+    if (m?.subscribed) await steamWeb.call('unsubscribe', +p.game, id) // Steam game: removing = unsubscribing
     if (m) rmMod(p, m)
     p.mods = p.mods.filter(m => m.id !== id)
     return save(p)
@@ -667,24 +667,18 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
     writeAtomic(file, [...mine.values()].join('\n') + '\n')
   }
   const pushOptions = p => { const f = p.target && path.join(p.target, 'options.txt'); if (syncOpts(p) && fs.existsSync(f)) fs.copyFileSync(f, sharedOpts) }
-  // Garry's Mod profiles from before 0.22: the target was the game's main folder and Workshop items were kept as <id>/...,
-  // which GMod never loads. Move the target to garrysmod/addons (taking back what was put in the old one) and turn old
-  // items into <id>.gma, so nothing has to be reinstalled.
-  const fixGmod = async pid => {
-    const p = load(pid)
-    if (p.type !== 'steam' || p.game !== '4000' || !p.target) return
-    let changed = false
-    if (!/[\\/]garrysmod[\\/]addons[\\/]?$/i.test(p.target)) {
-      const to = [path.join(p.target, 'garrysmod', 'addons'), path.join(p.target, 'addons')].find(d => fs.existsSync(d))
-      if (to) { for (const f of p.deployed || []) try { remove(p.target, f) } catch {}; Object.assign(p, { target: to, deployed: [] }); changed = true }
+  // Steam games: the mod list is your Steam subscriptions. Deploy (also before Play) subscribes the mods that are on and
+  // unsubscribes the ones switched off; Steam downloads them. Files that older versions copied into the game are taken back.
+  const steamDeploy = async pid => {
+    const p = load(pid), app = +p.game
+    if (p.target) for (const f of p.deployed || []) try { remove(p.target, f) } catch {}
+    p.deployed = []
+    for (const m of p.mods.filter(m => m.src !== 'local')) {
+      const want = !m.disabled
+      if (want !== !!m.subscribed) { await steamWeb.call(want ? 'subscribe' : 'unsubscribe', app, m.id); m.subscribed = want || undefined; m.steam = true }
+      if (m.files.length) rmMod(p, m), m.files = [], delete m.stage // a copy from before: Steam has it now
     }
-    for (const m of p.mods) if (m.src !== 'local' && !m.files.some(f => /\.gma$/i.test(f)) && /^\d+$/.test(m.id)) {
-      const data = await require('./sources/workshop').gma(path.join(mbase(p, m), m.id)).catch(() => null)
-      if (!data || Buffer.from(data.subarray(0, 4)).toString() !== 'GMAD') continue
-      for (const f of m.files) try { remove(mbase(p, m), f) } catch {}
-      write(mbase(p, m), `${m.id}.gma`, data); m.files = [`${m.id}.gma`]; changed = true
-    }
-    if (changed) save(p)
+    return save(p)
   }
   const deployRaw = (id, { vanilla } = {}) => {
     const p = load(id)
@@ -1045,7 +1039,11 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
       const ids = [...new Set([...steamLibs().flatMap(l => { const d = path.join(l, 'steamapps', 'workshop', 'content', String(app)); return fs.existsSync(d) ? fs.readdirSync(d) : [] }),
         ...(cache && fs.existsSync(cache) ? fs.readdirSync(cache).map(f => f.match(/^(\d+)\.gma$/)?.[1]).filter(Boolean) : [])])].filter(id => /^\d+$/.test(id) && !have.has(id))
       const added = [], failed = []
-      for (const id of ids) try { const r = await install(pid, 'workshop', id); added.push(r.mods.find(m => m.id === id)?.name || id) } catch (e) { failed.push(`${id}: ${e.message}`) }
+      // Steam games: already subscribed, so just list them. Terraria: copy the .tmod from Steam's folder.
+      if (p.type === 'steam') {
+        for (const id of ids) try { const m = await S.workshop.entry(p, id); p.mods.push({ ...m, src: 'workshop', subscribed: true }); added.push(m.name) } catch (e) { failed.push(`${id}: ${e.message}`) }
+        save(p)
+      } else for (const id of ids) try { const r = await install(pid, 'workshop', id); added.push(r.mods.find(m => m.id === id)?.name || id) } catch (e) { failed.push(`${id}: ${e.message}`) }
       return { profile: load(pid), added, failed }
     },
     setupPrism: async () => {
@@ -1107,7 +1105,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
     },
 
     // Copy enabled mods + shared configs into the target folder; removes what the previous deploy put there first.
-    deploy: async (id, o) => { await fixGmod(id); return deployRaw(id, o) },
+    deploy: async (id, o) => load(id).type === 'steam' && !o?.vanilla ? steamDeploy(id) : deployRaw(id, o),
 
     findGame: id => {
       const p = load(id)

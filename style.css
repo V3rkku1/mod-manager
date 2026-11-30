@@ -309,7 +309,7 @@ button.stop:hover { background: #a12828; }
 #play .cancel { display: none; } #play.prep:hover .cancel { display: inline-flex; align-items: center; gap: 6px; }
 #play.prep:hover #pplay, #play.prep:hover > .i { display: none; } #play.prep:hover { background: var(--danger); }
 /* Minecraft Play already deploys into the instance, so Deploy is redundant (and Play needs the room for progress text). */
-body.mc #deploy { display: none; }
+body.mc #deploy, body.steamgame #deploy, body.steamgame #foot .target { display: none; }
 #title { white-space: nowrap; }
 #chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px 0; }
 #chips[hidden] { display: none; }
