@@ -939,6 +939,24 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
       return setSettingsRaw({ ...Object.fromEntries(pick.map(k => [k, patch[k]])), ...(patch.launch ? { launch: cleanLaunch(patch.launch) } : {}) })
     },
 
+    // One click: the portable Windows Prism Launcher from its GitHub releases, unpacked into the app's data folder; Play then uses it.
+    // Skipped: MultiMC (Prism is its maintained successor). Signing in to Microsoft happens in Prism on its first start.
+    setupPrism: async () => {
+      if (process.platform !== 'win32') throw new Error('One-click setup is for Windows. Install Prism Launcher from prismlauncher.org, it is found automatically.')
+      const r = await json('https://api.github.com/repos/PrismLauncher/PrismLauncher/releases/latest')
+      const a = r.assets.find(a => /Windows-MSVC-Portable-[\d.]+\.zip$/i.test(a.name)) || r.assets.find(a => /Windows.*Portable.*\.zip$/i.test(a.name) && !/arm64/i.test(a.name))
+      if (!a) throw new Error(`No Windows download in Prism Launcher ${r.tag_name}`)
+      const dir = path.join(root, '..', 'prism')
+      for (const [rel, d] of Object.entries(await lib.extract(a.name, await lib.bytes(a.browser_download_url)))) write(dir, rel, d)
+      const exe = walk(dir).find(f => /(^|\/)prismlauncher\.exe$/i.test(f))
+      if (!exe) throw new Error('prismlauncher.exe missing from the download')
+      const home = path.join(dir, path.dirname(exe)), cfg = path.join(home, 'prismlauncher.cfg')
+      fs.writeFileSync(path.join(home, 'portable.txt'), '') // keeps Prism's data next to it, where Play looks for it
+      // Fewer first-start questions: English, and Prism fetches the right Java for each Minecraft version by itself.
+      if (!fs.existsSync(cfg)) fs.writeFileSync(cfg, '[General]\nConfigVersion=1.2\nLanguage=en_US\nAutomaticJavaSwitch=true\nAutomaticJavaDownload=true\n')
+      setSettingsRaw({ launcher: 'prism', prismPath: path.join(dir, exe) })
+      return { version: r.tag_name, exe: path.join(dir, exe) }
+    },
     games: (type, text) => S[SOURCES[type][0]].games(text),
     search: (pid, src, text = '', page = 1, opts = {}) => S[src].search(load(pid), text, page, opts),
     details: async (pid, src, id) => { const p = load(pid); return { ...await S[src].details(p, id), url: await S[src].url(p, id) } },

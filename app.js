@@ -1142,7 +1142,7 @@ async function showSetup() {
     { ok: s.minecraftLauncher || s.msLogin || (s.launcher !== 'official' && s.launcherFound), need: true, title: 'Play Minecraft', why: s.msLogin ? 'Signed in with Microsoft: Play starts the game from this app.' : 'Play opens your instance in the official Minecraft Launcher (install it once from minecraft.net).',
       steps: ['Install the Minecraft Launcher and sign in once'], btn: ['Get the launcher', 'https://www.minecraft.net/download'] },
     { ok: s.launcher !== 'official' && s.launcherFound, title: 'Play through Prism Launcher or MultiMC (optional)', why: s.launcher === 'official' ? 'Play uses the official Minecraft Launcher. Pick Prism or MultiMC in Accounts to play in the background with no launcher window.' : 'The launcher picked in Accounts was not found. Install it or set its path.',
-      steps: ['Install Prism Launcher and add your Microsoft account in it once', 'Accounts → Play with: Prism Launcher'], btn: ['Get Prism Launcher', 'https://prismlauncher.org/download/'], go: 'accounts' },
+      steps: ['Install Prism Launcher and add your Microsoft account in it once', 'Accounts → Play with: Prism Launcher'], run: ['Get Prism Launcher (one click)', 'prism'], go: 'accounts' },
     { ok: s.msLogin, title: 'Start Minecraft directly from this app (optional)', why: 'Needs your own Microsoft app ID approved by Mojang. Until then Play uses the official launcher.',
       steps: ['portal.azure.com → App registrations → New: "Personal Microsoft accounts only"', 'Authentication → allow public client flows = Yes', 'Request Minecraft access at aka.ms/mce-reviewappid (takes days)', 'Paste the Application (client) ID in Accounts and press Add Microsoft account'], btn: ['Open Azure', 'https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade'], go: 'accounts' },
     { ok: s.playit, title: 'Stable server address + Bedrock/voice chat (optional)', why: 'Link a free playit.gg account. Without it servers use bore.pub (Java only).', steps: ['Press Link, approve in the browser'], go: 'accounts', goLabel: 'Link playit.gg' },
@@ -1156,9 +1156,20 @@ async function showSetup() {
     <span class="sdot">${i.ok ? ic('check') : i.ok === null ? ic('alert') : ''}</span>
     <div><b>${esc(i.title)}</b>${i.need && !i.ok ? ' <span class="tag upd">Needed</span>' : ''}<p class="muted small">${esc(i.why)}</p>
       ${i.ok ? '' : `<ol>${i.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>`}</div>
-    ${i.ok ? '' : `<div class="sbtns">${i.btn ? `<button type="button" class="primary" data-href="${esc(i.btn[1])}">${esc(i.btn[0])}</button>` : ''}${i.go ? `<button type="button" data-go="${i.go}">${esc(i.goLabel || 'Go there')}</button>` : ''}</div>`}</div>`).join('')
+    ${i.ok ? '' : `<div class="sbtns">${i.btn ? `<button type="button" class="primary" data-href="${esc(i.btn[1])}">${esc(i.btn[0])}</button>` : ''}${i.run ? `<button type="button" class="primary" data-run="${i.run[1]}">${esc(i.run[0])}</button>` : ''}${i.go ? `<button type="button" data-go="${i.go}">${esc(i.goLabel || 'Go there')}</button>` : ''}</div>`}</div>`).join('')
 }
-$('#setupList').onclick = e => { const g = e.target.closest('[data-go]')?.dataset.go; if (g) setSection(g), g === 'accounts' && showPlayit() }
+$('#setupList').onclick = e => { const g = e.target.closest('[data-go]')?.dataset.go; if (g) setSection(g), g === 'accounts' && showPlayit(); if (e.target.closest('[data-run=prism]')) getPrism(e.target.closest('button')) }
+// Downloads + sets up Prism Launcher, then Play uses it. Also on the button in Settings → Accounts.
+async function getPrism(b) {
+  const label = b.textContent; b.disabled = true; b.textContent = 'Downloading Prism Launcher…'
+  const r = await run(() => api.setupPrism())
+  b.disabled = false; b.textContent = label
+  if (!r) return
+  toast(`Prism Launcher ${r.version} is ready. Play now uses it; add your Microsoft account in Prism when it opens the first time.`)
+  const f = $('#settingsForm'); if (f) f.elements.launcher.value = 'prism', f.elements.prismPath.value = r.exe
+  showSetup()
+}
+$('#getPrism').onclick = e => getPrism(e.currentTarget)
 $('#setupRecheck').onclick = showSetup
 $('#startSetup').onclick = () => openSettings('setup')
 
