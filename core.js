@@ -193,17 +193,14 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const save = p => {
     for (const m of p.mods || []) m.added ||= Date.now() // Installed tab "Newest first"
     writeAtomic(path.join(dir(p.id), 'profile.json'), JSON.stringify(p, null, 1))
-    // Live share owners: push mod list changes to friends automatically (debounced) instead of pressing Update.
-    if (p.publish && p.publishRev && !p.manualSend && settings().githubToken && shareRev(p) !== p.publishRev) {
-      clearTimeout(autoPub[p.id]); autoPub[p.id] = setTimeout(() => serial(publishGist)(p.id).then(() => emit('published', { pid: p.id }), () => {}), 5000)
-    }
+    // Live share: changes reach friends only when the owner presses Send update, and friends only when they press Sync.
     // Shared group: push my mod changes to the group (debounced); syncs themselves don't re-trigger.
     if (p.shared && !inGroupSync[p.id] && modsKey(p) !== p.shared.key) {
       clearTimeout(groupT[p.id]); groupT[p.id] = setTimeout(() => serial(groupSync)(p.id).then(r => r && emit('group', { pid: p.id, changes: r.changes, failed: r.failed }), () => {}), 4000)
     }
     return p
   }
-  const autoPub = {}, groupT = {}, inGroupSync = {}
+  const groupT = {}, inGroupSync = {}
   const social = Social(() => settings().githubToken)
   const shareRev = p => crypto.createHash('sha1').update(JSON.stringify(shareData(p))).digest('hex')
   // Shared storage: each mod file (jar/zip in mods, resourcepacks, shaderpacks; .gma, .tmod) is kept once in store/<sha1>
@@ -1000,7 +997,6 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       if ('icon' in patch) p.icon = url(patch.icon)
       if ('group' in patch) p.group = String(patch.group || '').slice(0, 30) || undefined
       if ('backupWorlds' in patch) p.backupWorlds = !!patch.backupWorlds
-      if ('manualSend' in patch) p.manualSend = !!patch.manualSend || undefined // live share: changes wait for "Send update"
       if (patch.launch) p.launch = cleanLaunch(patch.launch)
       return save(p)
     },

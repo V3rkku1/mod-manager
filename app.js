@@ -541,8 +541,8 @@ async function showShare() {
     <section class="card"><div class="chead">${ic('share')}<div><h3>Share ${esc(cur.name)}</h3><p class="muted small">Friends click the link and get the same ${cur.mods.length} mod${cur.mods.length === 1 ? '' : 's'}. No account needed.</p></div></div>
       <div class="bigshare"><input id="shareLink" readonly value="${esc(link)}"><button type="button" class="primary big" data-copy="shareLink">${ic('copy')} Copy link</button></div>
       ${cur.follow ? `<p class="muted small">This pack follows ${esc(cur.follow.owner || 'a friend')}: only they can change it. Friends you send the link follow them too.</p>`
-        : `<label class="check"><input type="checkbox" class="switch" id="liveToggle" ${cur.publish ? 'checked' : ''}> Keep friends up to date: when you change mods, they get a Sync button <span class="muted small">(needs a GitHub token)</span></label>
-          ${cur.publish ? `<label class="check"><input type="checkbox" class="switch" id="autoSend" ${cur.manualSend ? '' : 'checked'}> Send my changes automatically <span class="muted small">(off: test first, then press Send update)</span></label><div id="sendBox"></div>` : ''}`}</section>
+        : `<label class="check"><input type="checkbox" class="switch" id="liveToggle" ${cur.publish ? 'checked' : ''}> Keep friends up to date: press Send update when your changes are ready, friends press Sync to get them <span class="muted small">(needs a GitHub token)</span></label>
+          ${cur.publish ? '<div id="sendBox"></div>' : ''}`}</section>
     <section class="card" id="gcard"><div class="skel"></div></section>
     <details class="card more"><summary>More ways to share</summary>
       ${shareBox('code', 'Mod list code', 'short text code to paste in + → Import', code)}
@@ -556,16 +556,10 @@ async function sendBox() {
   const id = cur.id; if (!cur.publish || cur.follow) return
   const pending = await api.sharePending(id).catch(() => false)
   if (cur?.id !== id || !$('#sendBox')) return
-  $('#sendBox').innerHTML = pending ? `<div class="banner warn">${ic('up')}<div><b>Friends don't have your latest changes yet</b><p>${cur.manualSend ? 'Test them, then send.' : 'Sending in a few seconds…'}</p></div><button type="button" class="primary" id="sendUpd">${ic('up')} Send update</button></div>`
+  $('#sendBox').innerHTML = pending ? `<div class="banner warn">${ic('up')}<div><b>Friends don't have your latest changes yet</b><p>Test them, then send. Friends choose when to Sync.</p></div><button type="button" class="primary" id="sendUpd">${ic('up')} Send update</button></div>`
     : `<p class="muted small">${ic('check', 'i sm')} Friends have your latest mods.</p>`
 }
 $('#list').addEventListener('change', async e => {
-  if (e.target.id === 'autoSend') {
-    const p = await run(() => api.updateProfile(cur.id, { manualSend: !e.target.checked }))
-    if (p) setProfile(p), toast(e.target.checked ? 'Your changes go to friends automatically' : 'Changes now wait until you press Send update')
-    if (p && e.target.checked && await api.sharePending(p.id)) { const r = await run(() => api.publish(p.id)); if (r) setProfile(r) }
-    return showShare()
-  }
   if (e.target.id !== 'liveToggle') return
   e.target.disabled = true
   const p = await run(() => e.target.checked ? api.publish(cur.id) : api.unpublish(cur.id))
@@ -799,7 +793,6 @@ window.onEvent?.((e, d) => {
     document.querySelector(`#rail [data-id="${d.pid}"]`)?.classList.toggle('playing', running.has(d.pid))
   }
   if (e === 'dl') dlUpdate(d)
-  if (e === 'published') toast('Your friends got the updated mod list')
   if (e === 'group' && d.changes.length) api.listProfiles().then(ps => { const p = ps.find(x => x.id === d.pid); if (p) groupResult({ profile: p, changes: d.changes }, true) })
   if (e === 'toast') toast(d.text, d.error)
   if (e === 'steamLogin' && $('#steamDlg').open) { steamDlgClose(); toast('Connected to Steam') }
