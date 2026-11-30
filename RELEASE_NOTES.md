@@ -1,16 +1,14 @@
-## What's new in 0.22.0
+## What's new in 0.23.0
 
-**Browse inside the app**
-- Steam Workshop and CurseForge now open inside the Browse area (no second window), with back, forward, reload and close.
-- Steam Workshop: Steam's own Subscribe buttons become Install buttons, no Steam login needed. "Subscribe to all" on collections becomes "Install all", and the + on each collection item installs just that one.
-- CurseForge (new): the site's Install button installs into your profile, any Download from the site is added too (also for mods that block other apps), and mod pages get an Install button. The first visit asks you to confirm you're human once.
+**Less downloading, less disk**
+- Shared storage: each mod file is kept once and shared by all your profiles. Installing the same modpack into a second profile downloads nothing and takes no extra space. Settings → Disk space → clean up removes files no profile uses.
+- App updates install silently and restart Mod Manager by themselves (no setup window from the next update on).
+
+**Steam Workshop**
+- Import from Steam (Installed tab): adds the mods you subscribed to in the Steam client, without downloading again.
+- Every mod on the Workshop home, browse and search pages gets an Install button.
 
 **Minecraft**
-- Same settings in every profile: keybinds, mouse sensitivity, resolution, video and sound follow you between profiles (first copy taken from your normal Minecraft). Switch in Settings → App.
-- Marketplace mods show their names in the Installed tab, not only the build number.
-
-**Garry's Mod**
-- Workshop addons now actually load: they go to garrysmod/addons as .gma files, and old "legacy" addons are unpacked. Set the game folder again and reinstall GMod mods added before this version.
-
-**Fixes**
-- The yellow update badge on profiles no longer flickers when switching tabs.
+- Get Prism Launcher with one click (setup checklist or Settings → Accounts): downloads it, sets it up and makes Play use it. Add your Microsoft account in Prism the first time it opens.
+- Smarter duplicate check: catches renamed copies of the same mod, and "all in one" jars installed next to the separate mods.
+- New Marketplace mods show up within a minute.
