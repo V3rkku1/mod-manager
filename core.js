@@ -60,10 +60,17 @@ function gamePid(dir) {
 const killTree = pid => process.platform === 'win32' ? spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }) : process.kill(pid)
 
 // Steam libraries -> installed games, from libraryfolders.vdf + appmanifest_*.acf (Windows only).
+let libsCache, libsAt = 0
 function steamLibs() {
   if (process.platform !== 'win32') return []
-  let root = 'C:\\Program Files (x86)\\Steam'
-  try { root = execFileSync('reg', ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath']).toString().match(/SteamPath\s+REG_SZ\s+(.+)/)[1].trim() } catch {}
+  if (Date.now() - libsAt < 60e3) return libsCache // asked for every Workshop item; registry lookups are slow
+  libsAt = Date.now(); return libsCache = findSteamLibs()
+}
+function findSteamLibs() {
+  // Steam's folder: the registry (per user, then the machine-wide install key), else the usual install folders.
+  const reg = (key, v) => { try { return execFileSync('reg', ['query', key, '/v', v]).toString().match(new RegExp(`${v}\\s+REG_SZ\\s+(.+)`))[1].trim() } catch {} }
+  const root = [reg('HKCU\\Software\\Valve\\Steam', 'SteamPath'), reg('HKLM\\SOFTWARE\\WOW6432Node\\Valve\\Steam', 'InstallPath'),
+    'C:\\Program Files (x86)\\Steam', 'C:\\Program Files\\Steam'].find(d => d && fs.existsSync(path.join(d, 'steamapps'))) || 'C:\\Program Files (x86)\\Steam'
   let vdf = ''
   try { vdf = fs.readFileSync(path.join(root, 'steamapps', 'libraryfolders.vdf'), 'utf8') } catch {}
   return [...new Set([root, ...[...vdf.matchAll(/"path"\s+"(.+?)"/g)].map(m => m[1].replace(/\\\\/g, '\\'))].map(l => path.normalize(l)))]
@@ -1034,7 +1041,9 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
       const p = load(pid)
       if (!['steam', 'terraria'].includes(p.type)) throw new Error('Import from Steam is for Steam game profiles')
       const app = p.type === 'terraria' ? 1281930 : +p.game, have = new Set(p.mods.map(m => m.id))
-      const ids = [...new Set(steamLibs().flatMap(l => { const d = path.join(l, 'steamapps', 'workshop', 'content', String(app)); return fs.existsSync(d) ? fs.readdirSync(d) : [] }))].filter(id => /^\d+$/.test(id) && !have.has(id))
+      const gm = app === 4000 && steamGames().find(g => g.appid === '4000'), cache = gm && path.join(gm.dir, 'garrysmod', 'cache', 'workshop') // GMod's own downloads
+      const ids = [...new Set([...steamLibs().flatMap(l => { const d = path.join(l, 'steamapps', 'workshop', 'content', String(app)); return fs.existsSync(d) ? fs.readdirSync(d) : [] }),
+        ...(cache && fs.existsSync(cache) ? fs.readdirSync(cache).map(f => f.match(/^(\d+)\.gma$/)?.[1]).filter(Boolean) : [])])].filter(id => /^\d+$/.test(id) && !have.has(id))
       const added = [], failed = []
       for (const id of ids) try { const r = await install(pid, 'workshop', id); added.push(r.mods.find(m => m.id === id)?.name || id) } catch (e) { failed.push(`${id}: ${e.message}`) }
       return { profile: load(pid), added, failed }

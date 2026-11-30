@@ -68,7 +68,15 @@ module.exports = Object.assign(({ files, dataDir, steamLibs, steamGames }) => {
   }
 
   // Already downloaded by the Steam client (you pressed Subscribe): no steamcmd needed, works for games that need ownership.
+  // Garry's Mod also downloads subscribed addons itself, to garrysmod/cache/workshop/<id>.gma: copied into a folder of its own.
+  const gmodCache = id => {
+    const g = steamGames().find(g => g.appid === String(GMOD)), f = g && path.join(g.dir, 'garrysmod', 'cache', 'workshop', `${id}.gma`)
+    if (!f || !fs.existsSync(f)) return null
+    const d = path.join(dataDir, 'workshop-gmod', String(id)); fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d, { recursive: true })
+    fs.copyFileSync(f, path.join(d, `${id}.gma`)); return d
+  }
   const subscribed = (app, id) => steamLibs().map(l => path.join(l, 'steamapps', 'workshop', 'content', String(app), String(id))).find(d => fs.existsSync(d) && walk(d).length)
+    || (app === GMOD ? gmodCache(id) : null)
   async function fetchItem(p, id, d) {
     const app = appOf(p), local = subscribed(app, id)
     if (local) return local
