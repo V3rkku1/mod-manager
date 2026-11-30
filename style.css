@@ -558,7 +558,7 @@ button[data-href] { color: #fff; text-decoration: none !important; }
 .mod:hover { box-shadow: 0 6px 18px rgba(0,0,0,.25); }
 .mod.busy::after { content: ""; position: absolute; left: 4%; bottom: 0; height: 3px; width: 35%; border-radius: 3px; background: var(--accent); animation: busy .9s ease-in-out infinite alternate; }
 @keyframes busy { to { left: 61%; } }
-.rbadge, #count { animation: pop .25s ease; }
+.rbadge.pop, #count { animation: pop .25s ease; }
 .mod img, .game img, .friend img, .feed img, .gallery img { opacity: 0; transition: opacity .25s, transform .15s, box-shadow .15s; }
 img.ld { opacity: 1; }
 #tabs button { transition: background var(--speed), color var(--speed), padding .15s; }

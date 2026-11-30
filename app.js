@@ -57,15 +57,18 @@ function render() {
   renderMain()
 }
 // Rail only: background checks call this so an open form or console isn't rebuilt.
+// The rail is rebuilt on every render: a badge pops only when its number changed, not on each tab switch.
+const shownBadge = {}
+const rbadge = (key, n) => { const pop = shownBadge[key] !== n; shownBadge[key] = n; return n ? `<i class="rbadge${pop ? ' pop' : ''}">${n}</i>` : '' }
 function renderRail() {
   if (railDrag) return
   const groups = [...new Set(profiles.map(p => p.group || ''))].sort()
-  $('#rail').innerHTML = `<button class="pfp friends" id="friendsBtn" data-tip="Friends">${ic('user')}${social.invites.length ? `<i class="rbadge">${social.invites.length}</i>` : ''}</button><div class="sep"></div>`
+  $('#rail').innerHTML = `<button class="pfp friends" id="friendsBtn" data-tip="Friends">${ic('user')}${rbadge('friends', social.invites.length)}</button><div class="sep"></div>`
     + groups.map(g => (g ? `<div class="sep"></div><div class="rail-group" title="${esc(g)}">${esc(g)}</div>` : '')
-    + profiles.filter(p => (p.group || '') === g).map(p => `<button class="pfp ${p.id === cur?.id ? 'on' : ''} ${running.has(p.id) ? 'playing' : ''} ${p.shared ? 'shared' : ''}" draggable="true" data-id="${p.id}" data-tip="${esc(p.name)}${p.shared ? ' · shared group' : ''}">${avatar(p)}${Object.keys(updates[p.id] || {}).length ? `<i class="rbadge">${Object.keys(updates[p.id]).length}</i>` : ''}</button>`).join('')).join('')
+    + profiles.filter(p => (p.group || '') === g).map(p => `<button class="pfp ${p.id === cur?.id ? 'on' : ''} ${running.has(p.id) ? 'playing' : ''} ${p.shared ? 'shared' : ''}" draggable="true" data-id="${p.id}" data-tip="${esc(p.name)}${p.shared ? ' · shared group' : ''}">${avatar(p)}${rbadge(p.id, Object.keys(updates[p.id] || {}).length)}</button>`).join('')).join('')
     + (profiles.length ? '<div class="sep"></div>' : '')
     + `<button class="pfp add" id="add" data-tip="New profile">${ic('plus')}</button>`
-    + `<button class="pfp gear" id="settings" data-tip="${setupLeft ? 'Finish setup' : 'Settings'}">${ic('gear')}${setupLeft ? `<i class="rbadge">${setupLeft}</i>` : ''}</button>`
+    + `<button class="pfp gear" id="settings" data-tip="${setupLeft ? 'Finish setup' : 'Settings'}">${ic('gear')}${rbadge('setup', setupLeft)}</button>`
 }
 function renderMain() {
   siteClose() // switching tab, profile or source leaves the embedded site
