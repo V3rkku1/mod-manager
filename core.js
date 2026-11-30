@@ -658,6 +658,25 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
     writeAtomic(file, [...mine.values()].join('\n') + '\n')
   }
   const pushOptions = p => { const f = p.target && path.join(p.target, 'options.txt'); if (syncOpts(p) && fs.existsSync(f)) fs.copyFileSync(f, sharedOpts) }
+  // Garry's Mod profiles from before 0.22: the target was the game's main folder and Workshop items were kept as <id>/...,
+  // which GMod never loads. Move the target to garrysmod/addons (taking back what was put in the old one) and turn old
+  // items into <id>.gma, so nothing has to be reinstalled.
+  const fixGmod = async pid => {
+    const p = load(pid)
+    if (p.type !== 'steam' || p.game !== '4000' || !p.target) return
+    let changed = false
+    if (!/[\\/]garrysmod[\\/]addons[\\/]?$/i.test(p.target)) {
+      const to = [path.join(p.target, 'garrysmod', 'addons'), path.join(p.target, 'addons')].find(d => fs.existsSync(d))
+      if (to) { for (const f of p.deployed || []) try { remove(p.target, f) } catch {}; Object.assign(p, { target: to, deployed: [] }); changed = true }
+    }
+    for (const m of p.mods) if (m.src !== 'local' && !m.files.some(f => /\.gma$/i.test(f)) && /^\d+$/.test(m.id)) {
+      const data = await require('./sources/workshop').gma(path.join(mbase(p, m), m.id)).catch(() => null)
+      if (!data || Buffer.from(data.subarray(0, 4)).toString() !== 'GMAD') continue
+      for (const f of m.files) try { remove(mbase(p, m), f) } catch {}
+      write(mbase(p, m), `${m.id}.gma`, data); m.files = [`${m.id}.gma`]; changed = true
+    }
+    if (changed) save(p)
+  }
   const deployRaw = (id, { vanilla } = {}) => {
     const p = load(id)
     if (!p.target) throw new Error('Set the target folder first')
@@ -1071,7 +1090,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
     },
 
     // Copy enabled mods + shared configs into the target folder; removes what the previous deploy put there first.
-    deploy: (id, o) => deployRaw(id, o),
+    deploy: async (id, o) => { await fixGmod(id); return deployRaw(id, o) },
 
     findGame: id => {
       const p = load(id)

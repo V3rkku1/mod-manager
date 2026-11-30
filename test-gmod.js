@@ -12,3 +12,21 @@ const LEGACY = 'XQAAgAD//////////wAjk0QlyKh7UxhJAIvlSL5MvdeR5Ax4rTlF31ozlkPxbj2L
   assert.equal(await gma(t + '/none'), null)
   console.log('gmod ok')
 })().catch(e => { console.error(e); process.exit(1) })
+
+// Old GMod profile (before 0.22): target = game folder, item kept as <id>/..._legacy.bin. Deploy fixes both.
+;(async () => {
+  const core = require('./core'), t = fs.mkdtempSync(path.join(os.tmpdir(), 'gp')), c = core(path.join(t, 'p'), { emit: () => {} })
+  const game = path.join(t, 'GarrysMod'); fs.mkdirSync(path.join(game, 'garrysmod', 'addons'), { recursive: true })
+  let p = await c.createProfile({ name: 'GMod', type: 'steam', game: '4000', gameName: "Garry's Mod" })
+  const f = path.join(t, 'p', p.id, 'profile.json'), j = JSON.parse(fs.readFileSync(f))
+  fs.mkdirSync(path.join(t, 'p', p.id, 'files', 'workshop-123', '123'), { recursive: true })
+  fs.writeFileSync(path.join(t, 'p', p.id, 'files', 'workshop-123', '123', '123_legacy.bin'), Buffer.from(LEGACY, 'base64'))
+  fs.writeFileSync(path.join(game, 'old.txt'), 'x')
+  Object.assign(j, { target: game, deployed: ['old.txt'], mods: [{ id: '123', name: 'Wire', files: ['123/123_legacy.bin'], stage: 'workshop-123' }] }); fs.writeFileSync(f, JSON.stringify(j))
+  p = await c.deploy(p.id)
+  assert.equal(p.target, path.join(game, 'garrysmod', 'addons'))
+  assert.deepEqual(p.mods[0].files, ['123.gma'])
+  assert.deepEqual(fs.readFileSync(path.join(game, 'garrysmod', 'addons', '123.gma')), g)
+  assert(!fs.existsSync(path.join(game, 'old.txt')), 'old deploy taken back')
+  console.log('gmod fix ok')
+})().catch(e => { console.error(e); process.exit(1) })
