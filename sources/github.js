@@ -58,7 +58,7 @@ module.exports = ({ files, settings }) => {
       const rel = `mods/${b.a.name}`, j = await meta(b.a)
       write(files(p), rel, await dl(b.a))
       const needsApi = j.depends?.['fabric-api'] && !p.mods.some(m => m.id === 'P7dR8mSH')
-      return { mod: { ...card(id, j, b.r), version: b.r.tag_name, vid: String(b.a.id), icon: j.iconUrl, files: [rel] }, deps: [],
+      return { mod: { ...card(id, j, b.r), name: j.name || id, version: b.r.tag_name, vid: String(b.a.id), icon: j.iconUrl, files: [rel] }, deps: [],
         ...(needsApi ? { warn: `${j.name || id} needs Fabric API: install it from Modrinth` } : {}) }
     },
 

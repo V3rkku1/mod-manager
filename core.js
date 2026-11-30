@@ -139,7 +139,11 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
   const mbase = (p, m) => path.join(dir(p.id), 'files', m?.stage || '')
   const mf = (p, m, rel) => inside(mbase(p, m), rel)
   const stageKey = (src, id) => `${src}-${id}`.replace(/[^\w.-]/g, '_').slice(0, 120)
-  const load = id => JSON.parse(fs.readFileSync(path.join(dir(id), 'profile.json'), 'utf8'))
+  const load = id => {
+    const p = JSON.parse(fs.readFileSync(path.join(dir(id), 'profile.json'), 'utf8'))
+    for (const m of p.mods || []) m.name ||= m.title || m.id // Marketplace mods before 0.21.2 were saved without a name
+    return p
+  }
   const save = p => {
     for (const m of p.mods || []) m.added ||= Date.now() // Installed tab "Newest first"
     writeAtomic(path.join(dir(p.id), 'profile.json'), JSON.stringify(p, null, 1))

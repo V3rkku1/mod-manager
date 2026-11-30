@@ -11,6 +11,7 @@ const core = require('./core')(path.join(tmp, 'profiles'), { emit: () => {} })
   assert(d.versions.length && /raw\.githubusercontent\.com/.test(d.body), 'versions + README images')
   // Pretend the installed jar is an older build (the repo keeps only the newest release): the update check must offer the newest.
   p = await core.install(p.id, 'github', 'luckytoken')
+  assert.equal(p.mods[0].name, 'Lucky Token', 'installed mod shows its name')
   const f = path.join(tmp, 'profiles', p.id, 'profile.json'), j = JSON.parse(fs.readFileSync(f)); j.mods[0].vid = '1'; fs.writeFileSync(f, JSON.stringify(j))
   assert(fs.existsSync(path.join(tmp, 'profiles', p.id, 'files', p.mods[0].stage, p.mods[0].files[0])), 'jar installed')
   const u = await core.checkUpdates(p.id)
