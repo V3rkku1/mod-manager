@@ -979,6 +979,16 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
 
     // One click: the portable Windows Prism Launcher from its GitHub releases, unpacked into the app's data folder; Play then uses it.
     // Skipped: MultiMC (Prism is its maintained successor). Signing in to Microsoft happens in Prism on its first start.
+    // Mods you subscribed to in the normal Steam client (already downloaded by Steam): added to the profile without downloading again.
+    importSteam: async pid => {
+      const p = load(pid)
+      if (!['steam', 'terraria'].includes(p.type)) throw new Error('Import from Steam is for Steam game profiles')
+      const app = p.type === 'terraria' ? 1281930 : +p.game, have = new Set(p.mods.map(m => m.id))
+      const ids = [...new Set(steamLibs().flatMap(l => { const d = path.join(l, 'steamapps', 'workshop', 'content', String(app)); return fs.existsSync(d) ? fs.readdirSync(d) : [] }))].filter(id => /^\d+$/.test(id) && !have.has(id))
+      const added = [], failed = []
+      for (const id of ids) try { const r = await install(pid, 'workshop', id); added.push(r.mods.find(m => m.id === id)?.name || id) } catch (e) { failed.push(`${id}: ${e.message}`) }
+      return { profile: load(pid), added, failed }
+    },
     setupPrism: async () => {
       if (process.platform !== 'win32') throw new Error('One-click setup is for Windows. Install Prism Launcher from prismlauncher.org, it is found automatically.')
       const r = await json('https://api.github.com/repos/PrismLauncher/PrismLauncher/releases/latest')

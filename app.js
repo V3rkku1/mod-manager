@@ -72,6 +72,7 @@ function renderRail() {
 }
 function renderMain() {
   siteClose() // switching tab, profile or source leaves the embedded site
+  $('#steamImport').style.display = ['steam', 'terraria'].includes(cur.type) ? '' : 'none'
   const mc = cur.type === 'modrinth'
   document.body.classList.toggle('mc', mc)
   document.body.classList.toggle('mc-banner', mc && !cur.banner)
@@ -933,6 +934,14 @@ $('#pasteForm').onsubmit = async e => {
   toast(failed.length ? `Installed ${lines.length - failed.length} of ${lines.length}. Not found: ${failed.join(', ')}` : `Installed ${lines.length} mod${lines.length === 1 ? '' : 's'}`, !!failed.length)
 }
 $('#addFiles').onclick = () => $('#fileInput').click()
+$('#steamImport').onclick = async () => {
+  const b = $('#steamImport'), label = b.lastChild.textContent; b.disabled = true; b.lastChild.textContent = ' Importing…'
+  const r = await run(() => api.importSteam(cur.id)); b.disabled = false; b.lastChild.textContent = label
+  if (!r) return
+  setProfile(r.profile); render()
+  toast(!r.added.length && !r.failed.length ? 'No new Steam Workshop mods: subscribe in Steam first, or they are already here'
+    : `Imported ${r.added.length} mod${r.added.length === 1 ? '' : 's'} from Steam${r.failed.length ? `, ${r.failed.length} failed: ${r.failed[0]}` : ''}. Unsubscribe in Steam if the game loads them twice.`, !!r.failed.length)
+}
 $('#fileInput').onchange = e => { addPaths([...e.target.files].map(filePath)); e.target.value = '' }
 let dragDepth = 0
 document.addEventListener('dragenter', e => { if (cur && e.dataTransfer.types.includes('Files')) dragDepth++, $('#drop').hidden = false })
