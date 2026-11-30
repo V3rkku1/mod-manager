@@ -68,6 +68,7 @@ function renderRail() {
     + `<button class="pfp gear" id="settings" data-tip="${setupLeft ? 'Finish setup' : 'Settings'}">${ic('gear')}${setupLeft ? `<i class="rbadge">${setupLeft}</i>` : ''}</button>`
 }
 function renderMain() {
+  siteClose() // switching tab, profile or source leaves the embedded site
   const mc = cur.type === 'modrinth'
   document.body.classList.toggle('mc', mc)
   document.body.classList.toggle('mc-banner', mc && !cur.banner)
@@ -1091,7 +1092,20 @@ function toggleFav(src, el, id) {
   try { localStorage.setItem('mm.favs', JSON.stringify(all)) } catch {}
 }
 const favList = () => Object.values(favs()[favKey(curSrc())] || {}).filter(m => !$('#q').value || m.title.toLowerCase().includes($('#q').value.toLowerCase()))
-$('#wsBrowse').onclick = () => run(() => curSrc() === 'curseforge' ? api.cfBrowse(cur.id) : api.workshopBrowse(cur.id))
+// The site opens in the Browse area as a <webview>; main.js turns its buttons into installs for this profile.
+$('#wsBrowse').onclick = async () => {
+  const part = await run(() => api.siteOpen(cur.id, curSrc() === 'curseforge' ? 'curseforge' : 'steam')); if (!part) return
+  siteClose()
+  const v = document.createElement('webview'), url = e => $('#siteUrl').textContent = e.url
+  v.setAttribute('partition', part); v.src = 'about:blank'
+  v.addEventListener('did-navigate', url); v.addEventListener('did-navigate-in-page', url)
+  $('#site').append(v); $('#site').classList.add('on'); $('#list').style.display = 'none'
+}
+function siteClose() { $('#site webview')?.remove(); $('#site').classList.remove('on'); $('#list').style.display = '' }
+$('#siteClose').onclick = siteClose
+$('#siteBack').onclick = () => $('#site webview')?.canGoBack() && $('#site webview').goBack()
+$('#siteFwd').onclick = () => $('#site webview')?.canGoForward() && $('#site webview').goForward()
+$('#siteReload').onclick = () => $('#site webview')?.reload()
 $('#favs').onclick = () => { favMode = !favMode; $('#favs').classList.toggle('on', favMode); search() }
 
 // ---- Background update check: badges on the profile rail + one desktop notification ----

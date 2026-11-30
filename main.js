@@ -34,13 +34,12 @@ app.whenReady().then(() => {
   ipcMain.handle('saveSettings', async (_, s) => { const r = await core.setSettings(s); nxmProtocol(!!r.nxmHandler); loginItem(r.autoStart); return r })
   // Built-in Steam Workshop browser: the real Workshop site (Steam's search, tags, collections, login) with an Install button on item pages.
   // Steam pages are untrusted: sandboxed, no preload; the button talks back only through the URL hash.
-  ipcMain.handle('workshopBrowse', async (_, pid) => {
+  const SITES = {}
+  SITES.steam = async (wc, pid) => {
     const p = (await core.listProfiles()).find(p => p.id === pid)
     if (!p || !['steam', 'terraria'].includes(p.type)) throw new Error('Steam Workshop browsing is for Steam game profiles')
-    const w = new BrowserWindow({ width: 1200, height: 820, title: 'Steam Workshop', autoHideMenuBar: true, backgroundColor: '#1b2838',
-      webPreferences: { partition: 'persist:steam', sandbox: true, contextIsolation: true } })
     // Steam's own Subscribe buttons (mod page, "Subscribe to all", the + on collection items) become Install buttons:
-    // their onclick (which asks for a Steam login) is removed and a click sets #mm-install-<id|all>, which this window watches.
+    // their onclick (which asks for a Steam login) is removed and a click sets #mm-install-<id|all>, which this view watches.
     const page = have => `(() => {
       const have = new Set(${JSON.stringify(have)}), btns = {}, TXT = { idle: 'Install', busy: 'Installing…', done: 'Installed ✓', fail: 'Retry install' }
       const take = (el, key) => {
@@ -60,12 +59,12 @@ app.whenReady().then(() => {
       const ids = Object.keys(btns).filter(k => k !== 'all' && k !== id), left = ids.filter(k => !have.has(k)).length
       for (const k in btns) k === 'all' ? mmSet(k, left ? 'idle' : 'done', left ? 'Install all ' + left : 'All installed ✓') : mmSet(k, have.has(k) ? 'done' : 'idle')
     })()`
-    const js = code => w.webContents.executeJavaScript(code).catch(() => {})
+    const js = code => wc.executeJavaScript(code).catch(() => {})
     const set = (key, s, text) => js(`window.mmSet?.(${JSON.stringify(key)}, ${JSON.stringify(s)}, ${JSON.stringify(text || '')})`)
-    const members = () => w.webContents.executeJavaScript(`[...document.querySelectorAll('.collectionItem[id^=sharedfile_]')].map(e => e.id.slice(11))`).catch(() => [])
+    const members = () => wc.executeJavaScript(`[...document.querySelectorAll('.collectionItem[id^=sharedfile_]')].map(e => e.id.slice(11))`).catch(() => [])
     const have = async () => new Set((await core.listProfiles()).find(x => x.id === pid)?.mods.map(m => m.id))
-    w.webContents.on('did-finish-load', async () => js(page([...await have()])))
-    w.webContents.on('did-navigate-in-page', async (_, u) => {
+    wc.on('did-finish-load', async () => js(page([...await have()])))
+    wc.on('did-navigate-in-page', async (_, u) => {
       const key = u.match(/#mm-install-(\d+|all)$/)?.[1]; if (!key) return
       js("history.replaceState(null, '', location.pathname + location.search)") // the same button can fire again later
       const got = await have(), list = key === 'all' ? (await members()).filter(i => !got.has(i)) : [key], failed = []
@@ -81,18 +80,17 @@ app.whenReady().then(() => {
     })
     // Stay on Steam; anything else opens in the normal browser.
     const steam = u => /^https:\/\/(steamcommunity\.com|store\.steampowered\.com|login\.steampowered\.com)\//.test(u)
-    w.webContents.on('will-navigate', (e, u) => { if (!steam(u)) e.preventDefault(), /^https?:/.test(u) && shell.openExternal(u) })
-    w.webContents.setWindowOpenHandler(({ url }) => { steam(url) ? w.loadURL(url) : /^https?:/.test(url) && shell.openExternal(url); return { action: 'deny' } })
-    w.loadURL(`https://steamcommunity.com/app/${p.type === 'terraria' ? 1281930 : +p.game}/workshop/`)
-  })
+    wc.on('will-navigate', (e, u) => { if (!steam(u)) e.preventDefault(), /^https?:/.test(u) && shell.openExternal(u) })
+    wc.setWindowOpenHandler(({ url }) => { steam(url) ? wc.loadURL(url) : /^https?:/.test(url) && shell.openExternal(url); return { action: 'deny' } })
+    wc.loadURL(`https://steamcommunity.com/app/${p.type === 'terraria' ? 1281930 : +p.game}/workshop/`)
+  }
   // Built-in CurseForge browser. Its layout is not relied on: the site's own Install button (a curseforge://install link)
   // and any Download are caught; mod pages also get a floating Install button (project looked up by the URL's slug).
-  ipcMain.handle('cfBrowse', async (_, pid) => {
+  SITES.curseforge = async (wc, pid) => {
     const p = (await core.listProfiles()).find(p => p.id === pid)
     if (!p || !['modrinth', 'curseforge'].includes(p.type)) throw new Error('CurseForge browsing is for Minecraft and CurseForge profiles')
     const mc = p.type === 'modrinth', game = mc ? 'minecraft' : (await core.games('curseforge').catch(() => [])).find(g => g.id === p.game)?.slug
-    const w = new BrowserWindow({ width: 1200, height: 820, title: 'CurseForge', autoHideMenuBar: true, webPreferences: { partition: 'persist:curseforge', sandbox: true, contextIsolation: true } })
-    const js = code => w.webContents.executeJavaScript(code).catch(() => {})
+    const js = code => wc.executeJavaScript(code).catch(() => {})
     const button = text => js(`{ let b = document.getElementById('mm-btn')
       if (!b) { b = document.createElement('button'); b.id = 'mm-btn'; b.onclick = () => { if (!b.disabled) location.hash = 'mm-install' }
         b.style.cssText = 'position:fixed;right:24px;bottom:24px;z-index:2147483647;padding:14px 22px;font:600 16px sans-serif;background:#f16436;color:#fff;border:0;border-radius:10px;cursor:pointer;box-shadow:0 4px 16px #0008'
@@ -112,12 +110,12 @@ app.whenReady().then(() => {
         button('Retry install'); win?.webContents.send('event', 'toast', { text: e.message, error: true })
       }
     }
-    w.webContents.on('did-finish-load', async () => {
-      const pr = await project(w.webContents.getURL()); if (pr === null) return
+    wc.on('did-finish-load', async () => {
+      const pr = await project(wc.getURL()); if (pr === null) return
       const have = (await core.listProfiles()).find(x => x.id === pid)?.mods.some(m => m.id === pr?.id)
       button(!pr ? `Not available for ${mc ? `${p.mc.loader} ${p.mc.version}` : p.name}` : have ? 'Installed ✓' : `Install in ${p.name}`)
     })
-    w.webContents.on('did-navigate-in-page', async (_, u) => {
+    wc.on('did-navigate-in-page', async (_, u) => {
       if (!u.endsWith('#mm-install')) return
       js("history.replaceState(null, '', location.pathname + location.search)")
       const pr = await project(u.replace(/#.*/, '')); if (pr) install(pr.id)
@@ -125,9 +123,9 @@ app.whenReady().then(() => {
     // The site's "Install" opens curseforge://install?addonId=..&fileId=.. (meant for the CurseForge app): install it here instead.
     const cfLink = u => { const q = /^curseforge:\/\/install\?/.test(u) && new URL(u).searchParams; if (q && /^\d+$/.test(q.get('addonId'))) install(q.get('addonId'), /^\d+$/.test(q.get('fileId')) ? q.get('fileId') : null); return !!q }
     const site = u => /^https:\/\/([\w-]+\.)*(curseforge\.com|forgecdn\.net|overwolf\.com|cloudflare\.com)\//.test(u)
-    w.webContents.on('will-navigate', (e, u) => { if (cfLink(u)) return e.preventDefault(); if (!site(u)) e.preventDefault(), /^https?:/.test(u) && shell.openExternal(u) })
-    w.webContents.on('will-frame-navigate', e => { if (cfLink(e.url)) e.preventDefault() })
-    w.webContents.setWindowOpenHandler(({ url }) => { if (!cfLink(url)) site(url) ? w.loadURL(url) : /^https?:/.test(url) && shell.openExternal(url); return { action: 'deny' } })
+    wc.on('will-navigate', (e, u) => { if (cfLink(u)) return e.preventDefault(); if (!site(u)) e.preventDefault(), /^https?:/.test(u) && shell.openExternal(u) })
+    wc.on('will-frame-navigate', e => { if (cfLink(e.url)) e.preventDefault() })
+    wc.setWindowOpenHandler(({ url }) => { if (!cfLink(url)) site(url) ? wc.loadURL(url) : /^https?:/.test(url) && shell.openExternal(url); return { action: 'deny' } })
     // A file downloaded on the site goes into the profile as a local mod (works for authors who block API downloads, no API key needed).
     const onDownload = (_, item) => {
       const tmp = require('fs').mkdtempSync(path.join(app.getPath('temp'), 'mm-cf-')), file = path.join(tmp, path.basename(item.getFilename()))
@@ -139,10 +137,15 @@ app.whenReady().then(() => {
         finally { require('fs').rm(tmp, { recursive: true, force: true }, () => {}) }
       })
     }
-    const ses = w.webContents.session
-    ses.on('will-download', onDownload); w.on('closed', () => ses.off('will-download', onDownload))
-    w.loadURL(`https://www.curseforge.com/${game || ''}`)
-  })
+    const ses = wc.session
+    ses.on('will-download', onDownload); wc.on('destroyed', () => ses.off('will-download', onDownload))
+    wc.loadURL(`https://www.curseforge.com/${game || ''}`)
+  }
+  // The sites open inside the main window as a <webview> (see siteOpen in app.js): untrusted pages, so no preload, no node, sandboxed,
+  // and only a webview the app just asked for (right partition) may attach.
+  const PART = { steam: 'persist:steam', curseforge: 'persist:curseforge' }
+  let pending
+  ipcMain.handle('siteOpen', (_, pid, kind) => { if (!PART[kind]) throw new Error('Unknown site'); pending = { pid, kind }; return PART[kind] })
   ipcMain.handle('pickFolder', async () => (await dialog.showOpenDialog({ properties: ['openDirectory'] })).filePaths[0])
   const FILTERS = { mmpack: 'Mod Manager profile', mrpack: 'Modrinth modpack' }
   ipcMain.handle('saveFile', async (_, name, ext = 'mmpack') => (await dialog.showSaveDialog({ defaultPath: name, filters: [{ name: FILTERS[ext], extensions: [ext] }] })).filePath)
@@ -173,9 +176,17 @@ app.whenReady().then(() => {
     width: 1280, height: 800, ...bounds, minWidth: 940, minHeight: 580, backgroundColor: '#0f1012', show: false,
     icon: path.join(__dirname, 'build/icon.png'),
     titleBarStyle: 'hidden', titleBarOverlay: { color: '#0f1012', symbolColor: '#b5bac1', height: 32 },
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), spellcheck: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), spellcheck: false, webviewTag: true },
   })
   win.loadFile('index.html')
+  win.webContents.on('will-attach-webview', (e, prefs, params) => {
+    if (!pending || params.partition !== PART[pending.kind]) return e.preventDefault()
+    delete prefs.preload; Object.assign(prefs, { nodeIntegration: false, contextIsolation: true, sandbox: true }); params.src = 'about:blank'
+  })
+  win.webContents.on('did-attach-webview', (_, wc) => {
+    const { pid, kind } = pending; pending = null
+    SITES[kind](wc, pid).catch(e => win?.webContents.send('event', 'toast', { text: e.message, error: true }))
+  })
   win.once('ready-to-show', () => { if (bounds.max) win.maximize(); win.show() })
   let bt
   const saveBounds = () => { clearTimeout(bt); bt = setTimeout(() => { try { require('fs').writeFileSync(boundsFile, JSON.stringify({ ...win.getNormalBounds(), max: win.isMaximized() })) } catch {} }, 500) }
