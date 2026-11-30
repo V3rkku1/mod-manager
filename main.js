@@ -39,33 +39,45 @@ app.whenReady().then(() => {
     if (!p || !['steam', 'terraria'].includes(p.type)) throw new Error('Steam Workshop browsing is for Steam game profiles')
     const w = new BrowserWindow({ width: 1200, height: 820, title: 'Steam Workshop', autoHideMenuBar: true, backgroundColor: '#1b2838',
       webPreferences: { partition: 'persist:steam', sandbox: true, contextIsolation: true } })
-    const itemId = u => u.match(/^https:\/\/steamcommunity\.com\/(?:sharedfiles|workshop)\/filedetails\/\?(?:[^#]*&)?id=(\d+)/)?.[1]
-    const button = text => w.webContents.executeJavaScript(`{ let b = document.getElementById('mm-btn')
-      if (!b) { b = document.createElement('button'); b.id = 'mm-btn'; b.onclick = () => { location.hash = 'mm-install'; b.textContent = 'Installing…'; b.disabled = true }
-        b.style.cssText = 'position:fixed;right:24px;bottom:24px;z-index:99999;padding:14px 22px;font:600 16px sans-serif;background:#5865f2;color:#fff;border:0;border-radius:10px;cursor:pointer;box-shadow:0 4px 16px #0008'
-        document.body.append(b) }
-      b.textContent = ${JSON.stringify(text)}; b.disabled = /…|✓/.test(b.textContent) }`).catch(() => {})
-    // Collection pages list their items as .collectionItem#sharedfile_<id>: one button installs them all.
+    // Steam's own Subscribe buttons (mod page, "Subscribe to all", the + on collection items) become Install buttons:
+    // their onclick (which asks for a Steam login) is removed and a click sets #mm-install-<id|all>, which this window watches.
+    const page = have => `(() => {
+      const have = new Set(${JSON.stringify(have)}), btns = {}, TXT = { idle: 'Install', busy: 'Installing…', done: 'Installed ✓', fail: 'Retry install' }
+      const take = (el, key) => {
+        el.removeAttribute('onclick'); el.removeAttribute('href'); btns[key] = el
+        el.addEventListener('click', e => { e.preventDefault(); e.stopImmediatePropagation(); if (!['busy', 'done'].includes(el.dataset.mm)) location.hash = 'mm-install-' + key }, true)
+      }
+      const main = document.getElementById('SubscribeItemBtn'), id = main?.getAttribute('onclick')?.match(/'(\\d+)'/)?.[1]
+      if (id) take(main, id)
+      const all = document.querySelector('a[onclick*="SubscribeCollection("]'); if (all) take(all, 'all')
+      for (const el of document.querySelectorAll('a[id^=SubscribeItemBtn]')) if (/^\\d+$/.test(el.id.slice(16))) take(el, el.id.slice(16))
+      window.mmSet = (key, s, text) => {
+        const el = btns[key]; if (!el) return
+        el.dataset.mm = s; el.title = text || TXT[s]; el.classList.toggle('toggled', s === 'done')
+        const t = el.querySelector('.subscribeText'); if (t) t.textContent = text || TXT[s]
+      }
+      for (const t of document.querySelectorAll('span')) if (t.textContent.trim() === 'Subscribe to download') t.textContent = 'Install with Mod Manager'
+      const ids = Object.keys(btns).filter(k => k !== 'all' && k !== id), left = ids.filter(k => !have.has(k)).length
+      for (const k in btns) k === 'all' ? mmSet(k, left ? 'idle' : 'done', left ? 'Install all ' + left : 'All installed ✓') : mmSet(k, have.has(k) ? 'done' : 'idle')
+    })()`
+    const js = code => w.webContents.executeJavaScript(code).catch(() => {})
+    const set = (key, s, text) => js(`window.mmSet?.(${JSON.stringify(key)}, ${JSON.stringify(s)}, ${JSON.stringify(text || '')})`)
     const members = () => w.webContents.executeJavaScript(`[...document.querySelectorAll('.collectionItem[id^=sharedfile_]')].map(e => e.id.slice(11))`).catch(() => [])
     const have = async () => new Set((await core.listProfiles()).find(x => x.id === pid)?.mods.map(m => m.id))
-    w.webContents.on('did-finish-load', async () => {
-      const id = itemId(w.webContents.getURL()); if (!id) return
-      const ids = await members(), got = await have(), left = ids.filter(i => !got.has(i))
-      button(ids.length ? (left.length ? `Install all ${left.length} in ${p.name}` : 'All installed ✓') : got.has(id) ? 'Installed ✓' : `Install in ${p.name}`)
-    })
+    w.webContents.on('did-finish-load', async () => js(page([...await have()])))
     w.webContents.on('did-navigate-in-page', async (_, u) => {
-      const id = itemId(u); if (!id || !u.endsWith('#mm-install')) return
-      const got = await have(), todo = (await members()).filter(i => !got.has(i)), list = todo.length ? todo : [id], failed = []
-      for (const [i, mid] of list.entries()) {
-        if (list.length > 1) button(`Installing ${i + 1}/${list.length}…`)
-        try { win?.webContents.send('event', 'profile', await core.install(pid, 'workshop', mid)) } catch (e) {
-          failed.push(e.message)
+      const key = u.match(/#mm-install-(\d+|all)$/)?.[1]; if (!key) return
+      js("history.replaceState(null, '', location.pathname + location.search)") // the same button can fire again later
+      const got = await have(), list = key === 'all' ? (await members()).filter(i => !got.has(i)) : [key], failed = []
+      for (const [i, id] of list.entries()) {
+        set(id, 'busy'); if (key === 'all') set('all', 'busy', `Installing ${i + 1}/${list.length}…`)
+        try { win?.webContents.send('event', 'profile', await core.install(pid, 'workshop', id)); set(id, 'done') } catch (e) {
+          failed.push(e.message); set(id, 'fail')
           if (e.open && list.length === 1) shell.openExternal(e.open)
         }
       }
+      if (key === 'all') set('all', failed.length ? 'fail' : 'done', failed.length ? `${list.length - failed.length}/${list.length} installed, retry` : 'All installed ✓')
       if (failed.length) win?.webContents.send('event', 'toast', { text: list.length > 1 ? `${failed.length} of ${list.length} failed: ${failed[0]}` : failed[0], error: true })
-      button(!failed.length ? (list.length > 1 ? 'All installed ✓' : 'Installed ✓') : list.length > 1 ? `${list.length - failed.length}/${list.length} installed — try again` : 'Install failed — try again')
-      w.webContents.executeJavaScript("history.replaceState(null, '', location.pathname + location.search)").catch(() => {})
     })
     // Stay on Steam; anything else opens in the normal browser.
     const steam = u => /^https:\/\/(steamcommunity\.com|store\.steampowered\.com|login\.steampowered\.com)\//.test(u)
