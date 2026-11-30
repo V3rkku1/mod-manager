@@ -186,7 +186,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
     for (const m of p.mods || []) m.added ||= Date.now() // Installed tab "Newest first"
     writeAtomic(path.join(dir(p.id), 'profile.json'), JSON.stringify(p, null, 1))
     // Live share owners: push mod list changes to friends automatically (debounced) instead of pressing Update.
-    if (p.publish && p.publishRev && settings().githubToken && shareRev(p) !== p.publishRev) {
+    if (p.publish && p.publishRev && !p.manualSend && settings().githubToken && shareRev(p) !== p.publishRev) {
       clearTimeout(autoPub[p.id]); autoPub[p.id] = setTimeout(() => serial(publishGist)(p.id).then(() => emit('published', { pid: p.id }), () => {}), 5000)
     }
     // Shared group: push my mod changes to the group (debounced); syncs themselves don't re-trigger.
@@ -984,7 +984,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
   const parallel = ['listProfiles', 'games', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
     'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'conflicts', 'orphans', 'serverStatus', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning',
     'serverProps', 'serverPlayers', 'playerAction', 'backups', 'backup', 'pluginSearch', 'shareLog', 'diagnostics', 'sha1Url', 'playitStatus', 'playitLinkStart', 'playitLinkFinish', 'syncStatus', 'snapshots', 'changelog', 'setupStatus', 'playOfficial', 'playPrism', 'watchGame', 'playCustom', 'loadOrder', 'collections', 'collectionMods', 'endorse', 'runTool', 'diskUsage', 'friends', 'presenceTick',
-    'accounts', 'loginStart', 'loginFinish', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack']
+    'accounts', 'loginStart', 'loginFinish', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending']
 
   return Object.fromEntries(Object.entries({
     // A damaged profile.json is skipped instead of breaking the whole list.
@@ -997,6 +997,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
       if ('icon' in patch) p.icon = url(patch.icon)
       if ('group' in patch) p.group = String(patch.group || '').slice(0, 30) || undefined
       if ('backupWorlds' in patch) p.backupWorlds = !!patch.backupWorlds
+      if ('manualSend' in patch) p.manualSend = !!patch.manualSend || undefined // live share: changes wait for "Send update"
       if (patch.launch) p.launch = cleanLaunch(patch.launch)
       return save(p)
     },
@@ -1342,6 +1343,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
     },
 
     publish: pid => publishGist(pid),
+    // Live share: mods changed since friends last got an update.
+    sharePending: pid => { const p = load(pid); return !!(p.publish && p.publishRev && shareRev(p) !== p.publishRev) },
     // Stop live share: friends keep the pack but get no more updates (the old gist stays as it is).
     unpublish: pid => { const p = load(pid); delete p.publish; delete p.publishRev; return save(p) },
     // Followers keep their own changes: stop following, the profile becomes a normal one.

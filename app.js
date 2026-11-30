@@ -539,16 +539,31 @@ async function showShare() {
     <section class="card"><div class="chead">${ic('share')}<div><h3>Share ${esc(cur.name)}</h3><p class="muted small">Friends click the link and get the same ${cur.mods.length} mod${cur.mods.length === 1 ? '' : 's'}. No account needed.</p></div></div>
       <div class="bigshare"><input id="shareLink" readonly value="${esc(link)}"><button type="button" class="primary big" data-copy="shareLink">${ic('copy')} Copy link</button></div>
       ${cur.follow ? `<p class="muted small">This pack follows ${esc(cur.follow.owner || 'a friend')}: only they can change it. Friends you send the link follow them too.</p>`
-        : `<label class="check"><input type="checkbox" class="switch" id="liveToggle" ${cur.publish ? 'checked' : ''}> Keep friends up to date: when you change mods, they get a Sync button <span class="muted small">(needs a GitHub token)</span></label>`}</section>
+        : `<label class="check"><input type="checkbox" class="switch" id="liveToggle" ${cur.publish ? 'checked' : ''}> Keep friends up to date: when you change mods, they get a Sync button <span class="muted small">(needs a GitHub token)</span></label>
+          ${cur.publish ? `<label class="check"><input type="checkbox" class="switch" id="autoSend" ${cur.manualSend ? '' : 'checked'}> Send my changes automatically <span class="muted small">(off: test first, then press Send update)</span></label><div id="sendBox"></div>` : ''}`}</section>
     <section class="card" id="gcard"><div class="skel"></div></section>
     <details class="card more"><summary>More ways to share</summary>
       ${shareBox('code', 'Mod list code', 'short text code to paste in + → Import', code)}
       ${cur.type === 'thunderstore' ? shareBox('r2code', 'Code with configs', 'uploads your configs to Thunderstore, also works in r2modman', '', `<button type="button" id="makeR2">${ic('up')} Create</button>`) : ''}
       <div class="row"><button type="button" class="grow0" id="saveFile">${ic('file')} Save as file (mods + configs)</button>
         ${cur.publishUser ? `<button type="button" class="linkish grow0" data-href="${esc(SITE + '#u/' + cur.publishUser)}">Your public page</button>` : ''}</div></details></div>`
-  groupCard()
+  groupCard(); sendBox()
+}
+// Live share: are there changes friends don't have yet? Shows the Send update button.
+async function sendBox() {
+  const id = cur.id; if (!cur.publish || cur.follow) return
+  const pending = await api.sharePending(id).catch(() => false)
+  if (cur?.id !== id || !$('#sendBox')) return
+  $('#sendBox').innerHTML = pending ? `<div class="banner warn">${ic('up')}<div><b>Friends don't have your latest changes yet</b><p>${cur.manualSend ? 'Test them, then send.' : 'Sending in a few seconds…'}</p></div><button type="button" class="primary" id="sendUpd">${ic('up')} Send update</button></div>`
+    : `<p class="muted small">${ic('check', 'i sm')} Friends have your latest mods.</p>`
 }
 $('#list').addEventListener('change', async e => {
+  if (e.target.id === 'autoSend') {
+    const p = await run(() => api.updateProfile(cur.id, { manualSend: !e.target.checked }))
+    if (p) setProfile(p), toast(e.target.checked ? 'Your changes go to friends automatically' : 'Changes now wait until you press Send update')
+    if (p && e.target.checked && await api.sharePending(p.id)) { const r = await run(() => api.publish(p.id)); if (r) setProfile(r) }
+    return showShare()
+  }
   if (e.target.id !== 'liveToggle') return
   e.target.disabled = true
   const p = await run(() => e.target.checked ? api.publish(cur.id) : api.unpublish(cur.id))
@@ -566,6 +581,7 @@ $('#list').addEventListener('click', async e => {
   const t = tab === 'share' && e.target.closest('button'); if (!t) return
   const id = cur.id
   if (t.dataset.copy) return navigator.clipboard.writeText($('#' + t.dataset.copy).value).then(() => toast('Copied — paste it to your friends'))
+  if (t.id === 'sendUpd') { t.disabled = true; t.lastChild.textContent = ' Sending…'; const p = await run(() => api.publish(id)); if (p) setProfile(p), toast('Sent: your friends get a Sync button'); return showShare() }
   if (t.id === 'makeR2') { t.disabled = true; const key = await run(() => api.exportR2(id)); t.disabled = false; if (key) $('#r2code').value = key, t.hidden = true, $('[data-copy=r2code]').hidden = false; return }
   if (t.id === 'saveFile') { const file = await api.saveFile(`${cur.name.replace(/[^\w -]/g, '')}.mmpack`); if (!file) return; const n = await run(() => api.exportFile(id, file)); if (n != null) toast(`Saved with ${n} config file${n === 1 ? '' : 's'}`); return }
   if (t.id === 'gCreate') { t.disabled = true; const r = await run(() => api.groupCreate(id)); if (r) groupResult(r), toast('Shared group made. Invite friends below.'); return groupCard() }
