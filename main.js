@@ -156,7 +156,8 @@ app.whenReady().then(() => {
   ipcMain.handle('profilesDir', () => path.join(app.getPath('userData'), 'profiles'))
   // Title bar buttons follow the app theme.
   ipcMain.handle('titlebar', (_, color, symbolColor) => /^#[0-9a-f]{3,6}$/i.test(color) && /^#[0-9a-f]{3,6}$/i.test(symbolColor) && process.platform !== 'darwin' && win?.setTitleBarOverlay({ color, symbolColor }))
-  ipcMain.handle('installUpdate', () => autoUpdater.quitAndInstall())
+  // Silent (no installer wizard) and start the app again afterwards.
+  ipcMain.handle('installUpdate', () => autoUpdater.quitAndInstall(true, true))
   ipcMain.handle('appVersion', () => app.getVersion())
   ipcMain.handle('downloadUpdate', () => autoUpdater.downloadUpdate())
   // Settings > App > Check for updates. A found update downloads in the background and shows the bar when ready.
