@@ -4,14 +4,25 @@
 const fs = require('fs'), path = require('path')
 const { spawn } = require('child_process')
 const { get, bytes, q, write, walk, extract } = require('../lib')
-const TML = 1281930, appOf = p => p.type === 'terraria' ? TML : +p.game
+const TML = 1281930, GMOD = 4000, appOf = p => p.type === 'terraria' ? TML : +p.game
 const TAGS = ['New Content', 'Quality of Life', 'Utilities', 'Library', 'Gameplay Tweaks', 'Visual Tweaks', 'Audio Tweaks', 'Player Character', 'Custom World Gen', 'Translation']
 const SORT = { popular: 'totaluniquesubscribers', updated: 'lastupdated', newest: 'mostrecent', rated: 'toprated' }
 // Values in the page are JSON-escaped twice.
 const un = s => JSON.parse(`"${JSON.parse(`"${s}"`).replace(/\\?"/g, '\\"')}"`)
 const ITEM = /\{\\"publishedfileid\\":\\"(\d+)\\",\\"creator\\":\\"\d+\\",\\"consumer_appid\\":\d+,.*?\\"preview_url\\":\\"(.*?)\\",\\"title\\":\\"(.*?)\\",\\"short_description\\":\\"(.*?)\\",\\"workshop_accepted.*?\\"time_updated\\":(\d+)/g
 
-module.exports = ({ files, dataDir, steamLibs, steamGames }) => {
+// Garry's Mod loads garrysmod/addons/<name>.gma; old items arrive as *_legacy.bin, an LZMA-packed .gma.
+async function gma(dir) {
+  const f = walk(dir).find(f => /\.(gma|bin)$/i.test(f))
+  if (!f) return null
+  const data = fs.readFileSync(path.join(dir, f))
+  if (/\.gma$/i.test(f)) return data
+  const sz = await require('7z-wasm')({ print: () => {}, printErr: () => {} })
+  sz.FS.writeFile('/a.lzma', data); sz.FS.mkdir('/o'); sz.callMain(['x', '/a.lzma', '-o/o', '-y'])
+  const out = sz.FS.readdir('/o').filter(n => n !== '.' && n !== '..')[0]
+  return out && sz.FS.readFile(`/o/${out}`)
+}
+module.exports = Object.assign(({ files, dataDir, steamLibs, steamGames }) => {
   const details = async (p, id) => {
     const r = await get('https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/', {}, { method: 'POST', body: new URLSearchParams({ itemcount: '1', 'publishedfileids[0]': id }) })
     const d = (await r.json()).response.publishedfiledetails[0]
@@ -81,6 +92,12 @@ module.exports = ({ files, dataDir, steamLibs, steamGames }) => {
     async install(p, id) {
       const [d, deps] = await Promise.all([details(p, id), required(id).catch(() => [])])
       const dir = await fetchItem(p, id), ver = { version: new Date(d.time_updated * 1000).toLocaleDateString('en-CA'), vid: String(d.time_updated) }
+      if (appOf(p) === GMOD) {
+        const data = await gma(dir)
+        if (!data || new TextDecoder().decode(data.subarray(0, 4)) !== 'GMAD') throw new Error(`${d.title}: no Garry's Mod addon (.gma) in the download`)
+        write(files(p), `${id}.gma`, data)
+        return { mod: { id: String(id), name: d.title, ...ver, icon: d.preview_url, files: [`${id}.gma`] }, deps: deps.map(id => ({ id })) }
+      }
       // Other games: the whole item goes into its own folder (<id>/...) inside the target (the game's mods folder).
       if (p.type !== 'terraria') {
         const out = walk(dir).map(f => (write(files(p), `${id}/${f}`, fs.readFileSync(path.join(dir, f))), `${id}/${f}`))
@@ -109,4 +126,4 @@ module.exports = ({ files, dataDir, steamLibs, steamGames }) => {
 
     url: (p, id) => `https://steamcommunity.com/sharedfiles/filedetails/?id=${id}`,
   }
-}
+}, { gma })

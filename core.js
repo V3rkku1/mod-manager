@@ -117,6 +117,7 @@ const PRESETS = [
   { domain: 'cyberpunk2077', name: 'cyberpunk2077', sub: '' },
   { domain: 'mountandblade2bannerlord', name: 'mountbladeiibannerlord', sub: 'Modules' },
   { domain: 'valheim', name: 'valheim', sub: '' },
+  { name: 'garrysmod', sub: 'garrysmod/addons' },
 ]
 // Minecraft version + loader a .mrpack index asks for.
 const packMc = index => {
@@ -970,9 +971,9 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
       if (!found) {
         const games = allGames(), n = norm(p.gameName || p.game)
         found = (games.find(g => norm(g.name) === n) || games.find(g => norm(g.name).includes(n) || n.includes(norm(g.name))))?.dir
-        const sub = presetOf(p)?.sub
-        if (found && sub) found = path.join(found, sub)
       }
+      const sub = !['modrinth', 'terraria'].includes(p.type) && presetOf(p)?.sub // e.g. Garry's Mod: garrysmod/addons
+      if (found && sub) found = path.join(found, sub)
       if (!found) throw new Error(process.platform === 'win32' ? 'Game not found in Steam, Epic or GOG — pick the folder manually' : 'Auto-find works on Windows only')
       return save({ ...p, target: found })
     },
