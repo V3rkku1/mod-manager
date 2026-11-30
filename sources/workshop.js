@@ -80,8 +80,17 @@ module.exports = ({ files, dataDir, steamLibs, steamGames, steamWeb }) => {
       return { pages: Math.min(+html.match(/\\"total_pages\\":(\d+)/)?.[1] || 1, 1000), items }
     },
 
-    // A Steam-game mod entry: subscribed on Steam, no files of ours.
-    entry: async (p, id) => { const d = await details(p, id); return { id: String(id), name: d.title, version: new Date(d.time_updated * 1000).toLocaleDateString('en-CA'), vid: String(d.time_updated), icon: d.preview_url, files: [], steam: true } },
+    // Steam-game mod entries (subscribed on Steam, no files of ours), 100 per Steam API request.
+    entries: async (p, ids) => {
+      const out = []
+      for (let i = 0; i < ids.length; i += 100) {
+        const chunk = ids.slice(i, i + 100), body = new URLSearchParams({ itemcount: String(chunk.length) }); chunk.forEach((id, k) => body.set(`publishedfileids[${k}]`, id))
+        const r = await (await get('https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/', {}, { method: 'POST', body })).json()
+        for (const d of r.response.publishedfiledetails) if (d.result === 1 && d.consumer_app_id === appOf(p))
+          out.push({ id: String(d.publishedfileid), name: d.title, version: new Date(d.time_updated * 1000).toLocaleDateString('en-CA'), vid: String(d.time_updated), icon: d.preview_url, files: [], steam: true })
+      }
+      return out
+    },
 
     async install(p, id) {
       const [d, deps] = await Promise.all([details(p, id), required(id).catch(() => [])])

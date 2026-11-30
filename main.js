@@ -30,6 +30,20 @@ app.whenReady().then(() => {
         const j = await r.json().catch(() => ({}))
         if (j.success !== 1) throw new Error(`Steam didn't ${op} (code ${j.success ?? r.status}). Sign in again in Settings → Accounts if it keeps happening.`)
       },
+      // The signed-in account's subscriptions for a game (its "Subscribed items" pages, 30 per page); null when not signed in.
+      async subscriptions(appid) {
+        const ses = session.fromPartition('persist:steam'), c = (await ses.cookies.get({ url: 'https://steamcommunity.com', name: 'steamLoginSecure' }))[0]
+        const me = c && decodeURIComponent(c.value).split('||')[0]
+        if (!/^\d{17}$/.test(me || '')) return null
+        const ids = new Set()
+        for (let page = 1; page <= 100; page++) {
+          const html = await ses.fetch(`https://steamcommunity.com/profiles/${me}/myworkshopfiles/?appid=${+appid}&browsefilter=mysubscriptions&numperpage=30&p=${page}`).then(r => r.text())
+          const fresh = [...html.matchAll(/id="Subscription(\d+)"|UnsubscribeItem\(\s*'(\d+)'/g)].map(m => m[1] || m[2]).filter(id => !ids.has(id))
+          if (!fresh.length) break
+          fresh.forEach(id => ids.add(id))
+        }
+        return [...ids]
+      },
     },
   })
   const updateMode = () => { const s = core.getSettings(); return s.updateMode || (s.autoUpdate === false ? 'manual' : 'auto') }

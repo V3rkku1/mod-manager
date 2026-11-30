@@ -677,6 +677,21 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     }
     return save(p)
   }
+  // Steam game + signed in: the profile follows the account's subscriptions (new ones added, ones dropped in Steam removed).
+  // null when not signed in.
+  const steamSync = async pid => {
+    const p = load(pid)
+    if (p.type !== 'steam') return null
+    const ids = await steamWeb.subscriptions?.(+p.game).catch(() => null)
+    if (!ids) return null
+    const subs = new Set(ids), have = new Set(p.mods.map(m => m.id))
+    const added = await S.workshop.entries(p, ids.filter(id => !have.has(id)))
+    const removed = p.mods.filter(m => m.subscribed && !subs.has(m.id) && Date.now() - (m.added || 0) > 120e3) // Steam's list can lag a fresh subscribe
+    p.mods = [...p.mods.filter(m => !removed.includes(m)), ...added.map(m => ({ ...m, src: 'workshop', subscribed: true }))]
+    for (const m of p.mods) if (subs.has(m.id) && !m.disabled) m.subscribed = true, m.steam = true
+    if (added.length || removed.length) save(p)
+    return { profile: load(pid), added: added.map(m => m.name), removed: removed.map(m => m.name) }
+  }
   const deployRaw = (id, { vanilla } = {}) => {
     const p = load(id)
     if (!p.target) throw new Error('Set the target folder first')
@@ -1027,8 +1042,11 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     // One click: the portable Windows Prism Launcher from its GitHub releases, unpacked into the app's data folder; Play then uses it.
     // Skipped: MultiMC (Prism is its maintained successor). Signing in to Microsoft happens in Prism on its first start.
     // Mods you subscribed to in the normal Steam client (already downloaded by Steam): added to the profile without downloading again.
+    steamSync: pid => steamSync(pid),
     importSteam: async pid => {
       const p = load(pid)
+      const synced = await steamSync(pid) // signed in: the account's real subscription list
+      if (synced) return synced
       if (!['steam', 'terraria'].includes(p.type)) throw new Error('Import from Steam is for Steam game profiles')
       const app = p.type === 'terraria' ? 1281930 : +p.game, have = new Set(p.mods.map(m => m.id))
       const gm = app === 4000 && steamGames().find(g => g.appid === '4000'), cache = gm && path.join(gm.dir, 'garrysmod', 'cache', 'workshop') // GMod's own downloads

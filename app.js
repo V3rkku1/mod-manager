@@ -193,7 +193,15 @@ async function loadFilters() {
   sec.value = v; sec.hidden = !f.sections?.length
 }
 
+// Steam games: the Installed list follows your Steam subscriptions (checked when opened, at most every 30 s).
+const steamSynced = {}
+function steamRefresh() {
+  const id = cur.id; if (cur.type !== 'steam' || Date.now() - (steamSynced[id] || 0) < 30e3) return
+  steamSynced[id] = Date.now()
+  api.steamSync(id).then(r => { if (!r || !(r.added.length || r.removed.length)) return; setProfile(r.profile); if (cur?.id === id && tab === 'installed') showInstalled() }, () => {})
+}
 function showInstalled() {
+  steamRefresh()
   if (instFor !== cur.id) instFind = '', instShow = 'all', instFor = cur.id
   allOffLabel()
   const needs = neededBy()
