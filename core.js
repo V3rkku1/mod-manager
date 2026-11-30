@@ -169,6 +169,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
   fs.mkdirSync(root, { recursive: true })
   const mcl = MC(path.join(root, '..', 'minecraft'))
   const settingsFile = path.join(root, '..', 'settings.json')
+  const trash = path.join(root, '..', 'trash')
+  fs.promises.rm(trash, { recursive: true, force: true }).catch(() => {}) // leftovers of a delete the app was closed during
   const settings = () => { try { return JSON.parse(fs.readFileSync(settingsFile, 'utf8')) } catch { return {} } }
   const dir = id => inside(root, id)
   // Per-mod staging (like Vortex): each mod installed since this version lives in files/<stage>/, so two mods can ship the same file.
@@ -1003,7 +1005,12 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s } 
     },
     deleteProfile: id => {
       if (servers[id] || running[id]) throw new Error('Stop the game and server of this profile first')
-      fs.rmSync(dir(id), { recursive: true, force: true })
+      // Mods it put into a game folder outside the profile (e.g. garrysmod/addons) go too, or the game keeps loading them.
+      try { const p = load(id); if (p.target && !path.resolve(p.target).startsWith(dir(id))) for (const f of p.deployed || []) try { remove(p.target, f) } catch {} } catch {}
+      // Big profiles (Garry's Mod Workshop items) take long to delete: move the folder aside (instant), delete it in the background.
+      const t = path.join(trash, `${id}-${Date.now()}`)
+      try { fs.mkdirSync(trash, { recursive: true }); fs.renameSync(dir(id), t) } catch { return fs.rmSync(dir(id), { recursive: true, force: true }) }
+      fs.promises.rm(t, { recursive: true, force: true }).catch(() => {})
     },
     // Secrets that only the main process needs are not sent to the window.
     getSettings: () => { const { playitSecret: _, ...s } = settings(); return s },

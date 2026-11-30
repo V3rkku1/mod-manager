@@ -18,6 +18,8 @@ const file = (p, m) => path.join(root, p.id, 'files', m.stage, m.files[0])
   assert.equal(fs.statSync(file(p1, a1)).ino, fs.statSync(file(p2, a2)).ino, 'one copy on disk')
   assert.equal(fs.readFileSync(file(p2, a2)).toString(), jar('a.jar').toString())
   await core.deleteProfile(p1.id); await core.deleteProfile(p2.id)
+  const trash = path.join(tmp, 'data', 'trash') // deletes finish in the background
+  for (let i = 0; i < 100 && fs.existsSync(trash) && fs.readdirSync(trash).length; i++) await new Promise(r => setTimeout(r, 50))
   await core.createProfile({ name: 'x', type: 'modrinth', mc: { version: '1.20.1', loader: 'fabric' } }).then(p => core.cleanup(p.id))
   assert.deepEqual(fs.readdirSync(path.join(tmp, 'data', 'store')), [], 'unused stored files removed')
   console.log('store ok')
