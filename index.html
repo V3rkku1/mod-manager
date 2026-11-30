@@ -218,6 +218,9 @@
         <label class="check"><input type="checkbox" name="descs" class="switch"> Show mod descriptions in lists</label>
       </section>
       <section data-sec="accounts" hidden>
+        <h2>Steam</h2>
+        <div id="steamBox"></div>
+        <p class="muted small">Steam games install mods by subscribing on this account; Steam downloads them. Used by Install, Browse Workshop and shared profiles.</p>
         <h2>Minecraft accounts</h2>
         <div id="accts"></div>
         <div id="login" hidden><p>Go to <a id="loginUrl" data-href=""></a> and enter</p><div class="codebox"><input id="loginCode" readonly><button type="button" class="primary" data-copy-login><svg class="i"><use href="#i-copy"/></svg> Copy</button></div><p class="muted small">Waiting for you to sign in…</p></div>
@@ -282,6 +285,7 @@
   <div class="fhead"><h2><svg class="i"><use href="#i-user"/></svg> Friends</h2><div class="dtabs" id="ftabs"><button data-ftab="online" class="on">Online</button><button data-ftab="all">All</button><button data-ftab="add" class="addf">Add friend</button></div></div>
   <div id="friendsBody"></div></dialog>
 
+<dialog id="steamDlg"><div class="sitebar"><b>Sign in to Steam</b><button type="button" id="steamDlgClose">Close</button></div><div id="steamHost"></div></dialog>
 <dialog id="pasteDlg"><form id="pasteForm"><h2>Install a list of mods</h2>
   <p class="muted small">One per line: a mod name, a Modrinth or Thunderstore link, or a mod ID. Names install the top search result.</p>
   <textarea id="pasteText" rows="10" placeholder="sodium&#10;https://modrinth.com/mod/lithium&#10;Mod Menu"></textarea>

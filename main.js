@@ -24,11 +24,11 @@ app.whenReady().then(() => {
       async call(op, appid, id) {
         const ses = session.fromPartition('persist:steam'), cookie = async n => (await ses.cookies.get({ url: 'https://steamcommunity.com', name: n }))[0]?.value
         const sid = await cookie('sessionid')
-        if (!sid || !await cookie('steamLoginSecure')) throw new Error('Sign in to Steam once: open Browse Workshop and press "sign in" at the top. Then Install subscribes on your account and Steam downloads the mod.')
+        if (!sid || !await cookie('steamLoginSecure')) throw new Error('Sign in to Steam once: Settings → Accounts → Sign in with Steam. Then Install subscribes on your account and Steam downloads the mod.')
         const r = await ses.fetch(`https://steamcommunity.com/sharedfiles/${op}`, { method: 'POST', body: new URLSearchParams({ id: String(id), appid: String(appid), sessionid: sid }).toString(),
           headers: { 'content-type': 'application/x-www-form-urlencoded; charset=UTF-8', origin: 'https://steamcommunity.com', referer: `https://steamcommunity.com/sharedfiles/filedetails/?id=${id}` } })
         const j = await r.json().catch(() => ({}))
-        if (j.success !== 1) throw new Error(`Steam didn't ${op} (code ${j.success ?? r.status}). Sign in again in Browse Workshop if it keeps happening.`)
+        if (j.success !== 1) throw new Error(`Steam didn't ${op} (code ${j.success ?? r.status}). Sign in again in Settings → Accounts if it keeps happening.`)
       },
     },
   })
@@ -171,7 +171,27 @@ app.whenReady().then(() => {
   }
   // The sites open inside the main window as a <webview> (see siteOpen in app.js): untrusted pages, so no preload, no node, sandboxed,
   // and only a webview the app just asked for (right partition) may attach.
-  const PART = { steam: 'persist:steam', curseforge: 'persist:curseforge' }
+  // Settings > Accounts > Sign in with Steam: Steam's own login page; once signed in (its cookie is set) the dialog closes.
+  SITES.steamlogin = async wc => {
+    const done = async () => { if ((await wc.session.cookies.get({ url: 'https://steamcommunity.com', name: 'steamLoginSecure' })).length) win?.webContents.send('event', 'steamLogin') }
+    wc.on('did-navigate', done); wc.on('did-navigate-in-page', done)
+    const steam = u => /^https:\/\/(steamcommunity\.com|store\.steampowered\.com|login\.steampowered\.com|help\.steampowered\.com)\//.test(u)
+    wc.on('will-navigate', (e, u) => { if (!steam(u)) e.preventDefault() })
+    wc.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' } })
+    wc.loadURL('https://steamcommunity.com/login/home/?goto=')
+  }
+  const steamSes = () => session.fromPartition('persist:steam')
+  // Who is signed in: the login cookie starts with the SteamID64; the name and picture come from the public profile.
+  ipcMain.handle('steamStatus', async () => {
+    const c = (await steamSes().cookies.get({ url: 'https://steamcommunity.com', name: 'steamLoginSecure' }))[0]
+    const id = c && decodeURIComponent(c.value).split('||')[0]
+    if (!/^\d{17}$/.test(id || '')) return { signedIn: false }
+    const xml = await steamSes().fetch(`https://steamcommunity.com/profiles/${id}/?xml=1`).then(r => r.text()).catch(() => '')
+    const tag = t => xml.match(new RegExp(`<${t}><!\\[CDATA\\[(.*?)\\]\\]></${t}>`))?.[1]
+    return { signedIn: true, id, name: tag('steamID') || id, avatar: tag('avatarMedium') }
+  })
+  ipcMain.handle('steamLogout', () => steamSes().clearStorageData())
+  const PART = { steam: 'persist:steam', steamlogin: 'persist:steam', curseforge: 'persist:curseforge' }
   let pending
   ipcMain.handle('siteOpen', (_, pid, kind) => { if (!PART[kind]) throw new Error('Unknown site'); pending = { pid, kind }; return PART[kind] })
   ipcMain.handle('pickFolder', async () => (await dialog.showOpenDialog({ properties: ['openDirectory'] })).filePaths[0])

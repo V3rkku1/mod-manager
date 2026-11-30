@@ -585,3 +585,12 @@ details.more[open] summary { margin-bottom: 14px; }
 #dlq .bar.busy i { animation: dlbusy 1.2s ease-in-out infinite; }
 @keyframes dlbusy { from { margin-left: -30%; } to { margin-left: 100%; } }
 #dlq .bar { overflow: hidden; }
+
+/* Settings > Accounts > Sign in with Steam */
+#steamDlg { width: min(1100px, 95vw); height: min(760px, 90vh); padding: 0; } /* Steam's login page is ~1000px wide (QR code on the right) */
+#steamDlg[open] { display: grid; grid-template-rows: auto 1fr; }
+#steamDlg webview { display: flex; height: 100%; }
+#steamHost { min-height: 0; }
+#steamDlg .sitebar b { flex: 1; }
+.steamacct { display: flex; align-items: center; gap: 12px; }
+.steamacct img { width: 40px; height: 40px; border-radius: 8px; }

@@ -614,7 +614,7 @@ async function openSettings(section = 'appearance') {
   el.githubToken.value = s.githubToken || ''; el.modrinthToken.value = s.modrinthToken || ''; el.maxMem.value = s.launch?.maxMem || ''
   el.theme.value = look.theme; el.density.value = look.density; el.scale.value = look.scale; el.motion.checked = look.motion; el.descs.checked = look.descs
   el.accent.value = look.accent; $('#accentPick').value = look.accent; $('#scaleOut').textContent = look.scale + '%'
-  $('#login').hidden = true; showAccounts(); showPlayit(); lookSaved = false
+  $('#login').hidden = true; showAccounts(); showPlayit(); showSteam(); lookSaved = false
   setSection(section); $('#settingsDlg').showModal(); if (section === 'setup') showSetup()
 }
 const setSection = sec => {
@@ -802,6 +802,7 @@ window.onEvent?.((e, d) => {
   if (e === 'published') toast('Your friends got the updated mod list')
   if (e === 'group' && d.changes.length) api.listProfiles().then(ps => { const p = ps.find(x => x.id === d.pid); if (p) groupResult({ profile: p, changes: d.changes }, true) })
   if (e === 'toast') toast(d.text, d.error)
+  if (e === 'steamLogin' && $('#steamDlg').open) { steamDlgClose(); toast('Connected to Steam') }
   if (e === 'profile') { setProfile(d); if (cur?.id === d.id && tab === 'installed') render() } // the Workshop window's button shows progress
   if (e === 'appUpdate') appUpdateProgress(d)
   if ((e === 'slog' || e === 'sstatus') && cur?.id === d.pid && tab === 'server') e === 'slog' ? appendTo($('#slog'), d.line) : srvTab !== 'settings' && showServer()
@@ -1062,6 +1063,22 @@ $('#snapshots').onchange = loadVersions
 api.running?.().then(r => { running = new Set(r); playButton() })
 
 // ---- playit.gg account ----
+// Settings > Accounts > Steam: who is signed in, Sign in (Steam's login page in a dialog), Sign out.
+async function showSteam() {
+  const s = await api.steamStatus().catch(() => ({ signedIn: false }))
+  $('#steamBox').innerHTML = s.signedIn
+    ? `<div class="steamacct">${s.avatar ? `<img src="${esc(s.avatar)}" alt="">` : ''}<div><b>${esc(s.name)}</b><p class="muted small">Connected</p></div><button type="button" id="steamOut">Sign out</button></div>`
+    : `<button type="button" class="primary" id="steamIn">Sign in with Steam</button>`
+}
+$('#steamBox').onclick = async e => {
+  if (e.target.closest('#steamOut') && confirm('Sign out of Steam in Mod Manager?')) { await run(() => api.steamLogout()); return showSteam() }
+  if (!e.target.closest('#steamIn')) return
+  const part = await run(() => api.siteOpen(null, 'steamlogin')); if (!part) return
+  const v = document.createElement('webview'); v.setAttribute('partition', part); v.src = 'about:blank'
+  $('#steamHost').replaceChildren(v); $('#steamDlg').showModal()
+}
+const steamDlgClose = () => { $('#steamDlg').close(); $('#steamHost').replaceChildren(); showSteam() }
+$('#steamDlgClose').onclick = steamDlgClose
 async function showPlayit() {
   const st = await api.playitStatus()
   $('#pitBox').innerHTML = st.linked
@@ -1186,7 +1203,7 @@ async function showSetup() {
       ${i.ok ? '' : `<ol>${i.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>`}</div>
     ${i.ok ? '' : `<div class="sbtns">${i.btn ? `<button type="button" class="primary" data-href="${esc(i.btn[1])}">${esc(i.btn[0])}</button>` : ''}${i.run ? `<button type="button" class="primary" data-run="${i.run[1]}">${esc(i.run[0])}</button>` : ''}${i.go ? `<button type="button" data-go="${i.go}">${esc(i.goLabel || 'Go there')}</button>` : ''}</div>`}</div>`).join('')
 }
-$('#setupList').onclick = e => { const g = e.target.closest('[data-go]')?.dataset.go; if (g) setSection(g), g === 'accounts' && showPlayit(); if (e.target.closest('[data-run=prism]')) getPrism(e.target.closest('button')) }
+$('#setupList').onclick = e => { const g = e.target.closest('[data-go]')?.dataset.go; if (g) setSection(g), g === 'accounts' && (showPlayit(), showSteam()); if (e.target.closest('[data-run=prism]')) getPrism(e.target.closest('button')) }
 // Downloads + sets up Prism Launcher, then Play uses it. Also on the button in Settings → Accounts.
 async function getPrism(b) {
   const label = b.textContent; b.disabled = true; b.textContent = 'Downloading Prism Launcher…'
