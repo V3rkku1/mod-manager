@@ -84,6 +84,7 @@ function renderMain() {
   $('#kind option[value=modpack]').hidden = curSrc() === 'curseforge'
   if (curSrc() === 'curseforge' && $('#kind').value === 'modpack') $('#kind').value = 'mod'
   for (const s of ['#kind', '#env', '#sort']) $(s).style.display = curSrc() === 'github' ? 'none' : '' // marketplace: one short list, no filters
+  $('#wsBrowse').hidden = curSrc() !== 'workshop'
   $('#q').placeholder = `Search ${SRC[curSrc()]}`
   updateBadges()
   document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab))
@@ -776,6 +777,7 @@ window.onEvent?.((e, d) => {
   if (e === 'published') toast('Your friends got the updated mod list')
   if (e === 'group' && d.changes.length) api.listProfiles().then(ps => { const p = ps.find(x => x.id === d.pid); if (p) groupResult({ profile: p, changes: d.changes }, true) })
   if (e === 'toast') toast(d.text, d.error)
+  if (e === 'profile') { setProfile(d); if (cur?.id === d.id && tab === 'installed') render(); toast(`Installed in ${d.name}`) }
   if (e === 'appUpdate') appUpdateProgress(d)
   if ((e === 'slog' || e === 'sstatus') && cur?.id === d.pid && tab === 'server') e === 'slog' ? appendTo($('#slog'), d.line) : srvTab !== 'settings' && showServer()
   if (e === 'log' && cur?.id === d.pid && tab === 'logs' && $('#logsel')?.value === 'live') appendLog(d.line)
@@ -1088,6 +1090,7 @@ function toggleFav(src, el, id) {
   try { localStorage.setItem('mm.favs', JSON.stringify(all)) } catch {}
 }
 const favList = () => Object.values(favs()[favKey(curSrc())] || {}).filter(m => !$('#q').value || m.title.toLowerCase().includes($('#q').value.toLowerCase()))
+$('#wsBrowse').onclick = () => run(() => api.workshopBrowse(cur.id))
 $('#favs').onclick = () => { favMode = !favMode; $('#favs').classList.toggle('on', favMode); search() }
 
 // ---- Background update check: badges on the profile rail + one desktop notification ----

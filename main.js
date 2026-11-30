@@ -32,6 +32,35 @@ app.whenReady().then(() => {
   const loginItem = on => app.isPackaged && app.setLoginItemSettings({ openAtLogin: !!on })
   if (core.getSettings().autoStart) loginItem(true) // re-register: the exe was renamed in 0.21.1
   ipcMain.handle('saveSettings', async (_, s) => { const r = await core.setSettings(s); nxmProtocol(!!r.nxmHandler); loginItem(r.autoStart); return r })
+  // Built-in Steam Workshop browser: the real Workshop site (Steam's search, tags, collections, login) with an Install button on item pages.
+  // Steam pages are untrusted: sandboxed, no preload; the button talks back only through the URL hash.
+  ipcMain.handle('workshopBrowse', async (_, pid) => {
+    const p = (await core.listProfiles()).find(p => p.id === pid)
+    if (!p || !['steam', 'terraria'].includes(p.type)) throw new Error('Steam Workshop browsing is for Steam game profiles')
+    const w = new BrowserWindow({ width: 1200, height: 820, title: 'Steam Workshop', autoHideMenuBar: true, backgroundColor: '#1b2838',
+      webPreferences: { partition: 'persist:steam', sandbox: true, contextIsolation: true } })
+    const itemId = u => u.match(/^https:\/\/steamcommunity\.com\/(?:sharedfiles|workshop)\/filedetails\/\?(?:[^#]*&)?id=(\d+)/)?.[1]
+    const label = async id => (await core.listProfiles()).find(x => x.id === pid)?.mods.some(m => m.id === id) ? 'Installed ✓' : `Install in ${p.name}`
+    const button = text => w.webContents.executeJavaScript(`{ let b = document.getElementById('mm-btn')
+      if (!b) { b = document.createElement('button'); b.id = 'mm-btn'; b.onclick = () => { location.hash = 'mm-install'; b.textContent = 'Installing…'; b.disabled = true }
+        b.style.cssText = 'position:fixed;right:24px;bottom:24px;z-index:99999;padding:14px 22px;font:600 16px sans-serif;background:#5865f2;color:#fff;border:0;border-radius:10px;cursor:pointer;box-shadow:0 4px 16px #0008'
+        document.body.append(b) }
+      b.textContent = ${JSON.stringify(text)}; b.disabled = /…|✓/.test(b.textContent) }`).catch(() => {})
+    w.webContents.on('did-finish-load', async () => { const id = itemId(w.webContents.getURL()); if (id) button(await label(id)) })
+    w.webContents.on('did-navigate-in-page', async (_, u) => {
+      const id = itemId(u); if (!id || !u.endsWith('#mm-install')) return
+      try {
+        const np = await core.install(pid, 'workshop', id)
+        win?.webContents.send('event', 'profile', np); button('Installed ✓')
+      } catch (e) { if (e.open) shell.openExternal(e.open); button('Install failed — try again'); win?.webContents.send('event', 'toast', { text: e.message, error: true }) }
+      w.webContents.executeJavaScript("history.replaceState(null, '', location.pathname + location.search)").catch(() => {})
+    })
+    // Stay on Steam; anything else opens in the normal browser.
+    const steam = u => /^https:\/\/(steamcommunity\.com|store\.steampowered\.com|login\.steampowered\.com)\//.test(u)
+    w.webContents.on('will-navigate', (e, u) => { if (!steam(u)) e.preventDefault(), /^https?:/.test(u) && shell.openExternal(u) })
+    w.webContents.setWindowOpenHandler(({ url }) => { steam(url) ? w.loadURL(url) : /^https?:/.test(url) && shell.openExternal(url); return { action: 'deny' } })
+    w.loadURL(`https://steamcommunity.com/app/${p.type === 'terraria' ? 1281930 : +p.game}/workshop/`)
+  })
   ipcMain.handle('pickFolder', async () => (await dialog.showOpenDialog({ properties: ['openDirectory'] })).filePaths[0])
   const FILTERS = { mmpack: 'Mod Manager profile', mrpack: 'Modrinth modpack' }
   ipcMain.handle('saveFile', async (_, name, ext = 'mmpack') => (await dialog.showSaveDialog({ defaultPath: name, filters: [{ name: FILTERS[ext], extensions: [ext] }] })).filePath)
