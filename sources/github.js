@@ -14,10 +14,10 @@ module.exports = ({ files, settings }) => {
     throw e.status === 404 || e.status === 403 ? new Error('Marketplace not reachable: make the repo public, or add a GitHub token with access to it in Settings') : e
   })
   const dl = a => bytes(a.url, { accept: 'application/octet-stream', ...auth() }) // asset API URL: works for private repos too
-  // GitHub allows 60 requests an hour without a token: the release list is reused for 5 minutes.
+  // GitHub allows 60 requests an hour without a token: the release list is reused for a minute (new builds show up fast).
   let cache, at = 0
   const releases = async () => {
-    if (Date.now() - at < 300e3) return cache
+    if (Date.now() - at < 60e3) return cache
     const all = []
     // shortcut: newest 500 releases only, older mods drop out of the marketplace; page further if that ever bites.
     for (let page = 1; page <= 5; page++) { const r = await gh(`${API}/releases?per_page=100&page=${page}`); all.push(...r); if (r.length < 100) break }
