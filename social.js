@@ -33,9 +33,10 @@ module.exports = getToken => {
     const id = await gistId(u, f)
     const g = (id && await json(`${GH}/gists/${q(id)}`, h(), { method: 'PATCH', body }).catch(e => e.status === 404 ? null : Promise.reject(e)))
       || await json(`${GH}/gists`, h(), { method: 'POST', body })
-    ids[key(u, f)] = g.id
+    return ids[key(u, f)] = g.id
   }
   return {
+    share: (pid, code) => write(`mm-share-${pid}.txt`, code, 'Mod Manager: shared mod list'),
     me, user: n => json(`${GH}/users/${q(n)}`, h()),
     presence: u => read(u, PRESENCE), setPresence: d => write(PRESENCE, d, 'Mod Manager: online status'),
     group: (u, id) => read(u, groupFile(id)), setGroup: (id, d) => write(groupFile(id), d, `Mod Manager group: ${d.n}`),

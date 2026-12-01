@@ -436,7 +436,9 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     const rel = CONFIG_DIR[p.type]
     return rel && p.target ? Object.fromEntries(walk(path.join(p.target, rel)).map(f => [`${rel}/${f}`, fs.readFileSync(path.join(p.target, rel, f))])) : {}
   }
-  const shareData = p => ({ n: p.name, t: p.type, g: p.game, gi: p.gameId, gn: p.gameName, mc: p.mc, i: p.icon, b: p.banner,
+  // Pictures only as https links: an uploaded icon (data: URL) would make the code thousands of characters long.
+  const web = s => /^https:\/\//.test(s || '') ? s : undefined
+  const shareData = p => ({ n: p.name, t: p.type, g: p.game, gi: p.gameId, gn: p.gameName, mc: p.mc, i: web(p.icon), b: web(p.banner),
     m: p.mods.filter(m => m.src !== 'local').map(m => srcOf(p, m) === SOURCES[p.type][0] ? [m.id, vidOf(m)] : [m.id, vidOf(m), srcOf(p, m)]) })
 
   // Validates untrusted share data, creates the profile, installs pinned versions and writes shared configs.
@@ -506,6 +508,10 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       remove: p.mods.filter(m => m.src !== 'local' && !(m.id in want)).map(m => m.name),
     }
   }
+  // Share code: "MM2" + base64url(brotli(JSON)); "MM1" (deflate) from older versions still imports.
+  const encodeCode = d => 'MM2' + zlib.brotliCompressSync(JSON.stringify(d), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 } }).toString('base64url')
+  const decodeCode = c => { try { const b = Buffer.from(c.slice(3), 'base64url'); return JSON.parse(c.startsWith('MM2') ? zlib.brotliDecompressSync(b) : zlib.inflateRawSync(b)) } catch { throw new Error('Invalid share code') } }
+  const shortLinks = {}
   const validData = d => SOURCES[d?.t] && Array.isArray(d.m) && d.m.every(([id, v, src = SOURCES[d.t][0]] = []) => SOURCES[d.t].includes(src) && ID[src].test(id) && VER.test(v))
   // Share code (MM1…), r2modman key, or gist:<id> -> validated share data.
   async function parseShare(input) {
@@ -521,7 +527,12 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     } else if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input)) {
       const r = await fetchR2(input); d = r.d; cfg = r.cfg
     } else {
-      try { d = JSON.parse(zlib.inflateRawSync(Buffer.from(input.replace(/^MM1/, ''), 'base64url'))) } catch { throw new Error('Invalid share code') }
+      if (/^MMG[0-9a-f]{20,40}$/.test(input)) { // short link: the code is kept in a gist
+        const g = await json(`https://api.github.com/gists/${input.slice(3)}`, { accept: 'application/vnd.github+json' }), f = Object.values(g.files || {}).find(f => /^mm-share-/.test(f.filename))
+        if (!f) throw new Error('This short link no longer exists')
+        try { input = String(JSON.parse(f.truncated ? await (await get(f.raw_url)).text() : f.content)) } catch { throw new Error('Invalid share code') }
+      }
+      d = decodeCode(input)
     }
     if (!validData(d)) throw new Error('Invalid share code')
     return { d, cfg, rev, owner }
@@ -1888,7 +1899,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     inviteCode: pid => {
       const s = servers[pid]
       if (!s?.address) throw new Error('Share the server online first')
-      return 'MM1' + zlib.deflateRawSync(JSON.stringify({ ...shareData(load(pid)), s: s.address })).toString('base64url')
+      return encodeCode({ ...shareData(load(pid)), s: s.address })
     },
 
     // ---- Minecraft launcher ----
@@ -2174,8 +2185,14 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       return save(p)
     },
 
-    // Share code: "MM1" + base64url(deflate(JSON)). Pinned versions so friends get exactly the same set.
-    exportCode: id => 'MM1' + zlib.deflateRawSync(JSON.stringify(shareData(load(id)))).toString('base64url'),
+    // Pinned versions so friends get exactly the same set.
+    // With a GitHub token the code goes into a gist (one per profile, updated when the mods change) and the link is just its id.
+    exportCode: async id => {
+      const code = encodeCode(shareData(load(id)))
+      if (!settings().githubToken) return code
+      if (shortLinks[id]?.code === code) return shortLinks[id].link
+      return social.share(id, code).then(g => (shortLinks[id] = { code, link: 'MMG' + g }).link, () => code) // offline / bad token: the long code
+    },
     // Thunderstore-hosted r2modman code with configs; works in r2modman too.
     exportR2: async id => {
       const p = load(id)
@@ -2201,9 +2218,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     importCode: async (code, name, game) => {
       code = code.trim()
       if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(code)) return importR2(code, name, game)
-      let d
-      try { d = JSON.parse(zlib.inflateRawSync(Buffer.from(code.replace(/^MM1/, ''), 'base64url'))) } catch { throw new Error('Invalid share code') }
-      return importData(d, name)
+      return importData((await parseShare(code)).d, name)
     },
 
     // nxm://<game>/mods/<id>/files/<fileId>?key=..&expires=.. from Nexus "Mod Manager Download".

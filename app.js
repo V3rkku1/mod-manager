@@ -90,8 +90,8 @@ function renderMain() {
   $('#kind option[value=modpack]').hidden = curSrc() === 'curseforge'
   if (curSrc() === 'curseforge' && $('#kind').value === 'modpack') $('#kind').value = 'mod'
   for (const s of ['#kind', '#env', '#sort']) $(s).style.display = curSrc() === 'github' ? 'none' : '' // marketplace: one short list, no filters
-  $('#wsBrowse').hidden = !['workshop', 'curseforge'].includes(curSrc())
-  $('#wsBrowse').lastChild.textContent = curSrc() === 'curseforge' ? ' Browse CurseForge' : ' Browse Workshop'
+  $('#wsBrowse').hidden = !SITE_OF[curSrc()]
+  $('#wsBrowse').lastChild.textContent = ` Browse ${{ steam: 'Workshop', curseforge: 'CurseForge', modrinth: 'Modrinth' }[SITE_OF[curSrc()]] || ''}`
   $('#q').placeholder = `Search ${SRC[curSrc()]}`
   updateBadges()
   document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab))
@@ -173,8 +173,17 @@ function cachedSearch(args) {
   if (searchCache.size > 200) searchCache.delete(searchCache.keys().next().value)
   return p
 }
+// Which site view a Browse source opens (the real website inside the app).
+const SITE_OF = { workshop: 'steam', curseforge: 'curseforge', modrinth: 'modrinth' }
 async function search(keepPage) {
   const id = cur.id, src = curSrc()
+  // CurseForge without an API key: its website instead (downloads there are added to the profile).
+  if (src === 'curseforge' && !favMode && !(await api.getSettings()).curseforgeKey) {
+    $('#list').innerHTML = `<div class="hint">${ic('search')}<p>CurseForge search needs an API key, so the website opened instead.</p>
+      <div class="row"><button class="primary grow0" id="cfSite">${ic('compass')} Browse CurseForge</button><button class="grow0" data-key>${ic('key')} Add API key</button></div></div>`
+    if (!$('#site').classList.contains('on')) openSite('curseforge')
+    return
+  }
   if (!keepPage) page = 1
   const args = searchArgs(), key = JSON.stringify(args)
   if (!searchCache.has(key)) $('#list').innerHTML = '<div class="skel"></div>'.repeat(6)
@@ -677,7 +686,7 @@ document.addEventListener('paste', e => {
   const text = e.clipboardData.getData('text').trim()
   // A Steam Workshop link (a friend's collection) in a Steam game profile: open it here, where Install all is.
   if (cur?.type === 'steam' && /^https:\/\/steamcommunity\.com\/(sharedfiles|workshop)\/filedetails\/\?id=\d+/.test(text)) return e.preventDefault(), openSite('steam', text)
-  if (!/^(MM1|gist:)|[#/](import|follow)\/\S|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/i.test(text)) return
+  if (!/^(MM[12G]|gist:)|[#/](import|follow)\/\S|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/i.test(text)) return
   e.preventDefault(); openNew('import'); $('#newForm').elements.code.value = text; importPreview()
 })
 $('#list').addEventListener('click', async e => {
@@ -1284,7 +1293,8 @@ function toggleFav(src, el, id) {
 }
 const favList = () => Object.values(favs()[favKey(curSrc())] || {}).filter(m => !$('#q').value || m.title.toLowerCase().includes($('#q').value.toLowerCase()))
 // The site opens in the Browse area as a <webview>; main.js turns its buttons into installs for this profile.
-$('#wsBrowse').onclick = () => openSite(curSrc() === 'curseforge' ? 'curseforge' : 'steam')
+$('#wsBrowse').onclick = () => openSite(SITE_OF[curSrc()])
+$('#list').addEventListener('click', e => { if (e.target.closest('#cfSite')) openSite('curseforge'); else if (e.target.closest('[data-key]')) openSettings('sites') })
 // start: a Steam page to open instead of the Workshop home (Collections tab).
 async function openSite(kind, start) {
   const part = await run(() => api.siteOpen(cur.id, kind, start)); if (!part) return

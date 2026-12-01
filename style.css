@@ -574,9 +574,9 @@ details.more[open] summary { margin-bottom: 14px; }
 .opts details.more[open] { display: grid; gap: 10px; } .opts details.more[open] summary { margin-bottom: 0; }
 
 /* Steam Workshop / CurseForge inside the Browse area */
-#site { display: none; flex: 1; min-height: 0; grid-template-rows: auto 1fr; }
+#site { display: none; flex: 1; min-height: 0; min-width: 0; grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr); } /* the page must not widen the pane */
 #site.on { display: grid; }
-#site webview { display: flex; height: 100%; } /* its inner frame stays 150px tall unless the webview is a flex box with a definite height */
+#site webview { display: flex; height: 100%; width: 100%; min-width: 0; } /* its inner frame stays 150px tall unless the webview is a flex box with a definite height */
 .sitebar { display: flex; gap: 6px; align-items: center; padding: 6px 12px; }
 #siteUrl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .6; font-size: 12px; }
 

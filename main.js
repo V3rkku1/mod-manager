@@ -156,18 +156,34 @@ app.whenReady().then(() => {
     wc.setWindowOpenHandler(({ url }) => { steam(url) ? wc.loadURL(url) : /^https?:/.test(url) && shell.openExternal(url); return { action: 'deny' } })
     wc.loadURL(start || `https://steamcommunity.com/app/${p.type === 'terraria' ? 1281930 : +p.game}/workshop/`)
   }
+  // Floating Install button on a site page (layout of the site is not relied on); a click sets #mm-install, which the view watches.
+  const floatBtn = (wc, color) => text => wc.executeJavaScript(`{ let b = document.getElementById('mm-btn')
+      if (!b) { b = document.createElement('button'); b.id = 'mm-btn'; b.onclick = () => { if (!b.disabled) location.hash = 'mm-install' }
+        b.style.cssText = 'position:fixed;right:24px;bottom:24px;z-index:2147483647;padding:14px 22px;font:600 16px sans-serif;background:${color};color:#fff;border:0;border-radius:10px;cursor:pointer;box-shadow:0 4px 16px #0008'
+        document.body.append(b) }
+      b.hidden = !${JSON.stringify(text)}; b.textContent = ${JSON.stringify(text)}; b.disabled = !/^Install|^Retry/.test(b.textContent) }`).catch(() => {})
+  // A file downloaded on the site goes into the profile as a local mod (no API key needed).
+  const catchDownloads = (wc, pid, button) => {
+    const onDownload = (_, item) => {
+      const tmp = require('fs').mkdtempSync(path.join(app.getPath('temp'), 'mm-dl-')), file = path.join(tmp, path.basename(item.getFilename()))
+      item.setSavePath(file)
+      item.once('done', async (_, state) => {
+        if (state !== 'completed') return
+        try { win?.webContents.send('event', 'profile', await core.addLocal(pid, [file])); button(`Added ${item.getFilename()} ✓`) }
+        catch (e) { win?.webContents.send('event', 'toast', { text: e.message, error: true }) }
+        finally { require('fs').rm(tmp, { recursive: true, force: true }, () => {}) }
+      })
+    }
+    const ses = wc.session
+    ses.on('will-download', onDownload); wc.on('destroyed', () => ses.off('will-download', onDownload))
+  }
   // Built-in CurseForge browser. Its layout is not relied on: the site's own Install button (a curseforge://install link)
   // and any Download are caught; mod pages also get a floating Install button (project looked up by the URL's slug).
   SITES.curseforge = async (wc, pid) => {
     const p = (await core.listProfiles()).find(p => p.id === pid)
     if (!p || !['modrinth', 'curseforge'].includes(p.type)) throw new Error('CurseForge browsing is for Minecraft and CurseForge profiles')
     const mc = p.type === 'modrinth', game = mc ? 'minecraft' : (await core.games('curseforge').catch(() => [])).find(g => g.id === p.game)?.slug
-    const js = code => wc.executeJavaScript(code).catch(() => {})
-    const button = text => js(`{ let b = document.getElementById('mm-btn')
-      if (!b) { b = document.createElement('button'); b.id = 'mm-btn'; b.onclick = () => { if (!b.disabled) location.hash = 'mm-install' }
-        b.style.cssText = 'position:fixed;right:24px;bottom:24px;z-index:2147483647;padding:14px 22px;font:600 16px sans-serif;background:#f16436;color:#fff;border:0;border-radius:10px;cursor:pointer;box-shadow:0 4px 16px #0008'
-        document.body.append(b) }
-      b.textContent = ${JSON.stringify(text)}; b.disabled = !/^Install|^Retry/.test(b.textContent) }`)
+    const js = code => wc.executeJavaScript(code).catch(() => {}), button = floatBtn(wc, '#f16436')
     const KIND = { 'mc-mods': 'mod', 'texture-packs': 'resourcepack', shaders: 'shader' }
     // /<game>/<class>/<slug> -> CurseForge project (the search is already filtered to this profile's version and loader).
     const project = async u => {
@@ -177,6 +193,8 @@ app.whenReady().then(() => {
       return r ? r.items.find(i => i.slug === m[3]) || false : null
     }
     const install = async (id, vid) => {
+      const base = wc.getURL().match(/^https:\/\/www\.curseforge\.com\/[\w-]+\/[\w-]+\/[\w-]+/)?.[0]
+      if (!core.getSettings().curseforgeKey) return base && vid ? wc.loadURL(`${base}/download/${vid}`) : button('Press Download on the file you want')
       button('Installing…')
       try { win?.webContents.send('event', 'profile', await core.install(pid, 'curseforge', String(id), vid && String(vid))); button('Installed ✓') } catch (e) {
         button('Retry install'); win?.webContents.send('event', 'toast', { text: e.message, error: true })
@@ -198,20 +216,42 @@ app.whenReady().then(() => {
     wc.on('will-navigate', (e, u) => { if (cfLink(u)) return e.preventDefault(); if (!site(u)) e.preventDefault(), /^https?:/.test(u) && shell.openExternal(u) })
     wc.on('will-frame-navigate', e => { if (cfLink(e.url)) e.preventDefault() })
     wc.setWindowOpenHandler(({ url }) => { if (!cfLink(url)) site(url) ? wc.loadURL(url) : /^https?:/.test(url) && shell.openExternal(url); return { action: 'deny' } })
-    // A file downloaded on the site goes into the profile as a local mod (works for authors who block API downloads, no API key needed).
-    const onDownload = (_, item) => {
-      const tmp = require('fs').mkdtempSync(path.join(app.getPath('temp'), 'mm-cf-')), file = path.join(tmp, path.basename(item.getFilename()))
-      item.setSavePath(file)
-      item.once('done', async (_, state) => {
-        if (state !== 'completed') return
-        try { win?.webContents.send('event', 'profile', await core.addLocal(pid, [file])); button(`Added ${item.getFilename()} ✓`) }
-        catch (e) { win?.webContents.send('event', 'toast', { text: e.message, error: true }) }
-        finally { require('fs').rm(tmp, { recursive: true, force: true }, () => {}) }
-      })
-    }
-    const ses = wc.session
-    ses.on('will-download', onDownload); wc.on('destroyed', () => ses.off('will-download', onDownload))
+    catchDownloads(wc, pid, button)
     wc.loadURL(`https://www.curseforge.com/${game || ''}`)
+  }
+  // Built-in Modrinth browser: the real site (its search, filters, pages); project pages get an Install button for this
+  // profile (the slug in the URL is looked up), and files downloaded on the site are added as local mods.
+  SITES.modrinth = async (wc, pid) => {
+    const p = (await core.listProfiles()).find(p => p.id === pid)
+    if (p?.type !== 'modrinth') throw new Error('Modrinth browsing is for Minecraft profiles')
+    const button = floatBtn(wc, '#1bd96a'), ids = {}
+    const project = async u => {
+      const slug = u.match(/^https:\/\/modrinth\.com\/(?:mod|modpack|resourcepack|shader|datapack|plugin)\/([\w.-]+)/)?.[1]
+      return slug && (ids[slug] ||= await fetch(`https://api.modrinth.com/v2/project/${encodeURIComponent(slug)}`).then(r => r.ok ? r.json() : null, () => null))
+    }
+    const show = async () => {
+      const u = wc.getURL(), pr = await project(u); if (wc.getURL() !== u) return
+      if (!pr) return button('')
+      const have = (await core.listProfiles()).find(x => x.id === pid)?.mods.some(m => m.id === pr.id)
+      const fits = pr.game_versions?.includes(p.mc.version) && (pr.project_type !== 'mod' || pr.loaders?.includes(p.mc.loader) || pr.loaders?.includes('datapack'))
+      button(have ? 'Installed ✓' : fits ? `Install in ${p.name}` : `Not available for ${p.mc.loader} ${p.mc.version}`)
+    }
+    // Modrinth is a single-page app: moving between pages changes the URL without a new load.
+    wc.on('did-finish-load', show)
+    wc.on('did-navigate-in-page', async (_, u) => {
+      if (!u.endsWith('#mm-install')) return show()
+      wc.executeJavaScript("history.replaceState(null, '', location.pathname + location.search)").catch(() => {})
+      const pr = await project(u.replace(/#.*/, '')); if (!pr) return
+      button('Installing…')
+      try { win?.webContents.send('event', 'profile', await core.install(pid, 'modrinth', pr.id)); button('Installed ✓') } catch (e) {
+        button('Retry install'); win?.webContents.send('event', 'toast', { text: e.message, error: true })
+      }
+    })
+    const site = u => /^https:\/\/([\w-]+\.)*modrinth\.com\//.test(u)
+    wc.on('will-navigate', (e, u) => { if (!site(u)) e.preventDefault(), /^https?:/.test(u) && shell.openExternal(u) })
+    wc.setWindowOpenHandler(({ url }) => { site(url) ? wc.loadURL(url) : /^https?:/.test(url) && shell.openExternal(url); return { action: 'deny' } })
+    catchDownloads(wc, pid, button)
+    wc.loadURL(`https://modrinth.com/discover/mods?v=${encodeURIComponent(p.mc.version)}${p.mc.loader !== 'vanilla' ? `&g=categories:${encodeURIComponent(p.mc.loader)}` : ''}`) // pre-filtered to this profile
   }
   // The sites open inside the main window as a <webview> (see siteOpen in app.js): untrusted pages, so no preload, no node, sandboxed,
   // and only a webview the app just asked for (right partition) may attach.
@@ -235,7 +275,7 @@ app.whenReady().then(() => {
     return { signedIn: true, id, name: tag('steamID') || id, avatar: tag('avatarMedium') }
   })
   ipcMain.handle('steamLogout', () => steamSes().clearStorageData())
-  const PART = { steam: 'persist:steam', steamlogin: 'persist:steam', curseforge: 'persist:curseforge' }
+  const PART = { steam: 'persist:steam', steamlogin: 'persist:steam', curseforge: 'persist:curseforge', modrinth: 'persist:modrinth' }
   let pending
   // start: a Steam page to open instead of the Workshop home (Collections tab: create / edit a collection).
   ipcMain.handle('siteOpen', (_, pid, kind, start) => {
