@@ -176,7 +176,7 @@ menu button:not(.primary):hover { text-decoration: underline; background: none; 
 .seg input { display: none; }
 .seg label:has(:checked) { background: var(--accent); color: #fff; }
 form:has([value=modrinth]:checked) .pick, form:has([value=import]:checked) .pick, form:has([value=terraria]:checked) .pick, form:not(:has([value=terraria]:checked)) .terr, form:not(:has([value=steam]:checked)) .steamnote, form:not(:has([value=modio]:checked)) .modnote, form:not(:has([value=modrinth]:checked)) .mc, form:not(:has([value=import]:checked)) .imp { display: none; }
-#games { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; max-height: 300px; overflow-y: auto; margin-top: 10px; padding: 2px; }
+#games { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; max-height: clamp(140px, calc(100vh - 560px), 300px); overflow-y: auto; margin-top: 10px; padding: 2px; }
 .game { display: grid; gap: 6px; padding: 0; background: none; text-align: center; font-size: 12px; color: var(--text); white-space: normal; }
 .game:hover { background: none; }
 .game img { width: 100%; aspect-ratio: 3/4; object-fit: cover; border-radius: 14px; background: var(--input); transition: transform .15s, box-shadow .15s; }
@@ -571,6 +571,7 @@ img.ld { opacity: 1; }
 details.more summary { cursor: pointer; font-weight: 600; color: var(--muted); list-style: none; }
 details.more summary::before { content: "▸ "; } details.more[open] summary::before { content: "▾ "; }
 details.more[open] summary { margin-bottom: 14px; }
+.opts details.more[open] { display: grid; gap: 10px; } .opts details.more[open] summary { margin-bottom: 0; }
 
 /* Steam Workshop / CurseForge inside the Browse area */
 #site { display: none; flex: 1; min-height: 0; grid-template-rows: auto 1fr; }

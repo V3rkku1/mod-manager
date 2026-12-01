@@ -589,7 +589,7 @@ async function showShare() {
     <section class="card"><div class="chead">${ic('share')}<div><h3>Share ${esc(cur.name)}</h3><p class="muted small">Friends click the link and get the same ${cur.mods.length} mod${cur.mods.length === 1 ? '' : 's'}. No account needed.</p></div></div>
       <div class="bigshare"><input id="shareLink" readonly value="${esc(link)}"><button type="button" class="primary big" data-copy="shareLink">${ic('copy')} Copy link</button></div>
       ${cur.follow ? `<p class="muted small">This pack follows ${esc(cur.follow.owner || 'a friend')}: only they can change it. Friends you send the link follow them too.</p>`
-        : `<label class="check"><input type="checkbox" class="switch" id="liveToggle" ${cur.publish ? 'checked' : ''}> <span>Keep friends up to date: press Send update when your changes are ready, friends press Sync to get them <span class="muted small">(needs a GitHub token)</span></span></label>
+        : `<label class="check"><input type="checkbox" class="switch" id="liveToggle" ${cur.publish ? 'checked' : ''}> <span title="Press Send update when your changes are ready; friends press Sync to get them. Needs a GitHub token.">Keep friends up to date</span></label>
           ${cur.publish ? '<div id="sendBox"></div>' : ''}`}</section>
     <section class="card" id="gcard"><div class="skel"></div></section>
     <details class="card more"><summary>More ways to share</summary>
@@ -957,43 +957,44 @@ async function showWorlds() {
   $('#list').innerHTML = `<div class="section"><h4>SINGLEPLAYER</h4><div class="wgrid">${w.worlds.map(x => `<div class="world">
       ${x.icon ? `<img src="${x.icon}" alt="">` : '<div class="noicon"></div>'}<div><b>${esc(x.name)}</b><small>${new Date(x.modified).toLocaleDateString()}</small></div>
       <button class="icon" data-wbackup="${esc(x.name)}" title="Back up this world">${ic('download')}</button><button data-world="${esc(x.name)}" title="Play this world">${ic('play')}</button></div>`).join('') || '<p class="muted">No worlds yet.</p>'}</div>
-    <label class="check"><input type="checkbox" class="switch" id="autoBackup" ${cur.backupWorlds ? 'checked' : ''}> Back up changed worlds before every Play (newest 10 kept per world)</label></div>
+    <label class="check"><input type="checkbox" class="switch" id="autoBackup" ${cur.backupWorlds ? 'checked' : ''}> <span title="Changed worlds are copied before every Play; the newest 10 per world are kept">Back up worlds before Play</span></label></div>
     ${bk.length ? `<div class="section"><h4>WORLD BACKUPS</h4>${bk.slice(0, 30).map(b => `<div class="acct"><b>${esc(b.world)}</b><span class="muted small">${new Date(b.time).toLocaleString()} · ${gb(b.size)}</span>
       <button data-wrestore="${esc(b.file)}">Restore</button></div>`).join('')}</div>` : ''}
     <div class="section"><h4>SERVERS</h4><div class="wgrid">${w.servers.map(x => `<div class="world"><div class="noicon"></div><div><b>${esc(x.name)}</b><small>${esc(x.ip)}</small></div>
       <button data-server="${esc(x.ip)}" title="Join">${ic('play')}</button><button class="icon" data-rmserver="${esc(x.ip)}" title="Remove">${ic('trash')}</button></div>`).join('') || '<p class="muted">No servers saved.</p>'}</div>
-    <div class="row addsrv"><input name="sname" placeholder="Name (optional)" maxlength="40"><input name="sip" placeholder="Server address, e.g. play.example.com" maxlength="120"><button id="addServer">${ic('plus')} Add server</button></div>
-    <p class="muted small">Quick join needs Minecraft 1.20+ for worlds. With the official launcher, the game opens and you pick the server under Multiplayer.</p></div>
+    <details class="more"><summary>Add server</summary><div class="row addsrv"><input name="sip" placeholder="Server address, e.g. play.example.com" maxlength="120"><input name="sname" placeholder="Name (optional)" maxlength="40"><button id="addServer">${ic('plus')} Add</button></div></details></div>
     <button id="savesdir">${ic('folder')} Open saves folder</button>`
 }
 
+// Options save as you change them (no Save button). Rare launch settings sit under Advanced.
+const SIZES = { '': 'Default (854 × 480)', '1280x720': '1280 × 720', '1600x900': '1600 × 900', '1920x1080': '1920 × 1080', full: 'Fullscreen' }
+const vanillaBtn = `<button type="button" id="playVanilla" title="Takes this profile's files out of the game folder and starts the game. Deploy or Play brings the mods back.">${ic('play')} Play without mods</button>`
 async function showOptions() {
   const o = cur.launch || {}
   if (cur.type !== 'modrinth') return $('#list').innerHTML = `<form class="opts" id="optsForm">
-    <label>STEAM LAUNCH ARGUMENTS <span class="muted small">(used by Play)</span><input name="args" value="${esc(o.args || '')}" placeholder="-windowed -nosplash"></label>
-    <div class="row"><button class="primary">${ic('check')} Save options</button><button type="button" id="playVanilla">${ic('play')} Play without mods</button></div>
-    <p class="muted small">"Play without mods" removes this profile's files from the game folder and starts the game. Your mod list is kept; press Deploy or Play to bring the mods back.</p></form>` + await gameExtras() + diskBox, showDisk()
-  const javas = await api.javaList().catch(() => [])
+    <label>LAUNCH OPTIONS <span class="muted small">(Steam, used by Play)</span><input name="args" value="${esc(o.args || '')}" placeholder="-windowed -nosplash"></label>
+    <div class="row">${vanillaBtn}</div></form>` + await gameExtras() + diskBox, showDisk()
+  const [javas, ram] = await Promise.all([api.javaList().catch(() => []), api.serverStatus(cur.id).then(s => s.ram, () => 8192)])
+  const size = o.fullscreen ? 'full' : o.width ? `${o.width}x${o.height || 480}` : '', sizes = { ...SIZES, ...(size in SIZES ? {} : { [size]: size.replace('x', ' × ') }) }
+  const custom = o.java && !javas.some(j => j.path === o.java), adv = ['minMem', 'jvmArgs', 'env', 'preLaunch', 'wrapper', 'postExit'].some(k => o[k])
   $('#list').innerHTML = `<form class="opts" id="optsForm">
-    <div class="row"><label>MAX MEMORY (MB)<input name="maxMem" type="number" min="512" step="512" value="${o.maxMem || ''}" placeholder="Auto"></label>
-      <label>MIN MEMORY (MB)<input name="minMem" type="number" min="256" step="256" value="${o.minMem || ''}" placeholder="512"></label></div>
-    <div class="row"><label>WINDOW WIDTH<input name="width" type="number" value="${o.width || ''}" placeholder="854"></label>
-      <label>WINDOW HEIGHT<input name="height" type="number" value="${o.height || ''}" placeholder="480"></label></div>
-    <label class="check"><input type="checkbox" name="fullscreen" class="switch" ${o.fullscreen ? 'checked' : ''}> Start in fullscreen</label>
-    <label>JAVA <select id="javaPick"><option value="">Automatic (recommended)</option>${javas.map(j => `<option value="${esc(j.path)}" ${o.java === j.path ? 'selected' : ''}>${esc(j.label)} — ${esc(j.path)}</option>`).join('')}<option value="custom" ${o.java && !javas.some(j => j.path === o.java) ? 'selected' : ''}>Custom path…</option></select>
-      <input name="java" value="${esc(o.java || '')}" placeholder="Path to java / javaw.exe" ${o.java && !javas.some(j => j.path === o.java) ? '' : 'hidden'}></label>
-    <label>JVM ARGUMENTS<input name="jvmArgs" value="${esc(o.jvmArgs || '')}" placeholder="-XX:+UseG1GC"></label>
-    <label>ENVIRONMENT VARIABLES <span class="muted small">(KEY=value per line)</span><textarea name="env" rows="3">${esc(o.env || '')}</textarea></label>
-    <label>PRE-LAUNCH COMMAND<input name="preLaunch" value="${esc(o.preLaunch || '')}"></label>
-    <label>WRAPPER COMMAND<input name="wrapper" value="${esc(o.wrapper || '')}" placeholder="e.g. gamemoderun"></label>
-    <label>POST-EXIT COMMAND<input name="postExit" value="${esc(o.postExit || '')}"></label>
-    <div class="row"><button class="primary">${ic('check')} Save options</button><button type="button" id="playVanilla">${ic('play')} Play without mods</button></div>
-    <h4 class="muted">INSTANCE</h4>
-    <div class="row"><button type="button" id="optRepair">${ic('wrench')} Repair game files</button><button type="button" id="optExport">${ic('file')} Export .mrpack</button>
+    <label>MEMORY <span id="memOut" class="muted">${memText(+o.maxMem)}</span><input name="maxMem" type="range" min="0" max="${Math.max(2048, ram - 1024)}" step="512" value="${+o.maxMem || 0}"></label>
+    <div class="row"><label>WINDOW<select name="size">${Object.entries(sizes).map(([k, l]) => `<option value="${k}" ${k === size ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label>JAVA <select id="javaPick"><option value="">Automatic (recommended)</option>${javas.map(j => `<option value="${esc(j.path)}" ${o.java === j.path ? 'selected' : ''} title="${esc(j.path)}">${esc(j.label)}</option>`).join('')}<option value="custom" ${custom ? 'selected' : ''}>Custom path…</option></select>
+      <input name="java" value="${esc(o.java || '')}" placeholder="Path to java / javaw.exe" ${custom ? '' : 'hidden'}></label></div>
+    <details class="more" ${adv ? 'open' : ''}><summary>Advanced</summary>
+      <label>MIN MEMORY (MB)<input name="minMem" type="number" min="256" step="256" value="${o.minMem || ''}" placeholder="512"></label>
+      <label>JVM ARGUMENTS<input name="jvmArgs" value="${esc(o.jvmArgs || '')}" placeholder="-XX:+UseG1GC"></label>
+      <label>ENVIRONMENT VARIABLES <span class="muted small">(KEY=value per line)</span><textarea name="env" rows="2">${esc(o.env || '')}</textarea></label>
+      <label>WRAPPER COMMAND<input name="wrapper" value="${esc(o.wrapper || '')}" placeholder="e.g. gamemoderun"></label>
+      <div class="row"><label>BEFORE LAUNCH<input name="preLaunch" value="${esc(o.preLaunch || '')}"></label><label>AFTER EXIT<input name="postExit" value="${esc(o.postExit || '')}"></label></div>
+    </details>
+    <div class="row">${vanillaBtn}<button type="button" id="optRepair">${ic('wrench')} Repair</button><button type="button" id="optExport">${ic('file')} Export .mrpack</button>
       <button type="button" id="optDup">${ic('copy')} Duplicate</button><button type="button" id="optDir">${ic('folder')} Open folder</button></div>
-    <p class="muted small">Loader: ${esc(cur.mc.loader)} ${esc(cur.mc.loaderVersion || '(latest on first launch)')} · Game folder: ${esc(cur.target)}</p></form>` + diskBox
+    <p class="muted small">${esc(cur.mc.loader)} ${esc(cur.mc.loaderVersion || '(latest on first launch)')} · ${esc(cur.target)}</p></form>` + diskBox
   showDisk()
 }
+const memText = mb => mb ? `${(mb / 1024).toFixed(1)} GB` : 'Auto (by how many mods are on)'
 const diskBox = `<div class="opts"><h4 class="muted">DISK SPACE</h4><div class="row" id="disk"><span class="muted small">Measuring…</span></div></div>`
 async function showDisk() {
   const id = cur.id, d = await api.diskUsage(id).catch(() => null), el = $('#disk')
@@ -1034,13 +1035,15 @@ $('#list').addEventListener('click', async e => {
   if (t.id === 'srvInvite') { const c = await run(() => api.inviteCode(id)); if (c) navigator.clipboard.writeText(LINK + 'import/' + c).then(() => toast('Invite link copied — friends get the mods and the server in their list')) }
   if (t.dataset.copyText) navigator.clipboard.writeText(t.dataset.copyText).then(() => toast('Copied'))
 })
-$('#list').addEventListener('submit', async e => {
-  if (e.target.id !== 'optsForm') return
-  e.preventDefault()
-  const f = Object.fromEntries(new FormData(e.target)); if (e.target.fullscreen) f.fullscreen = e.target.fullscreen.checked
+const saveOptions = async form => {
+  const { size, ...f } = Object.fromEntries(new FormData(form))
+  if (size !== undefined) { const [w, h] = size.split('x'); Object.assign(f, size === 'full' ? { fullscreen: true } : { width: w, height: h }) }
   if ($('#javaPick') && $('#javaPick').value !== 'custom') f.java = $('#javaPick').value
-  const p = await run(() => api.updateProfile(cur.id, { launch: f })); if (p) setProfile(p), toast('Options saved')
-})
+  const p = await run(() => api.updateProfile(cur.id, { launch: f })); if (p) setProfile(p), toast('Saved')
+}
+$('#list').addEventListener('submit', e => { if (e.target.id === 'optsForm') e.preventDefault(), saveOptions(e.target) })
+$('#list').addEventListener('change', e => { const f = e.target.closest('#optsForm'); if (f && !(e.target.id === 'javaPick' && e.target.value === 'custom')) saveOptions(f) })
+$('#list').addEventListener('input', e => { if (e.target.name === 'maxMem' && e.target.closest('#optsForm')) $('#memOut').textContent = memText(+e.target.value) })
 
 
 // Local files: button + drag and drop
@@ -1515,8 +1518,9 @@ async function showServer() {
         ${bedrock ? '' : `<label class="check"><input type="checkbox" name="geyser" class="switch" ${o.geyser ? 'checked' : ''}> Let Bedrock players join (Geyser + Floodgate)</label>`}
         <label class="check"><input type="checkbox" name="autoRestart" class="switch" ${o.autoRestart ? 'checked' : ''}> Restart automatically if it crashes</label>
         <label class="check"><input type="checkbox" name="backupOnStop" class="switch" ${o.backupOnStop ? 'checked' : ''}> Back up the world every time it stops</label>
-        <label>ON START COMMANDS <span class="muted small">(one per line)</span><textarea name="onStart" rows="2" placeholder="say Server is up!">${esc(o.onStart || '')}</textarea></label>
-        <label>ON STOP COMMANDS<textarea name="onStop" rows="2" placeholder="say Server restarting">${esc(o.onStop || '')}</textarea></label>
+        <details class="more" ${o.onStart || o.onStop ? 'open' : ''}><summary>Commands on start / stop</summary>
+          <label>ON START <span class="muted small">(one per line)</span><textarea name="onStart" rows="2" placeholder="say Server is up!">${esc(o.onStart || '')}</textarea></label>
+          <label>ON STOP<textarea name="onStop" rows="2" placeholder="say Server restarting">${esc(o.onStop || '')}</textarea></label></details>
         <label class="check"><input type="checkbox" name="eula" class="switch" ${o.eula ? 'checked' : ''}> I agree to the <a data-href="${bedrock ? 'https://minecraft.net/terms' : 'https://aka.ms/MinecraftEULA'}">Minecraft EULA</a>${bedrock ? ' and <a data-href="https://go.microsoft.com/fwlink/?LinkId=521839">Privacy Policy</a>' : ''}</label>
         ${kind === 'profile' && cur.mc.loader !== 'vanilla' ? `<div class="row"><button type="button" id="srvLoader">${ic('up')} Update ${esc(cur.mc.loader)} loader${cur.mods.some(m => m.id === 'P7dR8mSH') ? ' + Fabric API' : ''}</button></div>` : ''}
       </form>
