@@ -291,14 +291,25 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     return false
   }
   // Installs a mod (+ required deps) into profile p in place. Returns warnings.
+  const installing = new WeakMap()
+  // New mods into one profile object, 6 downloads at a time (joining a group or importing a big list was one by one).
+  const installMany = async (p, items, ok = () => {}, bad = () => {}) => {
+    let i = 0
+    await Promise.all(Array.from({ length: Math.min(6, items.length) }, async () => {
+      while (i < items.length) { const x = items[i++]; await installMod(p, x.src, x.id, x.v, false).then(() => ok(x), e => bad(x, e)) }
+    }))
+  }
   async function installMod(p, src, id, vid, deps = true, nxm, auto) {
     if (!SOURCES[p.type].includes(src)) throw new Error(`${src} mods can't go in this profile`)
-    if (p.mods.some(m => m.id === id)) return []
+    // Several installs can run at once on one p (installMany): each source gets its own copy with its stage, and a mod
+    // another install is already fetching (a shared dependency) is skipped.
+    const busy = installing.get(p) || installing.set(p, new Set()).get(p)
+    if (p.mods.some(m => m.id === id) || busy.has(id)) return []
+    busy.add(id)
     const stage = stageKey(src, id)
     fs.rmSync(path.join(dir(p.id), 'files', stage), { recursive: true, force: true })
-    p.__stage = stage
     let r
-    try { r = await S[src].install(p, id, vid, nxm) } finally { delete p.__stage }
+    try { r = await S[src].install({ ...p, __stage: stage }, id, vid, nxm) } finally { busy.delete(id) }
     if (['nexus', 'curseforge', 'gamebanana'].includes(src) && p.type !== 'modrinth' && postInstall(p, src, id, r.mod, stage)) return [{ fomod: stage }]
     p.mods.push({ ...r.mod, src, stage, ...(r.deps.length ? { deps: r.deps.map(d => d.id) } : {}), ...(r.incompat?.length ? { incompat: r.incompat } : {}), ...(auto ? { auto: true } : {}) }); shareMod(p, p.mods.at(-1)); save(p)
     const warns = r.warn ? [r.warn] : []
@@ -446,7 +457,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     if (!validData(d)) throw new Error('Invalid share code')
     const p = create({ name: name || d.n, type: d.t, game: d.g, gameId: d.gi, gameName: d.gn, mc: d.mc && { version: d.mc.version, loader: d.mc.loader }, icon: d.i, banner: d.b })
     const failed = []
-    for (const [id, v, src = SOURCES[d.t][0]] of d.m) await installMod(p, src, id, v, false).catch(e => failed.push(`${id}: ${e.message}`))
+    await installMany(p, d.m.map(([id, v, src = SOURCES[d.t][0]]) => ({ id, v, src })), undefined, (x, e) => failed.push(`${x.id}: ${e.message}`))
     for (const [rel, data] of Object.entries(cfg)) if (CFG.test(rel)) write(files(p), rel, data), p.extra.push(rel)
     if (d.s && p.type === 'modrinth' && /^[\w.-]+(:\d+)?$/.test(d.s)) addServer(p, d.s)
     save(p)
@@ -639,7 +650,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const remote = got.filter(Boolean), joined = others.filter((u, i) => got[i])
       const merged = { members: Social.lww(members, ...remote.map(r => r.members)), mods: Social.lww(mods, ...remote.map(r => r.mods)) }
       // Apply the merged list here.
-      const changes = [], failed = [], failedIds = [], name = id => load(pid).mods.find(m => m.id === id)?.name || merged.mods[id]?.n || id
+      const changes = [], failed = [], failedIds = [], fresh = [], name = id => load(pid).mods.find(m => m.id === id)?.name || merged.mods[id]?.n || id
       // Members who joined, left or were invited / removed since the last sync.
       if (g.state) for (const [u, e] of Object.entries(merged.members)) { const was = g.state.members?.[u]; if (!was || !!was.del !== !!e.del) changes.push({ by: e.by || u, text: e.del ? (e.by === u ? 'left the group' : `removed ${u}`) : e.by === u ? 'joined' : `invited ${u}` }) }
       if (g.state) for (const u of joined) if (!(g.joined || []).includes(u)) changes.push({ by: u, text: 'joined' }) // their first copy of the group showed up
@@ -647,9 +658,11 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         const have = cur[id]
         if (e.del) { if (have) changes.push({ by: e.by, text: `removed ${name(id)}` }), await uninstall(pid, id); continue }
         if (have && have.v === e.v) continue
-        await install(pid, e.src, id, e.v, undefined, false).then(() => changes.push({ by: e.by, text: `${have ? 'updated' : 'added'} ${name(id)}` }),
+        if (!have) { fresh.push({ id, v: e.v, src: e.src, by: e.by }); continue }
+        await install(pid, e.src, id, e.v, undefined, false).then(() => changes.push({ by: e.by, text: `updated ${name(id)}` }),
           err => (failed.push(`${id}: ${err.message}`), failedIds.push(id)))
       }
+      await installMany(load(pid), fresh, x => changes.push({ by: x.by, text: `added ${name(x.id)}` }), (x, err) => (failed.push(`${x.id}: ${err.message}`), failedIds.push(x.id)))
       p = load(pid)
       for (const m of p.mods) { const e = merged.mods[m.id]; if (e && !e.del && !!m.disabled !== !!e.off) m.disabled = e.off || undefined, changes.push({ by: e.by, text: `switched ${e.off ? 'off' : 'on'} ${m.name}` }) }
       const state = { ...groupHead(p), id: g.id, ...merged }, rev = crypto.createHash('sha1').update(JSON.stringify(state)).digest('hex')
@@ -661,6 +674,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       return { profile: save(p), changes: changes.filter(c => c.by.toLowerCase() !== me.toLowerCase()), failed, left }
     } finally { delete inGroupSync[pid] }
   }
+  const presenceCache = {}
   const member = async (u, del) => ({ [u]: { t: Date.now(), by: await social.me(), ...(del ? { del: true } : {}) } })
   async function presenceTick() {
     const s = settings()
@@ -675,11 +689,14 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     if (p.type !== d.t || (d.g && p.game !== d.g)) throw new Error('That code is for a different game')
     const failed = [], want = new Set(d.m.map(([id]) => id))
     if (drop) for (const m of p.mods.filter(m => m.src !== 'local' && !want.has(m.id))) await uninstall(pid, m.id)
+    const fresh = []
     for (const [id, v, src = SOURCES[d.t][0]] of d.m) {
       const m = load(pid).mods.find(m => m.id === id)
-      if (m && vidOf(m) === v) continue
+      if (!m) { fresh.push({ id, v, src }); continue }
+      if (vidOf(m) === v) continue
       await install(pid, src, id, v, undefined, false).catch(e => failed.push(`${id}: ${e.message}`))
     }
+    await installMany(load(pid), fresh, undefined, (x, e) => failed.push(`${x.id}: ${e.message}`))
     p = load(pid)
     for (const [rel, data] of Object.entries(cfg)) if (CFG.test(rel)) write(files(p), rel, data), p.extra.push(rel)
     return { profile: save(p), failed }
@@ -1170,6 +1187,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       if ('icon' in patch) p.icon = url(patch.icon)
       if ('group' in patch) p.group = String(patch.group || '').slice(0, 30) || undefined
       if ('backupWorlds' in patch) p.backupWorlds = !!patch.backupWorlds
+      if ('ignored' in patch) p.ignored = [].concat(patch.ignored || []).map(String).slice(0, 200)
       if (patch.launch) p.launch = cleanLaunch(patch.launch)
       return save(p)
     },
@@ -1445,9 +1463,12 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     },
     diskUsage,
     // ---- Friends (GitHub usernames; status from each friend's public presence gist) ----
-    friends: async () => {
+    // Friends' status is re-read at most once a minute (fresh: every time, for the 2-minute background tick), so adding a
+    // friend or opening the list only fetches what is new.
+    friends: async fresh => {
       const s = settings(), me = await social.me(), list = s.friends || [], now = Date.now(), lc = x => String(x).toLowerCase()
-      const ps = await Promise.all(list.map(u => social.presence(u).catch(() => null)))
+      const ps = await Promise.all(list.map(u => { const c = presenceCache[lc(u)]
+        return !fresh && c && now - c.at < 60e3 ? c.v : social.presence(u).then(v => (presenceCache[lc(u)] = { at: Date.now(), v }).v, () => null) }))
       const mine = new Set(fs.readdirSync(root).flatMap(d => { try { return [load(d).shared?.id] } catch { return [] } }).filter(Boolean))
       return { me, presence: s.presence !== false,
         friends: list.map((u, i) => { const x = ps[i] || {}, t = typeof x.t === 'number' ? x.t : 0
@@ -1472,11 +1493,13 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       return groupSync(pid)
     },
     groupSync: pid => groupSync(pid),
+    // The invite (in my status gist) and the group change go out at the same time.
     groupInvite: async (pid, user) => {
       if (!Social.USER.test(user)) throw new Error('Unknown user')
-      const r = await groupSync(pid, { members: await member(user) }), s = settings()
-      setSettingsRaw({ sentInvites: [...(s.sentInvites || []).filter(i => !(i.to === user && i.group === r.profile.shared.id)), { to: user, group: r.profile.shared.id, name: r.profile.name, t: Date.now() }].slice(-50) })
-      await presenceTick().catch(() => {})
+      const p = load(pid), s = settings()
+      if (!p.shared) throw new Error('Make this profile a shared group first')
+      setSettingsRaw({ sentInvites: [...(s.sentInvites || []).filter(i => !(i.to === user && i.group === p.shared.id)), { to: user, group: p.shared.id, name: p.name, t: Date.now() }].slice(-50) })
+      const [r] = await Promise.all([groupSync(pid, { members: await member(user) }), presenceTick().catch(() => {})])
       return r
     },
     groupKick: async (pid, user) => groupSync(pid, { members: await member(user, true) }),
@@ -1551,6 +1574,9 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
           if (inner.length > 1) out.push({ type: 'bundled', mods: [m.name, ...inner.map(x => x.name)], ids: [m.id, ...inner.map(x => x.id)] })
         }
       }
+      // Problems you chose to ignore (Ignore button) are flagged, so the banner and Play skip them but can show them again.
+      const ign = new Set(p.ignored || [])
+      for (const x of out) x.key = `${x.type}:${[x.file, x.dep, ...(x.files || []), ...(x.ids || x.mods)].filter(Boolean).join('|')}`, x.ignored = ign.has(x.key) || undefined
       return out
     },
 

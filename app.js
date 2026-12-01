@@ -65,7 +65,7 @@ const rbadge = (key, n) => { const pop = shownBadge[key] !== n; shownBadge[key] 
 function renderRail() {
   if (railDrag) return
   const groups = [...new Set(profiles.map(p => p.group || ''))].sort()
-  $('#rail').innerHTML = `<button class="pfp friends" id="friendsBtn" data-tip="Friends">${ic('user')}${rbadge('friends', social.invites.length)}</button><div class="sep"></div>`
+  $('#rail').innerHTML = `<button class="pfp friends ${$('#app').classList.contains('friends') ? 'on' : ''}" id="friendsBtn" data-tip="Friends">${ic('user')}${rbadge('friends', social.invites.length)}</button><div class="sep"></div>`
     + groups.map(g => (g ? `<div class="sep"></div><div class="rail-group" title="${esc(g)}">${esc(g)}</div>` : '')
     + profiles.filter(p => (p.group || '') === g).map(p => `<button class="pfp ${p.id === cur?.id ? 'on' : ''} ${running.has(p.id) ? 'playing' : ''} ${p.shared ? 'shared' : ''}" data-id="${p.id}" data-tip="${esc(p.name)}${p.shared ? ' · shared group' : ''}">${avatar(p)}${rbadge(p.id, Object.keys(updates[p.id] || {}).length)}</button>`).join('')).join('')
     + (profiles.length ? '<div class="sep"></div>' : '')
@@ -298,15 +298,24 @@ $('#list').addEventListener('click', async e => {
   const p = await run(() => a === 'keep' ? api.bisectDismiss(id) : api.bisectStop(id))
   if (p) setProfile(p), showInstalled(), a === 'stop' && toast('Everything is back as before')
 })
+// Ignore a problem (or all shown), or show the ignored ones again. Stored per profile.
+$('#list').addEventListener('click', async e => {
+  const t = tab === 'installed' && e.target.closest('#banners [data-ign], #banners [data-ignall], #banners [data-unign]'); if (!t) return
+  const all = await api.conflicts(cur.id).catch(() => []), now = all.filter(x => x.ignored).map(x => x.key)
+  const ignored = t.hasAttribute('data-unign') ? [] : t.hasAttribute('data-ignall') ? all.map(x => x.key) : [...now, t.dataset.ign]
+  const p = await run(() => api.updateProfile(cur.id, { ignored })); if (p) setProfile(p), banners()
+})
 // Conflicts + "friend updated the pack" banners above the installed list.
 async function banners() {
-  const id = cur.id, [c, f] = await Promise.all([api.conflicts(id).catch(() => []), cur.follow ? api.checkFollow(id).catch(() => null) : null])
+  const id = cur.id, [all, f] = await Promise.all([api.conflicts(id).catch(() => []), cur.follow ? api.checkFollow(id).catch(() => null) : null])
   if (cur?.id !== id || tab !== 'installed') return
+  const c = all.filter(x => !x.ignored), hidden = all.length - c.length
+  const unhide = hidden ? `<small class="muted">${hidden} ignored <button class="linkish" data-unign>Show</button></small>` : ''
   const d = f?.diff, n = d ? d.add.length + d.change.length + d.remove.length : 0
-  $('#banners').innerHTML = bisectBox() + (c.length && !cur.bisect ? `<div class="banner warn">${ic('alert')}<div><b>${c.length} problem${c.length > 1 ? 's' : ''}</b>${c.map((x, i) => `${i === 4 ? `<details><summary>${c.length - 4} more</summary>` : ''}<p>${x.type === 'file' ? `${esc(x.mods.join(' + '))} both write <code>${esc(x.file)}</code> — <b>${esc(x.winner)}</b> wins ${x.ids.slice(0, -1).map((id, i) => `<button class="linkish" data-win="${esc(id)}" data-after="${esc(x.ids.at(-1))}">Use ${esc(x.mods[i])}</button>`).join(' ')}` : x.type === 'missing' ? `${esc(x.mods.join(', '))} need${x.mods.length > 1 ? '' : 's'} <b>${esc(x.depName)}</b> ${x.disabled ? `(switched off) <button class="linkish" data-depon="${esc(x.dep)}">Turn on</button>` : `<button class="linkish" data-depadd="${esc(x.dep)}">Install it</button>`}`
+  $('#banners').innerHTML = bisectBox() + (c.length && !cur.bisect ? `<div class="banner warn">${ic('alert')}<div><b>${c.length} problem${c.length > 1 ? 's' : ''}</b> <button class="linkish" data-ignall>Ignore all</button>${c.map((x, i) => `${i === 4 ? `<details><summary>${c.length - 4} more</summary>` : ''}<p>${x.type === 'file' ? `${esc(x.mods.join(' + '))} both write <code>${esc(x.file)}</code> — <b>${esc(x.winner)}</b> wins ${x.ids.slice(0, -1).map((id, i) => `<button class="linkish" data-win="${esc(id)}" data-after="${esc(x.ids.at(-1))}">Use ${esc(x.mods[i])}</button>`).join(' ')}` : x.type === 'missing' ? `${esc(x.mods.join(', '))} need${x.mods.length > 1 ? '' : 's'} <b>${esc(x.depName)}</b> ${x.disabled ? `(switched off) <button class="linkish" data-depon="${esc(x.dep)}">Turn on</button>` : `<button class="linkish" data-depadd="${esc(x.dep)}">Install it</button>`}`
       : x.type === 'duplicate' ? `${esc(x.files.join(' and '))} look like the same mod twice — switch one off`
       : x.type === 'bundled' ? `<b>${esc(x.mods[0])}</b> already contains ${esc(x.mods.slice(1).join(', '))} — switch those off`
-      : `${esc(x.mods.join(' and '))} are incompatible`}</p>`).join('')}${c.length > 4 ? '</details>' : ''}${c.some(x => x.type === 'file') ? '<small class="muted">Lower in the list wins. Change order with these buttons, then Deploy.</small>' : ''}</div></div>` : '')
+      : `${esc(x.mods.join(' and '))} are incompatible`} <button class="linkish muted" data-ign="${esc(x.key)}">Ignore</button></p>`).join('')}${c.length > 4 ? '</details>' : ''}${c.some(x => x.type === 'file') ? '<small class="muted">Lower in the list wins. Change order with these buttons, then Deploy.</small>' : ''}${unhide}</div></div>` : unhide ? `<p class="ignored">${unhide}</p>` : '')
     + (n ? `<div class="banner${f.changed ? '' : ' warn'}">${ic('refresh')}<div><b>${f.changed ? `${esc(f.owner || 'Your friend')} updated this pack` : `You changed ${esc(f.owner || 'your friend')}'s pack`}</b>
       <p>${diffText(d)}</p>${f.changed ? '' : '<p>Only the owner can change the shared list. Sync puts it back, or unfollow to keep your changes.</p>'}</div>
       ${f.changed ? '' : '<button id="unfollow">Unfollow</button>'}<button class="primary" id="syncFollow">Sync now</button></div>` : '')
@@ -337,7 +346,8 @@ $('#rail').onmouseleave = () => $('#tip').hidden = true
 $('#rail').onclick = e => {
   const b = e.target.closest('button'); if (!b) return
   if (b.id === 'add') return openNew()
-  if (b.id === 'friendsBtn') return openFriends()
+  if (b.id === 'friendsBtn') return friendsOpen() ? closeFriends() : openFriends()
+  closeFriends()
   if (b.id === 'settings') return openSettings(setupLeft ? 'setup' : 'general')
   cur = profiles.find(p => p.id === b.dataset.id); tab = 'browse'; $('#q').value = ''; chips.clear(); $('#section').value = ''; fade(render)
 }
@@ -560,7 +570,7 @@ async function startGame(id, quick = {}) {
   // Shared group: get everyone's latest changes first so all members play with the same mods.
   if (p.shared) { status[id] = 'Syncing group…'; playButton(); try { groupResult(await api.groupSync(id).catch(() => null), true) } finally { delete status[id]; playButton() } }
   // Missing required mods, incompatible pairs or a mod twice usually crash the game: ask first.
-  const bad = p.bisect ? [] : (await api.conflicts(id).catch(() => [])).filter(x => x.type !== 'file') // crash finder: mods are off on purpose
+  const bad = p.bisect ? [] : (await api.conflicts(id).catch(() => [])).filter(x => x.type !== 'file' && !x.ignored) // crash finder: mods are off on purpose
   if (bad.length && !confirm(`This profile may crash:\n${bad.slice(0, 5).map(x => x.type === 'missing' ? `• ${x.mods.join(', ')} need ${x.depName}${x.disabled ? ' (switched off)' : ''}`
     : x.type === 'duplicate' ? `• Same mod twice: ${x.files.join(' and ')}` : x.type === 'bundled' ? `• ${x.mods[0]} already contains ${x.mods.slice(1).join(', ')}` : `• ${x.mods.join(' and ')} are incompatible`).join('\n')}\n\nFix it in Installed, or press OK to play anyway.`)) {
     tab = 'installed'; return render()
@@ -1873,48 +1883,61 @@ const gb = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? (n / 1e6).t
 // ---- Friends + shared groups (public GitHub gists, see social.js) ----
 let social = { friends: [], invites: [] }, ftab = 'online'
 const avatarOf = u => `https://github.com/${encodeURIComponent(u)}.png?size=64`
-async function loadFriends() {
-  social = await api.friends().catch(e => ({ friends: [], invites: [], error: e.message.replace(/^Error invoking remote method '\w+': (Error: )?/, '') }))
-  renderRail(); if ($('#friendsDlg').open) drawFriends()
+async function loadFriends(fresh) {
+  social = await api.friends(fresh).catch(e => ({ friends: [], invites: [], error: e.message.replace(/^Error invoking remote method '\w+': (Error: )?/, '') }))
+  renderRail(); if (friendsOpen()) drawFriends()
   if (cur && tab === 'share' && $('#gcard')) groupCard()
 }
-function openFriends() { $('#friendsDlg').showModal(); drawFriends(); loadFriends() }
+const friendsOpen = () => $('#app').classList.contains('friends')
+function openFriends() { $('#app').classList.add('friends'); siteClose(); renderRail(); drawFriends(); loadFriends() }
+function closeFriends() { if (friendsOpen()) $('#app').classList.remove('friends'), renderRail() }
+const fstatus = f => !f.mutual ? "Hasn't added you back yet" : f.playing ? `Playing ${f.playing}` : f.online ? 'Online' : f.seen ? `Last seen ${ago(f.seen)}` : 'Offline'
 function drawFriends() {
   document.querySelectorAll('#ftabs [data-ftab]').forEach(b => b.classList.toggle('on', b.dataset.ftab === ftab))
   const s = social, groups = profiles.filter(p => p.shared), body = $('#friendsBody')
+  const pending = s.friends.filter(f => !f.mutual), pt = $('#ftabs [data-ftab=pending]'); pt.textContent = 'Pending'; if (pending.length + s.invites.length) pt.insertAdjacentHTML('beforeend', ` <i class="fcount">${pending.length + s.invites.length}</i>`)
+  // Active now (right column): friends playing something.
+  const playing = s.friends.filter(f => f.mutual && f.online && f.playing)
+  $('#friendsActive').innerHTML = `<h3>Active Now</h3>` + (playing.map(f => `<div class="card friend"><span class="av"><img src="${avatarOf(f.login)}" alt=""><i class="dot on"></i></span><div><b>${esc(f.login)}</b><small class="muted">${esc(f.playing)}</small></div></div>`).join('')
+    || '<p class="muted small">Nobody is playing right now. When friends start a game, it shows here.</p>')
   if (s.error) return body.innerHTML = `<p class="muted">${esc(s.error)}</p><button class="primary" data-fgo>Open Settings</button>`
-  const inv = s.invites.map(i => `<div class="banner">${ic('user')}<div><b>${esc(i.from)} invited you to “${esc(i.name)}”</b><p>Everyone in a group can add, remove, update and switch off mods. All your apps keep the same list.</p></div>
+  const inv = s.invites.map(i => `<div class="banner">${ic('user')}<div><b>${esc(i.from)} invited you to “${esc(i.name)}”</b><p>Everyone in a group can add, remove, update and switch off mods.</p></div>
     <button data-fignore="${esc(i.group)}">Ignore</button><button class="primary" data-fjoin="${esc(i.from)}" data-group="${esc(i.group)}" data-name="${esc(i.name)}">Join</button></div>`).join('')
-  if (ftab === 'add') return body.innerHTML = inv + `<form id="faddForm" class="row"><input id="faddName" placeholder="GitHub username" maxlength="39" autocomplete="off" autofocus><button class="primary grow0">Add friend</button></form>
-    <p class="muted small">Friends are GitHub users with Mod Manager. They show as online once they add you back.${s.me ? ` You are <b>${esc(s.me)}</b>.` : ''}</p>
-    <label class="check"><input type="checkbox" class="switch" id="fpresence" ${s.presence ? 'checked' : ''}> Share my online status and what I'm playing (a public gist on your GitHub)</label>`
-  const list = s.friends.filter(f => ftab === 'all' || (f.online && f.mutual))
-  const status = f => !f.mutual ? "Hasn't added you back yet" : f.playing ? `Playing ${f.playing}` : f.online ? 'Online' : f.seen ? `Last seen ${ago(f.seen)}` : 'Offline'
-  body.innerHTML = inv + `<h4 class="muted">${ftab === 'online' ? 'ONLINE' : 'ALL FRIENDS'} — ${list.length}</h4>` + (list.map(f => `<div class="friend"><span class="av"><img src="${avatarOf(f.login)}" alt=""><i class="dot ${f.online && f.mutual ? 'on' : ''}"></i></span>
-    <div><b>${esc(f.login)}</b><small class="muted">${esc(status(f))}</small></div>
-    ${groups.length ? `<select data-finvite="${esc(f.login)}"><option value="">Invite to group…</option>${groups.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>` : ''}
-    <button class="icon" data-fremove="${esc(f.login)}" title="Remove friend">${ic('trash')}</button></div>`).join('')
-    || `<p class="muted center">${ftab === 'online' ? 'No friends online.' : 'No friends yet.'} <button class="linkish" data-ftab="add">Add a friend</button></p>`)
-    + (groups.length ? '' : '<p class="muted small">To invite friends, open a profile → Share → Make shared group.</p>')
+  if (ftab === 'add') return body.innerHTML = `<h3>Add Friend</h3><p class="muted small">Add friends by their GitHub username.${s.me ? ` Yours is <b>${esc(s.me)}</b>.` : ''}</p>
+    <form id="faddForm" class="row"><input id="faddName" placeholder="GitHub username" maxlength="39" autocomplete="off" autofocus><button class="primary grow0">Send Friend Request</button></form>
+    <label class="check"><input type="checkbox" class="switch" id="fpresence" ${s.presence ? 'checked' : ''}> <span title="Kept in a public gist on your GitHub">Share my online status and what I'm playing</span></label>`
+  const list = ftab === 'pending' ? pending : s.friends.filter(f => ftab === 'all' || (f.online && f.mutual))
+  const row = f => `<div class="friend"><span class="av"><img src="${avatarOf(f.login)}" alt=""><i class="dot ${f.online && f.mutual ? 'on' : ''}"></i></span>
+    <div><b>${esc(f.login)}</b><small class="muted">${esc(fstatus(f))}</small></div><div class="acts">
+    ${groups.length && f.mutual ? `<select data-finvite="${esc(f.login)}" title="Invite to a shared group"><option value="">Invite to group…</option>${groups.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>` : ''}
+    <button class="icon" data-fremove="${esc(f.login)}" title="${f.mutual ? 'Remove friend' : 'Cancel request'}">${ic('x')}</button></div></div>`
+  const title = { online: 'ONLINE', all: 'ALL FRIENDS', pending: 'PENDING' }[ftab]
+  body.innerHTML = (ftab === 'pending' || ftab === 'online' ? inv : '') + `<h4 class="muted">${title} — ${list.length}</h4>` + (list.map(row).join('')
+    || `<p class="muted center">${{ online: 'No friends online.', all: 'No friends yet.', pending: 'Nothing pending.' }[ftab]} ${ftab === 'pending' ? '' : '<button class="linkish" data-ftab="add">Add a friend</button>'}</p>`)
+    + (groups.length || !s.friends.length ? '' : '<p class="muted small">To invite friends, open a profile → Share → Make shared group.</p>')
 }
 $('#ftabs').onclick = e => { const b = e.target.closest('[data-ftab]'); if (b) ftab = b.dataset.ftab, drawFriends() }
 $('#friendsBody').addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return
   if (t.dataset.ftab) return ftab = t.dataset.ftab, drawFriends()
-  if (t.hasAttribute('data-fgo')) return $('#friendsDlg').close(), openSettings('sites')
+  if (t.hasAttribute('data-fgo')) return openSettings('sites')
   if (t.dataset.fremove && confirm(`Remove ${t.dataset.fremove} from your friends?`)) { await run(() => api.friendRemove(t.dataset.fremove)); return loadFriends() }
   if (t.dataset.fignore) { await api.ignoreInvite(t.dataset.fignore); return loadFriends() }
   if (t.dataset.fjoin) {
     t.disabled = true; t.textContent = 'Joining…'
     const r = await run(() => api.groupJoin(t.dataset.fjoin, t.dataset.group, t.dataset.name))
     if (!r) return t.disabled = false, t.textContent = 'Join'
-    $('#friendsDlg').close(); tab = 'installed'; await refresh(r.profile.id); groupResult(r, true); loadFriends()
+    closeFriends(); tab = 'installed'; await refresh(r.profile.id); groupResult(r, true); loadFriends()
     toast(`Joined ${r.profile.name}${r.failed.length ? `, ${r.failed.length} mod(s) couldn't install` : ''}`, !!r.failed.length)
   }
 })
 $('#friendsBody').addEventListener('submit', async e => {
   e.preventDefault(); const n = $('#faddName').value.trim(); if (!n) return
-  const u = await run(() => api.friendAdd(n)); if (u) toast(`Added ${u}. They show as online once they add you back.`), ftab = 'all', loadFriends()
+  const b = e.target.querySelector('button'); b.disabled = true
+  const u = await run(() => api.friendAdd(n)); b.disabled = false; if (!u) return
+  // Shown right away; their status fills in when it loads.
+  if (!social.friends.some(f => f.login.toLowerCase() === u.toLowerCase())) social.friends.push({ login: u, online: false, mutual: false })
+  toast(`Friend request sent to ${u}. They show as online once they add you back.`); ftab = 'pending'; drawFriends(); loadFriends()
 })
 $('#friendsBody').addEventListener('change', async e => {
   if (e.target.id === 'fpresence') return run(() => api.saveSettings({ presence: e.target.checked }))
@@ -1965,7 +1988,7 @@ async function groupCard() {
 async function socialTick() {
   const on = await api.presenceTick().catch(() => false)
   for (const p of profiles.filter(p => p.shared)) groupResult(await api.groupSync(p.id).catch(() => null), true)
-  if (on) loadFriends()
+  if (on) loadFriends(true)
 }
 setTimeout(socialTick, 6000); setInterval(socialTick, 2 * 60e3)
 

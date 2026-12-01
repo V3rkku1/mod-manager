@@ -123,6 +123,12 @@
       <button class="big" id="startImport"><svg class="i"><use href="#i-import"/></svg> Import</button></div>
       <button class="linkish" id="startSetup">Setup checklist</button>
     </div>
+    <!-- Friends page (Discord-like): opens from the rail, replaces the profile view until a profile is picked. -->
+    <section id="friendsPage">
+      <header class="fbar"><b><svg class="i"><use href="#i-user"/></svg> Friends</b><span class="sep"></span>
+        <nav id="ftabs"><button data-ftab="online" class="on">Online</button><button data-ftab="all">All</button><button data-ftab="pending">Pending</button><button data-ftab="add" class="addf">Add Friend</button></nav></header>
+      <div class="fcols"><div id="friendsBody"></div><aside id="friendsActive"></aside></div>
+    </section>
   </div>
 </div>
 
@@ -286,9 +292,6 @@
 
 <dialog id="quickDlg"><input id="quickQ" placeholder="Jump to a profile…" autocomplete="off"><div id="quickList"></div></dialog>
 
-<dialog id="friendsDlg"><button type="button" class="icon close" data-close><svg class="i"><use href="#i-x"/></svg></button>
-  <div class="fhead"><h2><svg class="i"><use href="#i-user"/></svg> Friends</h2><div class="dtabs" id="ftabs"><button data-ftab="online" class="on">Online</button><button data-ftab="all">All</button><button data-ftab="add" class="addf">Add friend</button></div></div>
-  <div id="friendsBody"></div></dialog>
 
 <dialog id="steamDlg"><div class="sitebar"><b>Sign in to Steam</b><button type="button" id="steamDlgClose">Close</button></div><div id="steamHost"></div></dialog>
 <dialog id="pasteDlg"><form id="pasteForm"><h2>Install a list of mods</h2>

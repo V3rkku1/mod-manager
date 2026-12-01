@@ -21,7 +21,14 @@ module.exports = getToken => {
   const me = async () => logins[getToken()] ||= (await json(`${GH}/user`, h()).catch(e => Promise.reject(e.status === 401 ? new Error('GitHub rejected your token. Check it in Settings → Mod sites (it needs gist access).') : e))).login
   const key = (u, f) => `${u}/${f}`.toLowerCase()
   // shortcut: looks at a user's newest 100 gists; page through them if someone keeps more.
-  const gistId = async (u, f) => ids[key(u, f)] ||= (await json(`${GH}/users/${q(u)}/gists?per_page=100`, h())).find(g => g.files?.[f])?.id
+  // Not found is remembered for a minute (a friend without Mod Manager status cost one lookup per friend list load).
+  const miss = {}
+  const gistId = async (u, f) => {
+    const k = key(u, f); if (ids[k] || miss[k] > Date.now()) return ids[k]
+    const id = (await json(`${GH}/users/${q(u)}/gists?per_page=100`, h())).find(g => g.files?.[f])?.id
+    if (id) ids[k] = id; else if (f === PRESENCE) miss[k] = Date.now() + 60e3 // group gists must show up as soon as a member makes one
+    return id
+  }
   async function read(u, f) {
     const id = await gistId(u, f); if (!id) return null
     const g = await json(`${GH}/gists/${q(id)}`, h()), file = g.files?.[f]

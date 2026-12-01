@@ -40,5 +40,27 @@ const put = (f, d) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.w
   await core.updateProfile(p.id, { target: path.join(tmp, 'game') })
   await core.deploy(p.id)
   assert.deepEqual(fs.readdirSync(path.join(tmp, 'game/mods')).sort(), ['a-1.jar', 'renamed.jar'])
-  console.log('perf ok')
+  // A shared list of 12 mods installs 6 at a time, every mod lands in the profile with its own files.
+  let now = 0, peak = 0
+  global.fetch = async url => {
+    const u = String(url), id = u.match(/\/(?:project|version)\/(\w+)/)?.[1]
+    if (u.includes('/project/')) return Response.json({ id, title: 'Mod ' + id, project_type: 'mod' })
+    if (u.includes('/version/')) return Response.json({ id: 'v' + id.slice(1), version_number: '1', files: [{ primary: true, filename: id + '.jar', url: 'https://cdn.example/' + id + '.jar' }], dependencies: [] })
+    now++; peak = Math.max(peak, now); await new Promise(r => setTimeout(r, 80)); now--
+    return new Response(new Uint8Array([1, 2, 3]))
+  }
+  const list = Array.from({ length: 12 }, (_, i) => [`m${String(i).padStart(7, '0')}`, `v${String(i).padStart(7, '0')}`])
+  const code = 'MM2' + require('zlib').brotliCompressSync(JSON.stringify({ n: 'Big', t: 'modrinth', mc: { version: '1.21.1', loader: 'fabric' }, m: list })).toString('base64url')
+  const t0 = Date.now(), imp = await core.importCode(code)
+  assert.deepEqual(imp.failed, []); assert.equal(imp.profile.mods.length, 12, 'all mods in the profile')
+  assert(peak > 1 && peak <= 6, `downloads in parallel (peak ${peak})`)
+  assert.equal(new Set(imp.profile.mods.map(m => m.stage)).size, 12, 'each mod in its own folder')
+  for (const m of imp.profile.mods) assert(fs.existsSync(path.join(data, 'profiles', imp.profile.id, 'files', m.stage, m.files[0])), m.id)
+  global.fetch = realFetch
+
+  // Ignored problems are flagged and stay ignored.
+  const dup = (await core.conflicts(p.id)).find(c => c.type === 'duplicate')
+  await core.updateProfile(p.id, { ignored: [dup.key] })
+  assert((await core.conflicts(p.id)).find(c => c.key === dup.key).ignored, 'ignored problem flagged')
+  console.log(`perf ok (12 mods in ${Date.now() - t0} ms, ${peak} at once)`)
 })().catch(e => { console.error(e); process.exit(1) })
