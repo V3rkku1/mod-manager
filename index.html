@@ -16,7 +16,7 @@
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
     <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></symbol>
     <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
-    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
     <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
@@ -101,14 +101,14 @@
         <select id="section" title="Section" hidden></select>
         <select id="env" title="Environment"><option value="">Any side</option><option value="client">Client</option><option value="server">Server</option></select>
         <select id="sort"><option value="popular">Popular</option><option value="updated">Recently updated</option><option value="newest">Newest</option><option value="rated">Top rated</option></select>
-        <button id="history" title="Snapshots: roll the whole mod list back"><svg class="i"><use href="#i-refresh"/></svg> History</button>
+        <button id="history" title="Snapshots: roll the whole mod list back"><svg class="i"><use href="#i-history"/></svg> History</button>
         <button id="allOff" title="Turn every mod off or on (then Deploy / Play)"><svg class="i"><use href="#i-x"/></svg> Disable all</button>
         <button id="addFiles" title="Add mod files from your computer (or drag and drop)"><svg class="i"><use href="#i-plus"/></svg> Add files</button>
         <input type="file" id="fileInput" multiple hidden>
         <button id="steamImport" title="Add the mods you subscribed to in Steam (no download, Steam already has them)"><svg class="i"><use href="#i-download"/></svg> Import from Steam</button>
         <button id="pasteList" title="Paste mod names or links, one per line, and install them all"><svg class="i"><use href="#i-file"/></svg> Paste list</button>
-        <button id="checkUpd"><svg class="i"><use href="#i-refresh"/></svg> Check updates</button>
-        <button id="updAll" class="primary" hidden><svg class="i"><use href="#i-up"/></svg> Update all</button>
+        <button id="checkUpd" title="Check updates"><svg class="i"><use href="#i-refresh"/></svg> Check updates</button>
+        <button id="updAll" class="primary" title="Update all" hidden><svg class="i"><use href="#i-up"/></svg> Update all</button>
       </header>
       <div id="chips" hidden></div>
       <section id="list"></section>
@@ -118,7 +118,7 @@
     <div id="empty">
       <div class="logo-big"><svg><use href="#i-cube"/></svg></div>
       <h1>Welcome to Mod Manager</h1>
-      <p class="muted">Make a profile for any game on Thunderstore, CurseForge, Nexus Mods, GameBanana or Minecraft — or import what a friend shared.</p>
+      <p class="muted">Make a profile for any game on Steam Workshop, Thunderstore, CurseForge, Nexus Mods, mod.io, GameBanana or Minecraft — or import what a friend shared.</p>
       <div class="row"><button class="primary big" id="start"><svg class="i"><use href="#i-plus"/></svg> New profile</button>
       <button class="big" id="startImport"><svg class="i"><use href="#i-import"/></svg> Import</button></div>
       <button class="linkish" id="startSetup">Setup checklist</button>

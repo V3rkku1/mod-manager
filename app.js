@@ -589,7 +589,7 @@ async function showShare() {
     <section class="card"><div class="chead">${ic('share')}<div><h3>Share ${esc(cur.name)}</h3><p class="muted small">Friends click the link and get the same ${cur.mods.length} mod${cur.mods.length === 1 ? '' : 's'}. No account needed.</p></div></div>
       <div class="bigshare"><input id="shareLink" readonly value="${esc(link)}"><button type="button" class="primary big" data-copy="shareLink">${ic('copy')} Copy link</button></div>
       ${cur.follow ? `<p class="muted small">This pack follows ${esc(cur.follow.owner || 'a friend')}: only they can change it. Friends you send the link follow them too.</p>`
-        : `<label class="check"><input type="checkbox" class="switch" id="liveToggle" ${cur.publish ? 'checked' : ''}> Keep friends up to date: press Send update when your changes are ready, friends press Sync to get them <span class="muted small">(needs a GitHub token)</span></label>
+        : `<label class="check"><input type="checkbox" class="switch" id="liveToggle" ${cur.publish ? 'checked' : ''}> <span>Keep friends up to date: press Send update when your changes are ready, friends press Sync to get them <span class="muted small">(needs a GitHub token)</span></span></label>
           ${cur.publish ? '<div id="sendBox"></div>' : ''}`}</section>
     <section class="card" id="gcard"><div class="skel"></div></section>
     <details class="card more"><summary>More ways to share</summary>

@@ -125,7 +125,8 @@ body:not(.mr) #cat, body:not(.mr) #env, body:not(.mc) .mcOnly, body:not(.steamga
 .mod.off { opacity: .55; }
 .mod img, .mod .noicon { width: 52px; height: 52px; border-radius: 18px; flex: none; background: var(--rail); object-fit: cover; }
 .mod .body { flex: 1; min-width: 0; }
-.mod .top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.mod .top { display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow: hidden; }
+.mod .top b { flex: none; max-width: 100%; } /* narrow window: author/tags get clipped, never the name */
 .mod b { color: var(--head); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mod small { white-space: nowrap; }
 .mod p { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
@@ -353,7 +354,6 @@ pre.snip { background: var(--deep); color: #d4d7dc; padding: 10px; border-radius
 .dl .bar i { display: block; height: 100%; background: var(--ok); transition: width .25s; }
 .srv { display: grid; gap: 12px; }
 .srvhead { display: flex; gap: 10px; align-items: center; font-size: 16px; }
-.srvhead b { margin-right: auto; }
 .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--btn-h); }
 .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); } .dot.mid { background: var(--warn); }
 .addr { display: grid; gap: 10px; padding: 14px; border-radius: 14px; background: var(--card); }
@@ -361,12 +361,11 @@ pre.snip { background: var(--deep); color: #d4d7dc; padding: 10px; border-radius
 .addr small { width: 200px; font-size: 11px; font-weight: 700; }
 .addr code { font-size: 14px; color: var(--head); }
 .console { background: var(--deep); color: #d4d7dc; font: 12px/1.5 ui-monospace, Consolas, monospace; padding: 12px; border-radius: 14px; height: 320px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; }
+.console:empty::before { content: 'Nothing here yet: output shows when the server runs.'; color: var(--muted); }
 .console .w { color: var(--warn); } .console .e { color: #f23f42; }
 #scmd { font-family: ui-monospace, Consolas, monospace; }
 .stabs { background: none; padding: 0; }
 .srvhead .small { margin-right: auto; }
-.srvhead b { margin-right: 0; }
-.srvhead > b + .small, .srvhead > b:last-of-type { margin-right: auto; }
 #spane { display: grid; gap: 12px; }
 #spane .acct { gap: 8px; }
 #spane .acct .small { margin-left: auto; }
@@ -381,7 +380,6 @@ button .sicon { width: 20px; height: 20px; }
 #memOut { color: var(--text); }
 input[type=range] { padding: 0; accent-color: var(--accent); }
 #plugList { display: grid; gap: 8px; }
-.srvhead .tag { margin-right: auto; }
 #spane, .srv { grid-template-columns: minmax(0, 1fr); }
 #plugSrc { flex: none !important; width: 180px; }
 
@@ -608,3 +606,5 @@ details.more[open] summary { margin-bottom: 14px; }
 /* Settings: expert options fold away */
 details.adv { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 10px; }
 details.adv > summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+/* Narrow window: header buttons go icon-only (text stays for screen readers) and the title gives its room to search. */
+@media (max-width: 1150px) { main > header > button:not(.icon) { font-size: 0; gap: 0; } main > header > #title, main > header > .hd { display: none; } }
