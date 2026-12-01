@@ -560,6 +560,16 @@ $('#play').onclick = () => run(async () => {
   if (running.has(id) || status[id]) return api.stop(id)
   await startGame(id)
 })
+// A small question dialog (native <dialog>): resolves with the chosen button's key, or null when closed.
+function choose(title, lines, buttons) {
+  const d = document.createElement('dialog'); d.className = 'ask'
+  d.innerHTML = `<h3>${esc(title)}</h3><ul>${lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul><menu>${buttons.map(([k, l, cls]) => `<button type="button" data-k="${k}" class="${cls || ''}">${esc(l)}</button>`).join('')}</menu>`
+  document.body.append(d); d.showModal()
+  return new Promise(ok => {
+    d.onclick = e => { const b = e.target.closest('[data-k]'); if (b) d.returnValue = b.dataset.k, d.close() }
+    d.onclose = () => { ok(d.returnValue || null); d.remove() }
+  })
+}
 // Starts Minecraft for profile `id`, optionally straight into a world or server ({ world } / { server }).
 async function startGame(id, quick = {}) {
   const p = profiles.find(x => x.id === id)
@@ -573,9 +583,12 @@ async function startGame(id, quick = {}) {
   if (p.shared) { status[id] = 'Syncing group…'; playButton(); try { groupResult(await api.groupSync(id).catch(() => null), true) } finally { delete status[id]; playButton() } }
   // Missing required mods, incompatible pairs or a mod twice usually crash the game: ask first.
   const bad = p.bisect ? [] : (await api.conflicts(id).catch(() => [])).filter(x => x.type !== 'file' && !x.ignored) // crash finder: mods are off on purpose
-  if (bad.length && !confirm(`This profile may crash:\n${bad.slice(0, 5).map(x => x.type === 'missing' ? `• ${x.mods.join(', ')} need ${x.depName}${x.disabled ? ' (switched off)' : ''}`
-    : x.type === 'duplicate' ? `• Same mod twice: ${x.files.join(' and ')}` : x.type === 'bundled' ? `• ${x.mods[0]} already contains ${x.mods.slice(1).join(', ')}` : `• ${x.mods.join(' and ')} are incompatible`).join('\n')}\n\nFix it in Installed, or press OK to play anyway.`)) {
-    tab = 'installed'; return render()
+  if (bad.length) {
+    const lines = bad.slice(0, 5).map(x => x.type === 'missing' ? `${x.mods.join(', ')} need ${x.depName}${x.disabled ? ' (switched off)' : ''}`
+      : x.type === 'duplicate' ? `Same mod twice: ${x.files.join(' and ')}` : x.type === 'bundled' ? `${x.mods[0]} already contains ${x.mods.slice(1).join(', ')}` : `${x.mods.join(' and ')} are incompatible`)
+    const c = await choose('This profile may crash', lines, [['fix', 'Fix in Installed'], ['once', 'Play anyway'], ['never', "Play, don't warn again", 'primary']])
+    if (c === 'never') { const q = await api.updateProfile(id, { ignored: [...new Set([...(p.ignored || []), ...bad.map(x => x.key)])] }).catch(() => null); if (q) setProfile(q) }
+    if (c === 'fix' || !c) { tab = 'installed'; return render() }
   }
   if (p.backupWorlds) {
     status[id] = 'Backing up worlds…'; playButton()
