@@ -87,7 +87,7 @@ function steamGames() {
     try {
       return fs.readdirSync(dir).filter(f => /^appmanifest_\d+\.acf$/.test(f)).map(f => {
         const acf = fs.readFileSync(path.join(dir, f), 'utf8'), v = k => acf.match(new RegExp(`"${k}"\\s+"(.+?)"`))?.[1]
-        return { appid: v('appid'), name: v('name'), dir: path.join(dir, 'common', v('installdir') || '') }
+        return { appid: v('appid'), name: v('name'), buildid: v('buildid'), dir: path.join(dir, 'common', v('installdir') || '') }
       })
     } catch { return [] }
   })
@@ -114,6 +114,9 @@ function gogGames() {
     })
   } catch { return [] }
 }
+// The Steam game whose folder holds target (the target is often a subfolder such as Data/ or BepInEx/plugins).
+const gameAt = (target, games = steamGames()) => { const t = path.resolve(target).toLowerCase() + path.sep
+  return games.find(g => g.buildid && t.startsWith(path.resolve(g.dir).toLowerCase() + path.sep)) }
 const allGames = () => [...steamGames().map(g => ({ ...g, store: 'Steam' })), ...epicGames(), ...gogGames()]
 
 // Where mods go inside the game folder, and which plugins.txt (Bethesda) a game uses. Keyed by Nexus domain; names for other sites.
@@ -869,6 +872,9 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     }
     // tModLoader loads only mods listed in Mods/enabled.json.
     if (p.type === 'terraria') write(p.target, 'Mods/enabled.json', JSON.stringify(on.flatMap(m => m.files).filter(f => f.endsWith('.tmod')).map(f => path.basename(f, '.tmod'))))
+    // Steam updated the game since the last deploy: mods made for the old build are the usual cause of a crash right after.
+    const g = !vanilla && on.length && gameAt(p.target)
+    if (g) { if (p.gameBuild && p.gameBuild !== g.buildid) emit('toast', { pid: p.id, updates: true, text: `${g.name} was updated by Steam since you last played. If it crashes, update your mods or turn off the ones not updated yet.` }); p.gameBuild = g.buildid }
     p.extra = [] // shared configs apply once; afterwards the game's own files win
     return save(p)
   }
@@ -2405,4 +2411,5 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   }).map(([k, fn]) => [k, parallel.includes(k) ? fn : serial(fn)]))
 }
 module.exports.startupSecs = startupSecs
+module.exports.gameAt = gameAt
 module.exports.autoMem = autoMem

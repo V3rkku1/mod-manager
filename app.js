@@ -971,7 +971,7 @@ window.onEvent?.((e, d) => {
   }
   if (e === 'dl') dlUpdate(d)
   if (e === 'group' && d.changes.length) api.listProfiles().then(ps => { const p = ps.find(x => x.id === d.pid); if (p) groupResult({ profile: p, changes: d.changes }, true) })
-  if (e === 'toast') toast(d.text, d.error)
+  if (e === 'toast') toast(d.text, d.error, d.updates && cur?.id === d.pid && { label: 'Check updates', fn: async () => { tab = 'installed'; await render(); checkUpdates() } })
   if (e === 'steamLogin' && $('#steamDlg').open) { steamDlgClose(); toast('Connected to Steam') }
   if (e === 'profile') { setProfile(d); if (cur?.id === d.id && tab === 'installed') render() } // the Workshop window's button shows progress
   if (e === 'appUpdate') appUpdateProgress(d)

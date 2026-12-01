@@ -1,4 +1,4 @@
-// Game files a mod overwrites come back when the mod is turned off or purged; drive-root targets are allowed. Offline.
+// Game folder safety: game files a mod overwrites come back when the mod is turned off or purged; drive-root targets are allowed; the Steam game a target belongs to. Offline.
 const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path'), { zipSync } = require('fflate'), { inside } = require('./lib')
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'og')), core = require('./core')(path.join(tmp, 'profiles'), { emit: () => {} })
 ;(async () => {
@@ -16,5 +16,9 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'og')), core = require('./core
   assert.equal(fs.readFileSync(tex, 'utf8'), 'ORIGINAL'); assert(!fs.existsSync(path.join(game, 'Data', 'new.esp')))
   await core.setDisabled(p.id, m.id, false); await core.deploy(p.id); await core.purge(p.id)
   assert.equal(fs.readFileSync(tex, 'utf8'), 'ORIGINAL')
+  const { gameAt } = require('./core'), games = [{ name: 'A', dir: path.join(tmp, 'common', 'A'), buildid: '7' }, { name: 'AB', dir: path.join(tmp, 'common', 'AB'), buildid: '9' }]
+  assert.equal(gameAt(path.join(tmp, 'common', 'AB', 'BepInEx', 'plugins'), games).name, 'AB') // not A: same prefix
+  assert.equal(gameAt(path.join(tmp, 'common', 'a'), games).name, 'A') // Windows paths ignore case
+  assert.equal(gameAt(game, games), undefined)
   console.log('originals ok')
 })().catch(e => { console.error(e); process.exit(1) })
