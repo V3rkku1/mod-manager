@@ -30,6 +30,36 @@ app.whenReady().then(() => {
         const j = await r.json().catch(() => ({}))
         if (j.success !== 1) throw new Error(`Steam didn't ${op} (code ${j.success ?? r.status}). Sign in again in Settings → Accounts if it keeps happening.`)
       },
+      // Your Workshop collections for a game: [{ id, title }] from your "Collections" pages; null when not signed in.
+      async collections(appid) {
+        const ses = session.fromPartition('persist:steam'), c = (await ses.cookies.get({ url: 'https://steamcommunity.com', name: 'steamLoginSecure' }))[0]
+        const me = c && decodeURIComponent(c.value).split('||')[0]
+        if (!/^\d{17}$/.test(me || '')) return null
+        const out = new Map()
+        for (let page = 1; page <= 20; page++) {
+          const html = await ses.fetch(`https://steamcommunity.com/profiles/${me}/myworkshopfiles/?section=collections&appid=${+appid}&numperpage=30&p=${page}`).then(r => r.text())
+          const before = out.size
+          for (const m of html.matchAll(/filedetails\/\?id=(\d+)[^>]*>\s*<div class="workshopItemTitle[^"]*">([^<]*)</g)) out.set(m[1], m[2].trim())
+          if (out.size === before) break
+        }
+        const un = t => t.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'")
+        return [...out].map(([id, title]) => ({ id, title: un(title) || id }))
+      },
+      // Item ids in a collection, read from its page (works for hidden collections you own).
+      async collectionItems(id) {
+        const html = await session.fromPartition('persist:steam').fetch(`https://steamcommunity.com/sharedfiles/filedetails/?id=${+id}`).then(r => r.text())
+        return [...new Set([...html.matchAll(/id="sharedfile_(\d+)"/g)].map(m => m[1]))]
+      },
+      // Add / remove an item in your collection (what Steam's "Add to Collection" box does).
+      async collectionSet(id, child, on) {
+        const ses = session.fromPartition('persist:steam'), sid = (await ses.cookies.get({ url: 'https://steamcommunity.com', name: 'sessionid' }))[0]?.value
+        if (!sid) throw new Error('Sign in to Steam first: Settings → Accounts')
+        const r = await ses.fetch(`https://steamcommunity.com/sharedfiles/${on ? 'addchild' : 'removechild'}`, { method: 'POST',
+          body: new URLSearchParams({ id: String(id), childid: String(child), sessionid: sid }).toString(),
+          headers: { 'content-type': 'application/x-www-form-urlencoded; charset=UTF-8', origin: 'https://steamcommunity.com', referer: `https://steamcommunity.com/sharedfiles/filedetails/?id=${id}` } })
+        const j = await r.json().catch(() => ({}))
+        if (j.success !== 1) throw new Error(`Steam didn't ${on ? 'add it to' : 'remove it from'} the collection (code ${j.success ?? r.status})`)
+      },
       // The signed-in account's subscriptions for a game (its "Subscribed items" pages, 30 per page); null when not signed in.
       async subscriptions(appid) {
         const ses = session.fromPartition('persist:steam'), c = (await ses.cookies.get({ url: 'https://steamcommunity.com', name: 'steamLoginSecure' }))[0]
@@ -61,7 +91,7 @@ app.whenReady().then(() => {
   // Built-in Steam Workshop browser: the real Workshop site (Steam's search, tags, collections, login) with an Install button on item pages.
   // Steam pages are untrusted: sandboxed, no preload; the button talks back only through the URL hash.
   const SITES = {}
-  SITES.steam = async (wc, pid) => {
+  SITES.steam = async (wc, pid, start) => {
     const p = (await core.listProfiles()).find(p => p.id === pid)
     if (!p || !['steam', 'terraria'].includes(p.type)) throw new Error('Steam Workshop browsing is for Steam game profiles')
     // Steam's own Subscribe buttons (mod page, "Subscribe to all", the + on collection items) become Install buttons:
@@ -124,7 +154,7 @@ app.whenReady().then(() => {
     const steam = u => /^https:\/\/(steamcommunity\.com|store\.steampowered\.com|login\.steampowered\.com)\//.test(u)
     wc.on('will-navigate', (e, u) => { if (!steam(u)) e.preventDefault(), /^https?:/.test(u) && shell.openExternal(u) })
     wc.setWindowOpenHandler(({ url }) => { steam(url) ? wc.loadURL(url) : /^https?:/.test(url) && shell.openExternal(url); return { action: 'deny' } })
-    wc.loadURL(`https://steamcommunity.com/app/${p.type === 'terraria' ? 1281930 : +p.game}/workshop/`)
+    wc.loadURL(start || `https://steamcommunity.com/app/${p.type === 'terraria' ? 1281930 : +p.game}/workshop/`)
   }
   // Built-in CurseForge browser. Its layout is not relied on: the site's own Install button (a curseforge://install link)
   // and any Download are caught; mod pages also get a floating Install button (project looked up by the URL's slug).
@@ -207,7 +237,12 @@ app.whenReady().then(() => {
   ipcMain.handle('steamLogout', () => steamSes().clearStorageData())
   const PART = { steam: 'persist:steam', steamlogin: 'persist:steam', curseforge: 'persist:curseforge' }
   let pending
-  ipcMain.handle('siteOpen', (_, pid, kind) => { if (!PART[kind]) throw new Error('Unknown site'); pending = { pid, kind }; return PART[kind] })
+  // start: a Steam page to open instead of the Workshop home (Collections tab: create / edit a collection).
+  ipcMain.handle('siteOpen', (_, pid, kind, start) => {
+    if (!PART[kind]) throw new Error('Unknown site')
+    pending = { pid, kind, start: kind === 'steam' && /^https:\/\/steamcommunity\.com\//.test(start || '') ? start : null }
+    return PART[kind]
+  })
   ipcMain.handle('pickFolder', async () => (await dialog.showOpenDialog({ properties: ['openDirectory'] })).filePaths[0])
   const FILTERS = { mmpack: 'Mod Manager profile', mrpack: 'Modrinth modpack' }
   ipcMain.handle('saveFile', async (_, name, ext = 'mmpack') => (await dialog.showSaveDialog({ defaultPath: name, filters: [{ name: FILTERS[ext], extensions: [ext] }] })).filePath)
@@ -247,8 +282,8 @@ app.whenReady().then(() => {
     delete prefs.preload; Object.assign(prefs, { nodeIntegration: false, contextIsolation: true, sandbox: true }); params.src = 'about:blank'
   })
   win.webContents.on('did-attach-webview', (_, wc) => {
-    const { pid, kind } = pending; pending = null
-    SITES[kind](wc, pid).catch(e => win?.webContents.send('event', 'toast', { text: e.message, error: true }))
+    const { pid, kind, start } = pending; pending = null
+    SITES[kind](wc, pid, start).catch(e => win?.webContents.send('event', 'toast', { text: e.message, error: true }))
   })
   win.once('ready-to-show', () => { if (bounds.max) win.maximize(); win.show() })
   let bt

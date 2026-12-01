@@ -999,7 +999,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const parallel = ['listProfiles', 'games', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
     'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'conflicts', 'orphans', 'serverStatus', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning',
     'serverProps', 'serverPlayers', 'playerAction', 'backups', 'backup', 'pluginSearch', 'shareLog', 'diagnostics', 'sha1Url', 'playitStatus', 'playitLinkStart', 'playitLinkFinish', 'syncStatus', 'snapshots', 'changelog', 'setupStatus', 'playOfficial', 'playPrism', 'watchGame', 'playCustom', 'loadOrder', 'collections', 'collectionMods', 'endorse', 'runTool', 'diskUsage', 'friends', 'presenceTick',
-    'accounts', 'loginStart', 'loginFinish', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending']
+    'accounts', 'loginStart', 'loginFinish', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending', 'steamCollections', 'steamCollectionItems']
 
   return Object.fromEntries(Object.entries({
     // A damaged profile.json is skipped instead of breaking the whole list.
@@ -1043,6 +1043,14 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     // Skipped: MultiMC (Prism is its maintained successor). Signing in to Microsoft happens in Prism on its first start.
     // Mods you subscribed to in the normal Steam client (already downloaded by Steam): added to the profile without downloading again.
     steamSync: pid => steamSync(pid),
+    // Collections tab (Steam games): your Workshop collections, their items, ticking an item in or out.
+    steamCollections: async pid => { const p = load(pid); if (p.type !== 'steam') throw new Error('Collections are for Steam game profiles'); return steamWeb.collections?.(+p.game) ?? null },
+    steamCollectionItems: async (pid, cid) => {
+      const p = load(pid), ids = await steamWeb.collectionItems(cid), mine = new Map(p.mods.map(m => [m.id, m]))
+      const other = new Map((await S.workshop.entries(p, ids.filter(id => !mine.has(id))).catch(() => [])).map(m => [m.id, m]))
+      return ids.map(id => { const m = mine.get(id) || other.get(id) || { id, name: `Item ${id}` }; return { id, name: m.name, icon: m.icon } })
+    },
+    steamCollectionSet: (pid, cid, mid, on) => steamWeb.collectionSet(cid, mid, !!on),
     importSteam: async pid => {
       const p = load(pid)
       const synced = await steamSync(pid) // signed in: the account's real subscription list

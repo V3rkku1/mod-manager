@@ -43,7 +43,7 @@ const avatar = p => p.icon ? `<img src="${esc(p.icon)}" alt="">` : p.type === 'm
 const hours = s => s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m` : `${Math.floor(s / 60)}m`
 const ago = t => { const m = (Date.now() - t) / 60e3; return m < 60 ? 'just now' : m < 1440 ? `${Math.round(m / 60)}h ago` : m < 2 * 1440 ? 'yesterday' : `${Math.round(m / 1440)}d ago` }
 const meta = p => (p.type === 'modrinth' ? `Minecraft ${p.mc.version} · ${p.mc.loader}` : `${p.gameName || p.game} · ${SRC[p.type]}`) + (p.playtime ? ` · ${hours(p.playtime)} played` : '') + (p.lastPlayed ? ` · last ${ago(p.lastPlayed)}` : '')
-const TITLES = { browse: ['Browse', 'compass'], installed: ['Installed', 'package'], share: ['Share', 'share'], worlds: ['Worlds', 'globe'], logs: ['Logs', 'terminal'], server: ['Server', 'server'], options: ['Options', 'sliders'] }
+const TITLES = { browse: ['Browse', 'compass'], installed: ['Installed', 'package'], share: ['Share', 'share'], collections: ['Collections', 'package'], worlds: ['Worlds', 'globe'], logs: ['Logs', 'terminal'], server: ['Server', 'server'], options: ['Options', 'sliders'] }
 const SITE = 'https://v3rkku1.github.io/mod-manager/', LINK = SITE + 'join.html#'
 let selected = new Set()
 let setupLeft = 0, running = new Set(), status = {}, filterCache = {}, chips = new Set(), pages = 1, remembering = true
@@ -79,7 +79,7 @@ function renderMain() {
   document.body.classList.toggle('mc-banner', mc && !cur.banner)
   document.body.classList.toggle('mr', mc && curSrc() === 'modrinth' && !['following'].includes($('#kind').value))
   $('#kind option[value=following]').hidden = curSrc() !== 'modrinth'
-  if (!mc && !['browse', 'installed', 'share', 'options'].includes(tab)) tab = 'browse'
+  if (!mc && !['browse', 'installed', 'share', 'options', ...(cur.type === 'steam' ? ['collections'] : [])].includes(tab)) tab = 'browse'
   playButton()
   $('#banner').style.backgroundImage = cur.banner ? `url("${encodeURI(cur.banner)}")` : ''
   $('#pname').textContent = cur.name
@@ -99,7 +99,7 @@ function renderMain() {
   $('#title').textContent = TITLES[tab][0]
   $('main .hd use').setAttribute('href', '#i-' + TITLES[tab][1])
   const list = $('#list'); list.classList.remove('enter'); void list.offsetWidth; list.classList.add('enter')
-  ;({ browse: search, installed: showInstalled, share: showShare, worlds: showWorlds, logs: showLogs, server: showServer, options: showOptions })[tab]()
+  ;({ browse: search, installed: showInstalled, share: showShare, collections: showCollections, worlds: showWorlds, logs: showLogs, server: showServer, options: showOptions })[tab]()
   remember()
 
 }
@@ -559,6 +559,45 @@ async function showShare() {
         ${cur.publishUser ? `<button type="button" class="linkish grow0" data-href="${esc(SITE + '#u/' + cur.publishUser)}">Your public page</button>` : ''}</div></details></div>`
   groupCard(); sendBox()
 }
+// ---- Collections tab (Steam games): your real Steam Workshop collections ----
+const collLink = id => `https://steamcommunity.com/sharedfiles/filedetails/?id=${id}`
+async function showCollections() {
+  const id = cur.id
+  $('#list').innerHTML = '<div class="skel"></div>'
+  const list = await api.steamCollections(id).catch(e => (toast(e.message, true), []))
+  if (cur?.id !== id || tab !== 'collections') return
+  if (list === null) return $('#list').innerHTML = `<div class="card"><p>Sign in with Steam to make and edit Workshop collections.</p><div class="row"><button type="button" class="primary grow0" data-c="signin">${ic('user')} Settings → Accounts</button></div></div>`
+  $('#list').innerHTML = `<div class="card"><div class="row"><button type="button" class="primary grow0" data-c="new">${ic('plus')} New collection</button>
+      <span class="muted small">Opens Steam's form: give it a name (and a picture), save it, then press Close. Set it to Public there so friends can see it.</span></div></div>`
+    + (list.length ? list.map(c => `<div class="card coll" data-coll="${esc(c.id)}"><div class="row"><b class="grow">${esc(c.title)}</b>
+        <button type="button" class="grow0" data-c="items">${ic('package')} Mods</button><button type="button" class="grow0" data-c="copy">${ic('copy')} Copy link</button>
+        <button type="button" class="grow0" data-c="page">${ic('external')} Name, picture, visibility</button></div><div class="citems"></div></div>`).join('')
+      : '<p class="muted">No collections for this game yet.</p>')
+}
+// Mods panel: the collection's items plus your installed mods; ticking one adds it to the collection on Steam, unticking removes it.
+async function collItems(card) {
+  const box = card.querySelector('.citems'); if (box.innerHTML) return box.innerHTML = ''
+  box.innerHTML = '<div class="skel"></div>'
+  const items = await run(() => api.steamCollectionItems(cur.id, card.dataset.coll)); if (!items) return box.innerHTML = ''
+  const inIt = new Set(items.map(m => m.id)), rest = cur.mods.filter(m => !inIt.has(m.id))
+  box.innerHTML = `<p class="muted small">${items.length} in the collection. Tick your installed mods to add them.</p>` + [...items.map(m => [m, true]), ...rest.map(m => [m, false])]
+    .map(([m, on]) => `<label class="check"><input type="checkbox" class="switch" data-cm="${esc(m.id)}" ${on ? 'checked' : ''}> ${esc(m.name)}</label>`).join('')
+}
+$('#list').addEventListener('click', async e => {
+  const t = tab === 'collections' && e.target.closest('[data-c]'); if (!t) return
+  const card = t.closest('[data-coll]'), cid = card?.dataset.coll
+  if (t.dataset.c === 'signin') return openSettings('accounts')
+  if (t.dataset.c === 'new') return openSite('steam', `https://steamcommunity.com/sharedfiles/editcollection/?appid=${cur.game}`)
+  if (t.dataset.c === 'page') return openSite('steam', collLink(cid))
+  if (t.dataset.c === 'copy') return navigator.clipboard.writeText(collLink(cid)).then(() => toast('Copied. Friends paste it in Mod Manager (or open it) and press Install all.'))
+  if (t.dataset.c === 'items') collItems(card)
+})
+$('#list').addEventListener('change', async e => {
+  const c = tab === 'collections' && e.target.dataset.cm; if (!c) return
+  const cid = e.target.closest('[data-coll]').dataset.coll, on = e.target.checked; e.target.disabled = true
+  const ok = await run(() => api.steamCollectionSet(cur.id, cid, c, on).then(() => true)); e.target.disabled = false
+  if (!ok) e.target.checked = !on
+})
 // Live share: are there changes friends don't have yet? Shows the Send update button.
 async function sendBox() {
   const id = cur.id; if (!cur.publish || cur.follow) return
@@ -578,6 +617,8 @@ $('#list').addEventListener('change', async e => {
 document.addEventListener('paste', e => {
   if (e.target.closest?.('input, textarea, [contenteditable=true]') || document.querySelector('dialog[open]')) return
   const text = e.clipboardData.getData('text').trim()
+  // A Steam Workshop link (a friend's collection) in a Steam game profile: open it here, where Install all is.
+  if (cur?.type === 'steam' && /^https:\/\/steamcommunity\.com\/(sharedfiles|workshop)\/filedetails\/\?id=\d+/.test(text)) return e.preventDefault(), openSite('steam', text)
   if (!/^(MM1|gist:)|[#/](import|follow)\/\S|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/i.test(text)) return
   e.preventDefault(); openNew('import'); $('#newForm').elements.code.value = text; importPreview()
 })
@@ -1142,8 +1183,10 @@ function toggleFav(src, el, id) {
 }
 const favList = () => Object.values(favs()[favKey(curSrc())] || {}).filter(m => !$('#q').value || m.title.toLowerCase().includes($('#q').value.toLowerCase()))
 // The site opens in the Browse area as a <webview>; main.js turns its buttons into installs for this profile.
-$('#wsBrowse').onclick = async () => {
-  const part = await run(() => api.siteOpen(cur.id, curSrc() === 'curseforge' ? 'curseforge' : 'steam')); if (!part) return
+$('#wsBrowse').onclick = () => openSite(curSrc() === 'curseforge' ? 'curseforge' : 'steam')
+// start: a Steam page to open instead of the Workshop home (Collections tab).
+async function openSite(kind, start) {
+  const part = await run(() => api.siteOpen(cur.id, kind, start)); if (!part) return
   siteClose()
   const v = document.createElement('webview'), url = e => $('#siteUrl').textContent = e.url
   v.setAttribute('partition', part); v.src = 'about:blank'
