@@ -560,16 +560,34 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       .map(([file, world, t]) => ({ file, world, time: +t, size: fs.statSync(path.join(d, file)).size })).sort((a, b) => b.time - a.time)
   }
   // shortcut: zips in memory (fine for normal worlds up to a few hundred MB), switch to a streaming zip if huge worlds show up.
+  // Zips [name in zip, file on disk] pairs straight to disk in small chunks (a multi-GB world never sits in memory), as .part
+  // until complete: a failed or interrupted backup is deleted and never looks like a good one. Checks free space first.
+  async function zipToFile(to, list) {
+    await fsp.mkdir(path.dirname(to), { recursive: true })
+    const need = list.reduce((n, [, f]) => n + fs.statSync(f).size, 0), st = await fsp.statfs(path.dirname(to)).catch(() => null)
+    if (st && st.bavail * st.bsize < need + 200e6) throw new Error(`Not enough disk space for the backup (needs about ${Math.ceil(need / 1e6)} MB)`)
+    const out = fs.createWriteStream(to + '.part')
+    try {
+      let fail
+      const zip = new Zip((e, chunk, final) => { if (e) fail = e; else { out.write(chunk); if (final) out.end() } })
+      const drain = () => out.writableNeedDrain && new Promise(r => out.once('drain', r))
+      for (const [name, full] of list) {
+        const e = new ZipDeflate(name, { level: 1 }); zip.add(e)
+        for await (const c of fs.createReadStream(full, { highWaterMark: 1 << 20 })) { e.push(c); if (fail) throw fail; await drain() }
+        e.push(new Uint8Array(0), true); if (fail) throw fail; await drain()
+      }
+      zip.end(); await finished(out)
+      await fsp.rename(to + '.part', to)
+    } catch (e) { out.destroy(); await fsp.rm(to + '.part', { force: true }); throw e }
+  }
   async function worldBackup(pid, name, onlyChanged) {
     const p = load(pid), saves = path.join(p.target || '', 'saves')
     if (!fs.existsSync(saves) || !fs.readdirSync(saves).includes(name)) throw new Error('No such world')
     const src = path.join(saves, name), d = path.join(dir(pid), 'world-backups'), mine = worldBackups(pid).filter(b => b.world === name)
-    const files = walk(src)
+    const files = walk(src).filter(f => f !== 'session.lock')
     if (onlyChanged && mine[0] && files.every(f => fs.statSync(path.join(src, f)).mtimeMs <= mine[0].time)) return false
-    fs.mkdirSync(d, { recursive: true })
-    const zip = zipSync(Object.fromEntries(files.filter(f => f !== 'session.lock').map(f => [f, fs.readFileSync(path.join(src, f))])), { level: 1 })
-    fs.writeFileSync(path.join(d, `${name}--${Date.now()}.zip`), zip)
-    for (const old of mine.slice(9)) fs.rmSync(path.join(d, old.file), { force: true })
+    await zipToFile(path.join(d, `${name}--${Date.now()}.zip`), files.map(f => [f, path.join(src, f)]))
+    for (const old of mine.slice(9)) fs.rmSync(path.join(d, old.file), { force: true }) // only once the new one is complete
     return true
   }
   // Minecraft startup time from the game's own log: first line to the main menu (ModernFix's "Game took N seconds"
@@ -832,23 +850,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     const [off, on] = kind === 'bedrock' ? ['save hold\n', 'save resume\n'] : ['save-off\nsave-all flush\n', 'save-on\n']
     if (s?.online) { s.child.stdin.write(off); await new Promise(r => setTimeout(r, 3000)) }
     try {
-      // Streamed one file at a time to disk (multi-GB worlds fit), as .part until complete so a failed backup is never listed.
       const name = `${path.basename(dirs[0]).replace(/[^\w.-]/g, '_')}-${new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19)}.zip`
-      const to = inside(path.join(dir(pid), 'server-backups'), name)
-      await fsp.mkdir(path.dirname(to), { recursive: true })
-      const out = fs.createWriteStream(to + '.part')
-      try {
-        let fail
-        const zip = new Zip((e, chunk, final) => { if (e) fail = e; else { out.write(chunk); if (final) out.end() } })
-        for (const d of dirs) for (const f of walk(path.join(sdir, d))) if (!f.endsWith('session.lock')) {
-          const e = new ZipDeflate(`${d}/${f}`, { level: 1 }); zip.add(e); e.push(await fsp.readFile(path.join(sdir, d, f)), true)
-          if (fail) throw fail
-          if (out.writableNeedDrain) await new Promise(r => out.once('drain', r))
-        }
-        zip.end()
-        await finished(out)
-        await fsp.rename(to + '.part', to)
-      } catch (e) { out.destroy(); await fsp.rm(to + '.part', { force: true }); throw e }
+      await zipToFile(inside(path.join(dir(pid), 'server-backups'), name), dirs.flatMap(d => walk(path.join(sdir, d)).filter(f => !f.endsWith('session.lock')).map(f => [`${d}/${f}`, path.join(sdir, d, f)])))
       return name
     } finally { if (s?.online) s.child.stdin.write(on) }
   }
@@ -2111,9 +2114,10 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     worldBackup: (pid, name) => worldBackup(pid, name, false),
     // Before Play (profile option): every world changed since its last backup.
     backupWorlds: async pid => {
-      const p = load(pid), saves = path.join(p.target || '', 'saves'), done = []
-      for (const w of fs.existsSync(saves) ? fs.readdirSync(saves, { withFileTypes: true }).filter(d => d.isDirectory()) : []) if (await worldBackup(pid, w.name, true)) done.push(w.name)
-      return done
+      const p = load(pid), saves = path.join(p.target || '', 'saves'), done = [], failed = []
+      for (const w of fs.existsSync(saves) ? fs.readdirSync(saves, { withFileTypes: true }).filter(d => d.isDirectory()) : [])
+        await worldBackup(pid, w.name, true).then(ok => ok && done.push(w.name), e => failed.push(`${w.name}: ${e.message}`)) // one bad world doesn't stop the rest
+      return { done, failed }
     },
     worldRestore: (pid, file) => {
       const p = load(pid), b = worldBackups(pid).find(x => x.file === file)

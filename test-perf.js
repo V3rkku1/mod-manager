@@ -24,6 +24,20 @@ const put = (f, d) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.w
   assert.deepEqual(Object.keys(z).sort(), ['world/level.dat', 'world/region/r.0.0.mca']); assert.equal(z['world/region/r.0.0.mca'].length, 3e6)
   assert(!fs.readdirSync(path.join(data, 'profiles', p.id, 'server-backups')).some(f => f.endsWith('.part')))
 
+  // Back up worlds before Play: streamed, complete zips only, unchanged worlds skipped, one bad world doesn't stop the rest.
+  await core.updateProfile(p.id, { target: path.join(tmp, 'mcdir') })
+  const sv = path.join(tmp, 'mcdir/saves')
+  put(path.join(sv, 'Big/region/r.0.0.mca'), Buffer.alloc(20e6, 5)); put(path.join(sv, 'Big/level.dat'), 'x'); put(path.join(sv, 'Big/session.lock'), 'l')
+  put(path.join(sv, 'Small/level.dat'), 'y')
+  let r = await core.backupWorlds(p.id)
+  assert.deepEqual([r.done.sort(), r.failed], [['Big', 'Small'], []])
+  const wb = path.join(data, 'profiles', p.id, 'world-backups'), bigZip = fs.readdirSync(wb).find(f => f.startsWith('Big--'))
+  const bz = unzipSync(fs.readFileSync(path.join(wb, bigZip)))
+  assert.deepEqual(Object.keys(bz).sort(), ['level.dat', 'region/r.0.0.mca']); assert.equal(bz['region/r.0.0.mca'].length, 20e6)
+  assert(!fs.readdirSync(wb).some(f => f.endsWith('.part')), 'no half-written backups')
+  await new Promise(r => setTimeout(r, 20))
+  assert.deepEqual((await core.backupWorlds(p.id)).done, [], 'unchanged worlds skipped')
+
   // Queues: a slow call in one profile doesn't block another; a settings change waits for both.
   const q = await core.createProfile({ name: 'Q', type: 'modrinth', mc: { version: '1.21.1', loader: 'fabric' } })
   const realFetch = global.fetch; let release; global.fetch = async () => { if (!release) await new Promise(r => release = r); return new Response('[]') }

@@ -577,8 +577,9 @@ async function startGame(id, quick = {}) {
   }
   if (p.backupWorlds) {
     status[id] = 'Backing up worlds…'; playButton()
-    const done = await api.backupWorlds(id).catch(e => (toast(`World backup failed: ${e.message}`, true), []))
-    if (done.length) toast(`Backed up ${done.join(', ')}`)
+    const r = await api.backupWorlds(id).catch(e => ({ done: [], failed: [e.message] }))
+    if (r.done.length) toast(`Backed up ${r.done.join(', ')}`)
+    if (r.failed.length && !confirm(`World backup failed: ${r.failed.join('; ')}\n\nPlay anyway?`)) { delete status[id]; return playButton() }
   }
   status[id] = 'Preparing…'; playButton()
   try {
