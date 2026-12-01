@@ -207,7 +207,10 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   fs.mkdirSync(root, { recursive: true })
   const mcl = MC(path.join(root, '..', 'minecraft'))
   const settingsFile = path.join(root, '..', 'settings.json')
-  const memFor = p => +p.launch?.maxMem || +settings().launch?.maxMem || autoMem(p) // yours, else the app's default, else automatic
+  // Yours, else the app's default, else automatic; never above 75% of the PC's RAM (more starves Windows, and Prism warns
+  // about memory on every launch when the setting nears the PC's total, e.g. 7 GB on an 8 GB PC).
+  const memCap = () => Math.max(1024, Math.floor(os.totalmem() / 1048576 * 0.75 / 512) * 512)
+  const memFor = p => Math.min(+p.launch?.maxMem || +settings().launch?.maxMem || autoMem(p), memCap())
   const trash = path.join(root, '..', 'trash')
   fs.promises.rm(trash, { recursive: true, force: true }).catch(() => {}) // leftovers of a delete the app was closed during
   const settings = () => { try { return JSON.parse(fs.readFileSync(settingsFile, 'utf8')) } catch { return {} } }
@@ -2124,7 +2127,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
           ...(uid && lv ? [{ uid, version: lv }] : [])] }, null, 1))
         const mem = memFor(p)
         writeAtomic(path.join(inst, 'instance.cfg'), ['[General]', 'ConfigVersion=1.2', 'InstanceType=OneSix', `name=${p.name.replace(/[\r\n]/g, ' ')}`, 'iconKey=default',
-          'OverrideConsole=true', 'ShowConsole=false', 'AutoCloseConsole=true', 'ShowConsoleOnError=true', 'OverrideMemory=true', `MaxMemAlloc=${+mem || 4096}`, ''].join('\n'))
+          'OverrideConsole=true', 'ShowConsole=false', 'AutoCloseConsole=true', 'ShowConsoleOnError=true', 'OverrideMemory=true', `MaxMemAlloc=${+mem || 4096}`,
+          `MinMemAlloc=${Math.min(+p.launch?.minMem || 512, +mem || 4096)}`, ''].join('\n')) // Prism's own minimum could be above ours: set both
         if (me.stopped) throw new Error('Stopped')
         const child = me.child = spawn(pr.exe, [...pr.args, '--launch', id, ...(quick.server ? ['--server', quick.server] : quick.world ? ['--world', quick.world] : [])], { stdio: 'ignore', detached: process.platform !== 'win32' }) // own process group so Stop ends the game too
         delete me.preparing

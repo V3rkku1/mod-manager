@@ -1042,7 +1042,7 @@ async function showOptions() {
   const size = o.fullscreen ? 'full' : o.width ? `${o.width}x${o.height || 480}` : '', sizes = { ...SIZES, ...(size in SIZES ? {} : { [size]: size.replace('x', ' × ') }) }
   const custom = o.java && !javas.some(j => j.path === o.java), adv = ['minMem', 'jvmArgs', 'env', 'preLaunch', 'wrapper', 'postExit'].some(k => o[k])
   $('#list').innerHTML = `<form class="opts" id="optsForm">
-    <label>MEMORY <span id="memOut" class="muted">${memText(+o.maxMem)}</span><input name="maxMem" type="range" min="0" max="${Math.max(2048, ram - 1024)}" step="512" value="${+o.maxMem || 0}"></label>
+    <label>MEMORY <span id="memOut" class="muted">${memText(+o.maxMem)}</span><input name="maxMem" type="range" min="0" max="${Math.max(2048, Math.floor(ram * 0.75 / 512) * 512)}" step="512" value="${+o.maxMem || 0}"></label>
     <div class="row"><label>WINDOW<select name="size">${Object.entries(sizes).map(([k, l]) => `<option value="${k}" ${k === size ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <label>JAVA <select id="javaPick"><option value="">Automatic (recommended)</option>${javas.map(j => `<option value="${esc(j.path)}" ${o.java === j.path ? 'selected' : ''} title="${esc(j.path)}">${esc(j.label)}</option>`).join('')}<option value="custom" ${custom ? 'selected' : ''}>Custom path…</option></select>
       <input name="java" value="${esc(o.java || '')}" placeholder="Path to java / javaw.exe" ${custom ? '' : 'hidden'}></label></div>
