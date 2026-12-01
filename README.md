@@ -15,7 +15,7 @@ The installed app checks GitHub Releases on start and every hour, downloads new 
 ## Release a new version
 
 1. Bump `version` in `package.json`.
-2. Commit and push, then either push a tag (`git tag v0.4.0 && git push origin v0.4.0`) or run **Actions → Build → Run workflow**.
+2. Commit and push to the default branch: a version with no release yet is released automatically. (A `v*` tag or **Actions → Build → Run workflow** also works.)
 
 GitHub Actions builds the Windows installer + portable exe and publishes the release. Everyone on the installer build gets it automatically.
 

@@ -30,20 +30,26 @@ jobs:
             dist/latest*.yml
           if-no-files-found: error
 
-  # Runs on a v* tag push, or manually (Actions → Build → Run workflow), tagging v<package.json version>.
+  # Runs on a v* tag push, manually (Actions → Build → Run workflow), or on a push to the default branch whose
+  # package.json version has no release yet; tags v<package.json version>.
   release:
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - id: v
-        run: echo "tag=v$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v4
+        run: |
+          tag=v$(node -p "require('./package.json').version")
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.ref_type }}" = branch ] && [ "${{ github.event_name }}" = push ] && git ls-remote --exit-code --tags origin "$tag" >/dev/null; then echo "skip=1" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.v.outputs.skip != '1'
+        uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
+      - if: steps.v.outputs.skip != '1'
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.v.outputs.tag }}
           target_commitish: ${{ github.sha }}
