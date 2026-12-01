@@ -1,9 +1,5 @@
-## What's new in 0.28.1
+## What's new in 0.28.2
 
-**Friends**
-- Friend requests now arrive: your friend sees them under Friends → Pending with Accept / Ignore, no need to type your name back.
-- Group invites reach friends even if they haven't added you yet.
-- Both of you need this version, and your friend must have signed in to GitHub in Mod Manager once.
-
-**Faster**
-- Switching from Installed to Browse is instant: results show at once and refresh in the background.
+**Marketplace**
+- Joining a group no longer fails with "… is not in the marketplace": when the exact build a friend installed has been replaced by a newer one, you get the newest build.
+- Files that are not mods (like a ProjectE `-api` jar) no longer show up in the marketplace.
