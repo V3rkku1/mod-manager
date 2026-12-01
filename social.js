@@ -46,6 +46,20 @@ module.exports = getToken => {
     share: (pid, code) => write(`mm-share-${pid}.txt`, code, 'Mod Manager: shared mod list'),
     me, user: n => json(`${GH}/users/${q(n)}`, h()),
     presence: u => read(u, PRESENCE), setPresence: d => write(PRESENCE, d, 'Mod Manager: online status'),
+    // Friend requests and group invites: a comment on the person's status gist, their mailbox. GitHub records who wrote it,
+    // so a request can't claim to be from someone else, and it arrives even if they haven't added you yet.
+    hasMailbox: async () => !!await gistId(await me(), PRESENCE),
+    notify: async (u, data) => {
+      const id = await gistId(u, PRESENCE)
+      if (!id) throw new Error(`${u} hasn't signed in to GitHub in Mod Manager yet, so the request can't reach them`)
+      await json(`${GH}/gists/${q(id)}/comments`, h(), { method: 'POST', body: JSON.stringify({ body: 'mm:' + JSON.stringify(data) }) })
+    },
+    inbox: async () => {
+      const id = await gistId(await me(), PRESENCE); if (!id) return []
+      const n = (await json(`${GH}/gists/${q(id)}`, h())).comments || 0; if (!n) return []
+      const list = await json(`${GH}/gists/${q(id)}/comments?per_page=100&page=${Math.ceil(n / 100)}`, h()) // the newest 100
+      return list.flatMap(c => { try { if (!c.body?.startsWith('mm:') || !USER.test(c.user?.login || '')) return []; const d = JSON.parse(c.body.slice(3)); return d && typeof d === 'object' ? [{ ...d, from: c.user.login, t: Date.parse(c.created_at) || 0 }] : [] } catch { return [] } })
+    },
     group: (u, id) => read(u, groupFile(id)), setGroup: (id, d) => write(groupFile(id), d, `Mod Manager group: ${d.n}`),
   }
 }
