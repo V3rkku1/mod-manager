@@ -11,7 +11,7 @@ const Social = require('./social')
 
 const TS = 'https://thunderstore.io', MR = 'https://api.modrinth.com/v2'
 // GitHub OAuth App (device flow) for "Sign in with GitHub": its public Client ID, no secret. Empty = manual token only.
-const GH_CLIENT_ID = process.env.MM_GITHUB_CLIENT_ID || ''
+const GH_CLIENT_ID = process.env.MM_GITHUB_CLIENT_ID || 'Ov23liNhveRh6UJlNsFE'
 // Which sites each profile type can install from; first is the default.
 const SOURCES = { steam: ['workshop'], modio: ['modio'], thunderstore: ['thunderstore'], modrinth: ['modrinth', 'curseforge', 'github'], curseforge: ['curseforge'], nexus: ['nexus'], gamebanana: ['gamebanana'], terraria: ['workshop'] }
 const ID = { thunderstore: /^[\w.-]+-\w+$/, modrinth: /^\w+$/, curseforge: /^\d+$/, nexus: /^\d+$/, gamebanana: /^\d+$/, workshop: /^\d+$/, modio: /^\d+$/, github: /^[\w.+-]+$/ }
