@@ -1212,6 +1212,19 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       return ids.map(id => { const m = mine.get(id) || other.get(id) || { id, name: `Item ${id}` }; return { id, name: m.name, icon: m.icon } })
     },
     steamCollectionSet: (pid, cid, mid, on) => steamWeb.collectionSet(cid, mid, !!on),
+    // Puts every Workshop mod of this profile into the collection (and with exact, takes out the ones the profile doesn't have).
+    steamCollectionFill: async (pid, cid, exact) => {
+      const p = load(pid), have = new Set(await steamWeb.collectionItems(cid)), mine = p.mods.filter(m => m.src !== 'local').map(m => m.id), out = { added: 0, removed: 0, failed: [] }
+      const todo = [...mine.filter(id => !have.has(id)).map(id => [id, true]), ...(exact ? [...have].filter(id => !mine.includes(id)).map(id => [id, false]) : [])]
+      for (const [id, on] of todo) await steamWeb.collectionSet(cid, id, on).then(() => out[on ? 'added' : 'removed']++, e => out.failed.push(`${id}: ${e.message}`))
+      return out
+    },
+    // Subscribes this profile to every item of a collection it doesn't have yet (any public collection, e.g. a friend's).
+    steamCollectionInstall: async (pid, cid) => {
+      const ids = await steamWeb.collectionItems(cid), failed = []
+      for (const id of ids) if (!load(pid).mods.some(m => m.id === id)) await install(pid, 'workshop', id, undefined, undefined, false).catch(e => failed.push(`${id}: ${e.message}`))
+      return { profile: load(pid), failed }
+    },
     importSteam: async pid => {
       const p = load(pid)
       const synced = await steamSync(pid) // signed in: the account's real subscription list

@@ -149,7 +149,7 @@ const row = (m, needs) => {
   <div class="body"><div class="top"><b>${esc(m.name)}</b><span class="tag">${esc(m.version)}</span>
   ${src === 'local' ? '<span class="tag">Local file</span>' : cur.type === 'modrinth' ? `<span class="tag src ${src}">${SRC[src]}</span>` : ''}${m.pack ? '<span class="tag pack">Modpack</span>' : ''}
   ${up ? `<span class="tag upd">→ ${esc(up.version ?? up)}</span>` : ''}${steamTag(m)}${m.pinned ? `<span class="tag">${ic('key', 'i sm')} Pinned</span>` : ''}${((by) => by && social.me && by !== social.me ? `<span class="tag" title="Last changed by ${esc(by)}">${ic('user', 'i sm')} ${esc(by)}</span>` : '')(cur.shared?.state?.mods?.[m.id]?.by)}</div>
-  <p>${m.note ? `📝 ${esc(m.note)} · ` : ''}${parents.length ? `Needed by ${esc(parents.join(', '))} · ` : m.deps?.length ? `Uses ${m.deps.length} dependenc${m.deps.length === 1 ? 'y' : 'ies'} · ` : ''}${m.files.length} file${m.files.length === 1 ? '' : 's'}</p></div>
+  <p>${m.note ? `📝 ${esc(m.note)} · ` : ''}${parents.length ? `Needed by ${esc(parents.join(', '))} · ` : m.deps?.length ? `Uses ${m.deps.length} dependenc${m.deps.length === 1 ? 'y' : 'ies'} · ` : ''}${m.steam ? (m.size ? gb(m.size) : 'Steam Workshop') : `${m.files.length} file${m.files.length === 1 ? '' : 's'}`}</p></div>
   <div class="actions">
     ${up ? `<button class="icon" data-act="changes" title="What's new">${ic('file')}</button><button class="upd" data-act="update">${ic('up')} Update</button>` : ''}
     ${m.pack ? `<button class="icon" data-act="split" title="Show the mods in this pack separately">${ic('package')}</button>` : ''}
@@ -591,6 +591,8 @@ async function showShare() {
       ${cur.follow ? `<p class="muted small">This pack follows ${esc(cur.follow.owner || 'a friend')}: only they can change it. Friends you send the link follow them too.</p>`
         : `<label class="check"><input type="checkbox" class="switch" id="liveToggle" ${cur.publish ? 'checked' : ''}> <span title="Press Send update when your changes are ready; friends press Sync to get them. Needs a GitHub token.">Keep friends up to date</span></label>
           ${cur.publish ? '<div id="sendBox"></div>' : ''}`}</section>
+    ${cur.type === 'steam' ? `<section class="card"><div class="chead">${ic('package')}<div><h3>Steam collection</h3><p class="muted small">For friends without Mod Manager: they subscribe in Steam.</p></div></div>
+      <div class="row"><button type="button" class="grow0" id="toColl">${ic('package')} Make or fill a collection</button></div></section>` : ''}
     <section class="card" id="gcard"><div class="skel"></div></section>
     <details class="card more"><summary>More ways to share</summary>
       ${shareBox('code', 'Mod list code', 'short text code to paste in + → Import', code)}
@@ -607,21 +609,24 @@ async function showCollections() {
   const list = await api.steamCollections(id).catch(e => (toast(e.message, true), []))
   if (cur?.id !== id || tab !== 'collections') return
   if (list === null) return $('#list').innerHTML = `<div class="card"><p>Sign in with Steam to make and edit Workshop collections.</p><div class="row"><button type="button" class="primary grow0" data-c="signin">${ic('user')} Settings → Accounts</button></div></div>`
-  $('#list').innerHTML = `<div class="card"><div class="row"><button type="button" class="primary grow0" data-c="new">${ic('plus')} New collection</button>
-      <span class="muted small">Opens Steam's form: give it a name (and a picture), save it, then press Close. Set it to Public there so friends can see it.</span></div></div>`
-    + (list.length ? list.map(c => `<div class="card coll" data-coll="${esc(c.id)}"><div class="row"><b class="grow">${esc(c.title)}</b>
-        <button type="button" class="grow0" data-c="items">${ic('package')} Mods</button><button type="button" class="grow0" data-c="copy">${ic('copy')} Copy link</button>
-        <button type="button" class="grow0" data-c="page">${ic('external')} Name, picture, visibility</button></div><div class="citems"></div></div>`).join('')
+  $('#list').innerHTML = `<div class="card"><div class="row mid"><button type="button" class="primary grow0" data-c="new" title="Opens Steam's form: name it, save, then press Close. Set it to Public so friends can see it.">${ic('plus')} New collection</button>
+      <span class="muted small">Paste a friend's collection link anywhere to install it.</span></div></div>`
+    + (list.length ? list.map(c => `<div class="card coll" data-coll="${esc(c.id)}"><div class="row mid"><b class="grow">${esc(c.title)}</b>
+        <button type="button" class="grow0" data-c="items">${ic('package')} Mods</button><button type="button" class="grow0 icon" data-c="copy" title="Copy link for friends">${ic('copy')}</button>
+        <button type="button" class="grow0 icon" data-c="page" title="Name, picture, visibility (on Steam)">${ic('pencil')}</button></div><div class="citems"></div></div>`).join('')
       : '<p class="muted">No collections for this game yet.</p>')
 }
 // Mods panel: the collection's items plus your installed mods; ticking one adds it to the collection on Steam, unticking removes it.
-async function collItems(card) {
-  const box = card.querySelector('.citems'); if (box.innerHTML) return box.innerHTML = ''
+async function collItems(card, reload) {
+  const box = card.querySelector('.citems'); if (box.innerHTML && !reload) return box.innerHTML = ''
   box.innerHTML = '<div class="skel"></div>'
   const items = await run(() => api.steamCollectionItems(cur.id, card.dataset.coll)); if (!items) return box.innerHTML = ''
-  const inIt = new Set(items.map(m => m.id)), rest = cur.mods.filter(m => !inIt.has(m.id))
-  box.innerHTML = `<p class="muted small">${items.length} in the collection. Tick your installed mods to add them.</p>` + [...items.map(m => [m, true]), ...rest.map(m => [m, false])]
-    .map(([m, on]) => `<label class="check"><input type="checkbox" class="switch" data-cm="${esc(m.id)}" ${on ? 'checked' : ''}> ${esc(m.name)}</label>`).join('')
+  const inIt = new Set(items.map(m => m.id)), mine = new Set(cur.mods.map(m => m.id)), rest = cur.mods.filter(m => m.src !== 'local' && !inIt.has(m.id)), missing = items.filter(m => !mine.has(m.id)).length
+  const row = (m, on) => `<label class="check"><input type="checkbox" class="switch" data-cm="${esc(m.id)}" ${on ? 'checked' : ''}>${m.icon ? `<img src="${esc(m.icon)}" alt="">` : '<span class="noicon"></span>'} ${esc(m.name)}${mine.has(m.id) ? '' : ' <span class="tag">not installed</span>'}</label>`
+  box.innerHTML = `<div class="row">${rest.length ? `<button type="button" class="grow0 primary" data-c="fill">${ic('plus')} Add my ${rest.length} mod${rest.length === 1 ? '' : 's'}</button>` : ''}
+      ${missing ? `<button type="button" class="grow0" data-c="install">${ic('download')} Install ${missing} missing</button>` : ''}
+      ${rest.length || items.some(m => !mine.has(m.id)) ? `<button type="button" class="grow0" data-c="exact" title="Adds your mods and takes out the ones you don't have">${ic('refresh')} Match my mods</button>` : `<span class="muted small">${ic('check', 'i sm')} Same mods as this profile</span>`}</div>`
+    + items.map(m => row(m, true)).join('') + rest.map(m => row(m, false)).join('')
 }
 $('#list').addEventListener('click', async e => {
   const t = tab === 'collections' && e.target.closest('[data-c]'); if (!t) return
@@ -629,8 +634,21 @@ $('#list').addEventListener('click', async e => {
   if (t.dataset.c === 'signin') return openSettings('accounts')
   if (t.dataset.c === 'new') return openSite('steam', `https://steamcommunity.com/sharedfiles/editcollection/?appid=${cur.game}`)
   if (t.dataset.c === 'page') return openSite('steam', collLink(cid))
-  if (t.dataset.c === 'copy') return navigator.clipboard.writeText(collLink(cid)).then(() => toast('Copied. Friends paste it in Mod Manager (or open it) and press Install all.'))
-  if (t.dataset.c === 'items') collItems(card)
+  if (t.dataset.c === 'copy') return navigator.clipboard.writeText(collLink(cid)).then(() => toast('Copied. Friends paste it in Mod Manager and press Install all.'))
+  if (t.dataset.c === 'items') return collItems(card)
+  if (t.dataset.c === 'exact' && !confirm('Make this collection exactly this profile\'s mods? Items you don\'t have are taken out of it.')) return
+  if (['fill', 'exact'].includes(t.dataset.c)) {
+    t.disabled = true
+    const r = await run(() => api.steamCollectionFill(cur.id, cid, t.dataset.c === 'exact'))
+    if (r) toast(`${r.added} added${r.removed ? `, ${r.removed} taken out` : ''}${r.failed.length ? ` · ${r.failed.length} failed: ${r.failed[0]}` : ''}`, !!r.failed.length)
+    return collItems(card, true)
+  }
+  if (t.dataset.c === 'install') {
+    t.disabled = true
+    const r = await run(() => api.steamCollectionInstall(cur.id, cid))
+    if (r) setProfile(r.profile), toast(r.failed.length ? `${r.failed.length} failed: ${r.failed[0]}` : 'Subscribed: Steam downloads them', !!r.failed.length)
+    return collItems(card, true)
+  }
 })
 $('#list').addEventListener('change', async e => {
   const c = tab === 'collections' && e.target.dataset.cm; if (!c) return
@@ -665,6 +683,7 @@ document.addEventListener('paste', e => {
 $('#list').addEventListener('click', async e => {
   const t = tab === 'share' && e.target.closest('button'); if (!t) return
   const id = cur.id
+  if (t.id === 'toColl') return tab = 'collections', render()
   if (t.dataset.copy) return navigator.clipboard.writeText($('#' + t.dataset.copy).value).then(() => toast('Copied — paste it to your friends'))
   if (t.id === 'sendUpd') { t.disabled = true; t.lastChild.textContent = ' Sending…'; const p = await run(() => api.publish(id)); if (p) setProfile(p), toast('Sent: your friends get a Sync button'); return showShare() }
   if (t.id === 'makeR2') { t.disabled = true; const key = await run(() => api.exportR2(id)); t.disabled = false; if (key) $('#r2code').value = key, t.hidden = true, $('[data-copy=r2code]').hidden = false; return }
