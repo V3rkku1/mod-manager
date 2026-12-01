@@ -240,10 +240,13 @@
         <div id="login" hidden><p>Go to <a id="loginUrl" data-href=""></a> and enter</p><div class="codebox"><input id="loginCode" readonly><button type="button" class="primary" data-copy-login><svg class="i"><use href="#i-copy"/></svg> Copy</button></div><p class="muted small">Waiting for you to sign in…</p></div>
         <button type="button" id="addAcct"><svg class="i"><use href="#i-user"/></svg> Add Microsoft account</button>
         <p class="muted small">Not needed if you play with Prism Launcher or the official launcher (Minecraft section).</p>
+        <h3>GITHUB (FRIENDS, GROUPS, SHORT LINKS)</h3>
+        <div id="ghBox"></div>
         <h3>SERVER ADDRESS (PLAYIT.GG)</h3>
         <div id="pitBox"></div>
         <p class="muted small">Optional: a stable address for your servers, plus Bedrock and voice chat.</p>
         <details class="adv"><summary>Advanced</summary>
+        <label>GITHUB TOKEN <span class="muted">(instead of signing in)</span><input name="githubToken" type="password" autocomplete="off" placeholder="Token with gist access"><a class="muted small" data-href="https://github.com/settings/tokens/new?scopes=gist&description=Mod%20Manager">Create one</a></label>
           <label>MICROSOFT CLIENT ID<input name="msClientId" autocomplete="off" placeholder="Azure app ID approved for Minecraft">
             <a class="muted small" data-href="https://help.minecraft.net/hc/en-us/articles/16254801392141">How to get one</a></label>
         </details>
@@ -267,7 +270,6 @@
         <label>CURSEFORGE KEY<input name="curseforgeKey" type="password" autocomplete="off" placeholder="Free key"><a class="muted small" data-href="https://console.curseforge.com/">Get one at console.curseforge.com</a></label>
         <label>NEXUS MODS KEY<input name="nexusKey" type="password" autocomplete="off" placeholder="Your key"><a class="muted small" data-href="https://www.nexusmods.com/users/myaccount?tab=api">Account → API access</a></label>
         <label>MOD.IO KEY<input name="modioKey" type="password" autocomplete="off" placeholder="Free key"><a class="muted small" data-href="https://mod.io/me/access">Get one at mod.io/me/access</a></label>
-        <label>GITHUB TOKEN <span class="muted">(sharing with friends)</span><input name="githubToken" type="password" autocomplete="off" placeholder="Token with gist access"><a class="muted small" data-href="https://github.com/settings/tokens/new?scopes=gist&description=Mod%20Manager">Create one</a></label>
         <details class="adv"><summary>Advanced</summary>
           <label>MODRINTH TOKEN <span class="muted">(for Following)</span><input name="modrinthToken" type="password" autocomplete="off" placeholder="Personal access token"><a class="muted small" data-href="https://modrinth.com/settings/pats">modrinth.com/settings/pats</a></label>
           <label class="check"><input type="checkbox" name="nxmHandler" class="switch"> Open Nexus "Mod Manager Download" buttons here</label>

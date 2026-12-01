@@ -15,10 +15,10 @@ module.exports = getToken => {
   const ids = {}, logins = {} // gist ids by "user/file", login by token
   const h = () => {
     const t = getToken()
-    if (!t) throw new Error('Add a GitHub token (gist scope) in Settings → Mod sites to use friends and groups')
+    if (!t) throw new Error('Sign in with GitHub in Settings → Accounts to use friends and groups')
     return { authorization: `Bearer ${t}`, accept: 'application/vnd.github+json', 'content-type': 'application/json' }
   }
-  const me = async () => logins[getToken()] ||= (await json(`${GH}/user`, h()).catch(e => Promise.reject(e.status === 401 ? new Error('GitHub rejected your token. Check it in Settings → Mod sites (it needs gist access).') : e))).login
+  const me = async () => logins[getToken()] ||= (await json(`${GH}/user`, h()).catch(e => Promise.reject(e.status === 401 ? new Error('GitHub rejected your sign-in. Sign in again in Settings → Accounts.') : e))).login
   const key = (u, f) => `${u}/${f}`.toLowerCase()
   // shortcut: looks at a user's newest 100 gists; page through them if someone keeps more.
   // Not found is remembered for a minute (a friend without Mod Manager status cost one lookup per friend list load).

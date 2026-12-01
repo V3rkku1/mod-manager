@@ -10,6 +10,8 @@ const crypto = require('crypto')
 const Social = require('./social')
 
 const TS = 'https://thunderstore.io', MR = 'https://api.modrinth.com/v2'
+// GitHub OAuth App (device flow) for "Sign in with GitHub": its public Client ID, no secret. Empty = manual token only.
+const GH_CLIENT_ID = process.env.MM_GITHUB_CLIENT_ID || ''
 // Which sites each profile type can install from; first is the default.
 const SOURCES = { steam: ['workshop'], modio: ['modio'], thunderstore: ['thunderstore'], modrinth: ['modrinth', 'curseforge', 'github'], curseforge: ['curseforge'], nexus: ['nexus'], gamebanana: ['gamebanana'], terraria: ['workshop'] }
 const ID = { thunderstore: /^[\w.-]+-\w+$/, modrinth: /^\w+$/, curseforge: /^\d+$/, nexus: /^\d+$/, gamebanana: /^\d+$/, workshop: /^\d+$/, modio: /^\d+$/, github: /^[\w.+-]+$/ }
@@ -675,6 +677,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     } finally { delete inGroupSync[pid] }
   }
   const presenceCache = {}
+  let ghDevice = null
   const member = async (u, del) => ({ [u]: { t: Date.now(), by: await social.me(), ...(del ? { del: true } : {}) } })
   async function presenceTick() {
     const s = settings()
@@ -1174,7 +1177,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const parallel = ['listProfiles', 'games', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
     'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'conflicts', 'orphans', 'serverStatus', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning',
     'serverProps', 'serverPlayers', 'playerAction', 'backups', 'backup', 'pluginSearch', 'shareLog', 'diagnostics', 'sha1Url', 'playitStatus', 'playitLinkStart', 'playitLinkFinish', 'syncStatus', 'snapshots', 'changelog', 'setupStatus', 'playOfficial', 'playPrism', 'watchGame', 'playCustom', 'loadOrder', 'collections', 'collectionMods', 'endorse', 'runTool', 'diskUsage', 'friends', 'presenceTick',
-    'accounts', 'loginStart', 'loginFinish', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending', 'steamCollections', 'steamCollectionItems', 'steamState', 'diskOverview']
+    'githubStatus', 'githubLogin', 'githubLoginFinish', 'githubLogout', 'accounts', 'loginStart', 'loginFinish', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending', 'steamCollections', 'steamCollectionItems', 'steamState', 'diskOverview']
 
   return Object.fromEntries(Object.entries({
     // A damaged profile.json is skipped instead of breaking the whole list.
@@ -1477,6 +1480,30 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         invites: ps.flatMap((x, i) => [].concat(x?.invites || []).filter(v => lc(v?.to) === lc(me) && /^[0-9a-f]{12}$/.test(v.group) && !mine.has(v.group) && !(s.ignoredInvites || []).includes(v.group))
           .map(v => ({ from: list[i], group: v.group, name: String(v.name || 'Group').slice(0, 40) }))) }
     },
+    // Sign in with GitHub (device flow): githubLogin gives a code to enter on github.com/login/device,
+    // githubLoginFinish waits until it is approved and saves the token (gist access: friends, groups, short links).
+    githubStatus: async () => settings().githubToken ? { signedIn: true, login: await social.me().catch(() => null), app: !!GH_CLIENT_ID } : { signedIn: false, app: !!GH_CLIENT_ID },
+    githubLogin: async () => {
+      if (!GH_CLIENT_ID) throw new Error('Sign in with GitHub is not set up in this version: paste a token under Advanced instead')
+      const r = await json('https://github.com/login/device/code', { accept: 'application/json', 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ client_id: GH_CLIENT_ID, scope: 'gist' }) })
+      ghDevice = { code: r.device_code, every: (r.interval || 5) * 1000, until: Date.now() + (r.expires_in || 900) * 1000 }
+      return { code: r.user_code, url: r.verification_uri }
+    },
+    githubLoginFinish: async () => {
+      const d = ghDevice; if (!d) throw new Error('Press Sign in with GitHub first')
+      while (Date.now() < d.until && ghDevice === d) {
+        await new Promise(r => setTimeout(r, d.every))
+        const r = await json('https://github.com/login/oauth/access_token', { accept: 'application/json', 'content-type': 'application/json' },
+          { method: 'POST', body: JSON.stringify({ client_id: GH_CLIENT_ID, device_code: d.code, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' }) }).catch(() => ({}))
+        if (r.access_token) { ghDevice = null; setSettingsRaw({ githubToken: r.access_token }); presenceTick().catch(() => {}); return social.me() }
+        if (r.error === 'slow_down') d.every += 5000
+        else if (r.error === 'access_denied') throw new Error('Sign-in was cancelled on GitHub')
+        else if (r.error === 'expired_token') break
+      }
+      if (ghDevice !== d) return null // a newer sign-in started
+      throw new Error('The code expired: press Sign in with GitHub again')
+    },
+    githubLogout: () => { ghDevice = null; setSettingsRaw({ githubToken: '' }); return true },
     friendAdd: async name => {
       const u = (await social.user(String(name).trim().replace(/^@/, ''))).login, list = settings().friends || []
       if (!list.some(x => x.toLowerCase() === u.toLowerCase())) setSettingsRaw({ friends: [...list, u].slice(0, 200) }), presenceTick().catch(() => {})

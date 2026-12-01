@@ -715,7 +715,7 @@ $('#list').addEventListener('click', async e => {
   if (t.dataset.gkick && confirm(`Remove ${t.dataset.gkick} from the group? Their copy stops syncing.`)) { const r = await run(() => api.groupKick(id, t.dataset.gkick)); if (r) groupResult(r); return groupCard() }
   if (t.dataset.ginvite) { t.disabled = true; t.textContent = 'Inviting…'; const r = await run(() => api.groupInvite(id, t.dataset.ginvite)); if (r) groupResult(r), toast(`Invited ${t.dataset.ginvite}. They see it under Friends within a couple of minutes.`); return groupCard() }
   if (t.id === 'gFriends') return ftab = 'add', openFriends()
-  if (t.id === 'gSettings') return openSettings('sites')
+  if (t.id === 'gSettings') return openSettings('accounts')
 })
 
 // Settings (+ live preview of appearance; Cancel reverts)
@@ -737,7 +737,7 @@ async function openSettings(section = 'general') {
   el.githubToken.value = s.githubToken || ''; el.modrinthToken.value = s.modrinthToken || ''; el.maxMem.value = s.launch?.maxMem || ''
   el.theme.value = look.theme; el.density.value = look.density; el.scale.value = look.scale; el.motion.checked = look.motion; el.descs.checked = look.descs
   el.accent.value = look.accent; $('#accentPick').value = look.accent; $('#scaleOut').textContent = look.scale + '%'
-  $('#login').hidden = true; showAccounts(); showPlayit(); showSteam(); lookSaved = false
+  $('#login').hidden = true; showAccounts(); showPlayit(); showSteam(); showGithub(); lookSaved = false
   setSection(section); $('#settingsDlg').showModal(); if (section === 'setup') showSetup()
 }
 // Settings > App > Disk space: what uses space across all profiles, with cleanup buttons.
@@ -1226,6 +1226,26 @@ $('#snapshots').onchange = loadVersions
 
 api.running?.().then(r => { running = new Set(r); playButton() })
 
+// Settings > Accounts > GitHub: Sign in (device flow: copy the code, approve on github.com, the token arrives by itself), Sign out.
+async function showGithub() {
+  const s = await api.githubStatus().catch(() => ({ signedIn: false }))
+  $('#settingsForm').elements.githubToken.value = (await api.getSettings()).githubToken || '' // Save must not put an old token back
+  $('#ghBox').innerHTML = s.signedIn
+    ? `<div class="steamacct">${s.login ? `<img src="${avatarOf(s.login)}" alt="">` : ''}<div><b>${esc(s.login || 'GitHub')}</b><p class="muted small">${s.login ? 'Connected' : "Connected, but GitHub didn't answer (check the token)"}</p></div><button type="button" id="ghOut">Sign out</button></div>`
+    : s.app ? `<button type="button" class="primary" id="ghIn">${ic('user')} Sign in with GitHub</button>` : '<p class="muted small">Paste a token under Advanced.</p>'
+}
+$('#ghBox').onclick = async e => {
+  if (e.target.closest('#ghOut') && confirm('Sign out of GitHub in Mod Manager? Friends and groups stop syncing.')) { await api.githubLogout(); return showGithub() }
+  if (!e.target.closest('#ghIn')) return
+  const d = await run(() => api.githubLogin()); if (!d) return
+  navigator.clipboard.writeText(d.code).catch(() => {}); api.openExternal(d.url)
+  $('#ghBox').innerHTML = `<p>Enter this code on <a data-href="${esc(d.url)}">${esc(d.url.replace(/^https:\/\//, ''))}</a> (it's copied, the page is open):</p>
+    <div class="codebox"><input readonly value="${esc(d.code)}"><button type="button" class="primary" data-ghcopy="${esc(d.code)}">${ic('copy')} Copy</button></div><p class="muted small">Waiting for you to approve…</p>`
+  const me = await run(() => api.githubLoginFinish())
+  if (me) toast(`Signed in to GitHub as ${me}`), loadFriends()
+  showGithub()
+}
+$('#ghBox').addEventListener('click', e => { const c = e.target.closest('[data-ghcopy]')?.dataset.ghcopy; if (c) navigator.clipboard.writeText(c).then(() => toast('Copied')) })
 // ---- playit.gg account ----
 // Settings > Accounts > Steam: who is signed in, Sign in (Steam's login page in a dialog), Sign out.
 async function showSteam() {
@@ -1920,7 +1940,7 @@ $('#ftabs').onclick = e => { const b = e.target.closest('[data-ftab]'); if (b) f
 $('#friendsBody').addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return
   if (t.dataset.ftab) return ftab = t.dataset.ftab, drawFriends()
-  if (t.hasAttribute('data-fgo')) return openSettings('sites')
+  if (t.hasAttribute('data-fgo')) return openSettings('accounts')
   if (t.dataset.fremove && confirm(`Remove ${t.dataset.fremove} from your friends?`)) { await run(() => api.friendRemove(t.dataset.fremove)); return loadFriends() }
   if (t.dataset.fignore) { await api.ignoreInvite(t.dataset.fignore); return loadFriends() }
   if (t.dataset.fjoin) {
