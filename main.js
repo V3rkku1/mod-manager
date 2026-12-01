@@ -150,10 +150,15 @@ app.whenReady().then(() => {
       if (key === 'all') set('all', failed.length ? 'fail' : 'done', failed.length ? `${list.length - failed.length}/${list.length} installed, retry` : 'All installed ✓')
       if (failed.length) win?.webContents.send('event', 'toast', { text: list.length > 1 ? `${failed.length} of ${list.length} failed: ${failed[0]}` : failed[0], error: true })
     })
-    // Stay on Steam; anything else opens in the normal browser.
-    const steam = u => /^https:\/\/(steamcommunity\.com|store\.steampowered\.com|login\.steampowered\.com)\//.test(u)
-    wc.on('will-navigate', (e, u) => { if (!steam(u)) e.preventDefault(), /^https?:/.test(u) && shell.openExternal(u) })
-    wc.setWindowOpenHandler(({ url }) => { steam(url) ? wc.loadURL(url) : /^https?:/.test(url) && shell.openExternal(url); return { action: 'deny' } })
+    // Stay on Steam. Links you click to other sites go through Steam's linkfilter page: those open in your browser. Any other
+    // page Steam's own scripts head to (steamloopback.host and the like, made for the Steam client) is blocked instead of
+    // opening an error page in your browser.
+    const steam = u => /^https:\/\/([\w-]+\.)*(steamcommunity\.com|steampowered\.com|steamstatic\.com|steamusercontent\.com)\//.test(u) && !linkOut(u)
+    const linkOut = u => { try { const x = new URL(u); return /(^|\.)steamcommunity\.com$/.test(x.hostname) && x.pathname.startsWith('/linkfilter') && (x.searchParams.get('u') || x.searchParams.get('url')) } catch {} }
+    const away = u => { const out = linkOut(u); if (out && /^https?:\/\//.test(out)) return shell.openExternal(out)
+      if (/^https?:/.test(u)) win?.webContents.send('event', 'toast', { text: `Blocked a page outside Steam (${new URL(u).hostname})` }) }
+    wc.on('will-navigate', (e, u) => { if (!steam(u)) e.preventDefault(), away(u) })
+    wc.setWindowOpenHandler(({ url }) => { steam(url) ? wc.loadURL(url) : away(url); return { action: 'deny' } })
     wc.loadURL(start || `https://steamcommunity.com/app/${p.type === 'terraria' ? 1281930 : +p.game}/workshop/`)
   }
   // Floating Install button on a site page (layout of the site is not relied on); a click sets #mm-install, which the view watches.

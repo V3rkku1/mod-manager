@@ -1361,7 +1361,7 @@ async function openSite(kind, start) {
   $('#site').append(v); $('#site').classList.add('on'); $('#list').style.display = 'none'
 }
 function siteClose() { $('#site webview')?.remove(); $('#site').classList.remove('on'); $('#list').style.display = '' }
-$('#siteClose').onclick = siteClose
+$('#siteClose').onclick = () => { siteClose(); if (tab === 'collections') showCollections() } // a collection made on Steam shows up
 $('#siteBack').onclick = () => $('#site webview')?.canGoBack() && $('#site webview').goBack()
 $('#siteFwd').onclick = () => $('#site webview')?.canGoForward() && $('#site webview').goForward()
 $('#siteReload').onclick = () => $('#site webview')?.reload()
