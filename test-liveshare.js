@@ -13,9 +13,8 @@ global.fetch = async (url, init = {}) => {
   }
   return gists[m[1]] ? res(gists[m[1]]) : res({}, 404)
 }
-const mk = name => { const r = fs.mkdtempSync(path.join(os.tmpdir(), name)); return require('./core')(path.join(r, 'profiles'), { emit: (e, d) => e === 'published' && published.push(d.pid) }) }
-const published = [], owner = mk('own'), friend = mk('fr')
-const wait = async (cond, ms = 15000) => { for (const end = Date.now() + ms; !cond();) { if (Date.now() > end) throw new Error('timeout'); await new Promise(r => setTimeout(r, 100)) } }
+const mk = name => { const r = fs.mkdtempSync(path.join(os.tmpdir(), name)); return require('./core')(path.join(r, 'profiles')) }
+const owner = mk('own'), friend = mk('fr')
 
 ;(async () => {
   await owner.setSettings({ githubToken: 'tok' })
@@ -29,9 +28,9 @@ const wait = async (cond, ms = 15000) => { for (const end = Date.now() + ms; !co
   assert.equal((await friend.checkFollow(f.id)).changed, false)
   await assert.rejects(friend.publish(f.id), /Only owner1 can update/)
 
-  // Owner adds a mod: auto-published, follower sees the change and syncs.
+  // Owner adds a mod and presses Send update; follower sees the change and syncs.
   await owner.install(p.id, 'modrinth', 'AANobbMI') // Sodium
-  await wait(() => published.includes(p.id))
+  await owner.publish(p.id)
   const c = await friend.checkFollow(f.id)
   assert(c.changed && c.diff.add.length === 1, 'follower sees the new mod')
   f = (await friend.sync(f.id, `gist:${f.follow.gist}`, { remove: true })).profile

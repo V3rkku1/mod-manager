@@ -247,10 +247,9 @@ app.whenReady().then(() => {
   const FILTERS = { mmpack: 'Mod Manager profile', mrpack: 'Modrinth modpack' }
   ipcMain.handle('saveFile', async (_, name, ext = 'mmpack') => (await dialog.showSaveDialog({ defaultPath: name, filters: [{ name: FILTERS[ext], extensions: [ext] }] })).filePath)
   ipcMain.handle('openFile', async (_, exts = ['mmpack']) => (await dialog.showOpenDialog({ filters: [{ name: 'Profile or modpack', extensions: exts }] })).filePaths[0])
-  ipcMain.handle('openFolder', (_, p) => shell.openPath(p))
-  ipcMain.handle('openProfileFolder', async (_, id, sub = '') => { const p = (await core.listProfiles()).find(p => p.id === id); return p && shell.openPath(path.join(sub === 'files' ? path.join(app.getPath('userData'), 'profiles', id, 'files') : p.target, sub === 'files' ? '' : sub)) })
+  // Only these folders: openPath on any renderer-given path would run executables.
+  ipcMain.handle('openProfileFolder', async (_, id, sub = '') => { const p = ['', 'files', 'logs', 'saves'].includes(sub) && (await core.listProfiles()).find(p => p.id === id); return p && (sub === 'files' || p.target) && shell.openPath(path.join(sub === 'files' ? path.join(app.getPath('userData'), 'profiles', id, 'files') : p.target, sub === 'files' ? '' : sub)) })
   ipcMain.handle('openExternal', (_, u) => /^https:\/\//.test(u) && shell.openExternal(u))
-  ipcMain.handle('profilesDir', () => path.join(app.getPath('userData'), 'profiles'))
   // Title bar buttons follow the app theme.
   ipcMain.handle('titlebar', (_, color, symbolColor) => /^#[0-9a-f]{3,6}$/i.test(color) && /^#[0-9a-f]{3,6}$/i.test(symbolColor) && process.platform !== 'darwin' && win?.setTitleBarOverlay({ color, symbolColor }))
   // Silent (no installer wizard) and start the app again afterwards.
@@ -277,6 +276,9 @@ app.whenReady().then(() => {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), spellcheck: false, webviewTag: true },
   })
   win.loadFile('index.html')
+  // The app page holds window.api: never let it navigate away or open windows (a dropped or middle-clicked link would).
+  win.webContents.on('will-navigate', e => e.preventDefault())
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' } })
   win.webContents.on('will-attach-webview', (e, prefs, params) => {
     if (!pending || params.partition !== PART[pending.kind]) return e.preventDefault()
     delete prefs.preload; Object.assign(prefs, { nodeIntegration: false, contextIsolation: true, sandbox: true }); params.src = 'about:blank'

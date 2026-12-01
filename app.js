@@ -524,7 +524,7 @@ $('#pick').onclick = async () => {
   if (dir) await run(async () => { setProfile(await api.updateProfile(cur.id, { target: dir })); render() })
 }
 $('#find').onclick = () => run(async () => { const p = await api.findGame(cur.id); setProfile(p); render(); toast(`Found ${p.target}`) })
-$('#open').onclick = async () => api.openFolder(`${await api.profilesDir()}/${cur.id}/files`)
+$('#open').onclick = () => api.openProfileFolder(cur.id, 'files')
 const deploy = async () => {
   if (!cur.target && cur.type !== 'steam') throw new Error('Set the target folder first (target icon next to TARGET FOLDER)')
   const p = await api.deploy(cur.id); setProfile(p); return p

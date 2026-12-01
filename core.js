@@ -14,6 +14,8 @@ const SOURCES = { steam: ['workshop'], modio: ['modio'], thunderstore: ['thunder
 const ID = { thunderstore: /^[\w.-]+-\w+$/, modrinth: /^\w+$/, curseforge: /^\d+$/, nexus: /^\d+$/, gamebanana: /^\d+$/, workshop: /^\d+$/, modio: /^\d+$/, github: /^[\w.+-]+$/ }
 const GAME = { steam: /^\d+$/, modio: /^\d+$/, thunderstore: /^[\w-]+$/, curseforge: /^\d+$/, nexus: /^\w+$/, gamebanana: /^\d+$/, terraria: /^terraria$/ }
 const VER = /^[\w.+-]+$/
+// Shared codes and files carry configs only: a .dll/.exe in one would run inside the game.
+const CFG = /\.(cfg|json5?|txt|ya?ml|toml|ini|xml|properties|conf|snbt)$/i
 const CONFIG_DIR = { thunderstore: 'BepInEx/config', modrinth: 'config', terraria: 'ModConfigs' }
 // tModLoader keeps mods in Documents (or OneDrive Documents) on Windows.
 const tmlDir = () => [path.join(os.homedir(), 'Documents'), path.join(os.homedir(), 'OneDrive', 'Documents')]
@@ -431,7 +433,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     const p = create({ name: name || d.n, type: d.t, game: d.g, gameId: d.gi, gameName: d.gn, mc: d.mc && { version: d.mc.version, loader: d.mc.loader }, icon: d.i, banner: d.b })
     const failed = []
     for (const [id, v, src = SOURCES[d.t][0]] of d.m) await installMod(p, src, id, v, false).catch(e => failed.push(`${id}: ${e.message}`))
-    for (const [rel, data] of Object.entries(cfg)) write(files(p), rel, data), p.extra.push(rel)
+    for (const [rel, data] of Object.entries(cfg)) if (CFG.test(rel)) write(files(p), rel, data), p.extra.push(rel)
     if (d.s && p.type === 'modrinth' && /^[\w.-]+(:\d+)?$/.test(d.s)) addServer(p, d.s)
     save(p)
     return { profile: p, failed }
@@ -616,7 +618,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       if (g.state) for (const u of joined) if (!(g.joined || []).includes(u)) changes.push({ by: u, text: 'joined' }) // their first copy of the group showed up
       for (const [id, e] of Object.entries(merged.mods)) {
         const have = cur[id]
-        if (e.del) { if (have) changes.push({ by: e.by, text: `removed ${name(id)}` }), uninstall(pid, id); continue }
+        if (e.del) { if (have) changes.push({ by: e.by, text: `removed ${name(id)}` }), await uninstall(pid, id); continue }
         if (have && have.v === e.v) continue
         await install(pid, e.src, id, e.v, undefined, false).then(() => changes.push({ by: e.by, text: `${have ? 'updated' : 'added'} ${name(id)}` }),
           err => (failed.push(`${id}: ${err.message}`), failedIds.push(id)))
@@ -645,14 +647,14 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     let p = load(pid)
     if (p.type !== d.t || (d.g && p.game !== d.g)) throw new Error('That code is for a different game')
     const failed = [], want = new Set(d.m.map(([id]) => id))
-    if (drop) for (const m of p.mods.filter(m => m.src !== 'local' && !want.has(m.id))) uninstall(pid, m.id)
+    if (drop) for (const m of p.mods.filter(m => m.src !== 'local' && !want.has(m.id))) await uninstall(pid, m.id)
     for (const [id, v, src = SOURCES[d.t][0]] of d.m) {
       const m = load(pid).mods.find(m => m.id === id)
       if (m && vidOf(m) === v) continue
       await install(pid, src, id, v, undefined, false).catch(e => failed.push(`${id}: ${e.message}`))
     }
     p = load(pid)
-    for (const [rel, data] of Object.entries(cfg)) write(files(p), rel, data), p.extra.push(rel)
+    for (const [rel, data] of Object.entries(cfg)) if (CFG.test(rel)) write(files(p), rel, data), p.extra.push(rel)
     return { profile: save(p), failed }
   }
   // servers.dat entry so friends see the invited server in Worlds / the game list.
