@@ -50,8 +50,21 @@ const ids = c => c.listProfiles()[0].mods.map(m => m.id).sort()
   assert.deepStrictEqual(ids(B), ['AANobbMI'], 'removal synced')
   // Nothing changed: a sync writes nothing.
   const before = JSON.stringify(gists); await A.groupSync(pa.id); assert.strictEqual(JSON.stringify(gists), before, 'idle sync is read-only')
+  // A jar Alice added as a file (here: Lithium's own jar) is found on Modrinth by its hash, so Bob gets it too (no mismatch).
+  const lith = path.join(tmp, 'my-lithium.jar'); await A.install(pa.id, 'modrinth', 'gvQqBUqZ')
+  const la = A.listProfiles()[0], lm = la.mods.find(m => m.id === 'gvQqBUqZ')
+  fs.copyFileSync(path.join(tmp, 'a', 'profiles', pa.id, 'files', lm.stage, lm.files[0]), lith)
+  await A.uninstall(pa.id, 'gvQqBUqZ'); await A.groupSync(pa.id); await B.groupSync(pb.id)
+  await A.addLocal(pa.id, [lith]); await A.groupSync(pa.id); await B.groupSync(pb.id)
+  assert(A.listProfiles()[0].mods.some(m => m.id === 'gvQqBUqZ' && m.src === 'modrinth'), 'local jar became the Modrinth mod')
+  assert.deepStrictEqual(ids(B), ['AANobbMI', 'gvQqBUqZ'], 'friend got the mod added as a file')
+  // Check: nothing differs. Re-sync: every mod downloaded again, still the same list, still nothing differs.
+  assert.deepStrictEqual((await B.groupCheck(pb.id)).diff, { missing: [], version: [], onlyHere: [] })
+  const rs = await B.groupResync(pb.id)
+  assert.deepStrictEqual(rs.diff, { missing: [], version: [], onlyHere: [] }); assert.deepStrictEqual(ids(B), ['AANobbMI', 'gvQqBUqZ'])
+  assert.deepStrictEqual(ids(A), ['AANobbMI', 'gvQqBUqZ'], 're-sync on one PC removes nothing from the group')
   // Alice removes Bob from the group: his profile stays, unshared.
   await A.groupKick(pa.id, 'bob'); const rb = await B.groupSync(pb.id)
-  assert(rb.left && !B.listProfiles()[0].shared && ids(B).length === 1, 'kicked: profile kept, no longer shared')
+  assert(rb.left && !B.listProfiles()[0].shared && ids(B).length === 2, 'kicked: profile kept, no longer shared')
   console.log('ok groups')
 })().catch(e => { console.error(e); process.exit(1) })

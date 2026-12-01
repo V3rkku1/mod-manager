@@ -713,6 +713,13 @@ $('#list').addEventListener('click', async e => {
   if (t.id === 'makeR2') { t.disabled = true; const key = await run(() => api.exportR2(id)); t.disabled = false; if (key) $('#r2code').value = key, t.hidden = true, $('[data-copy=r2code]').hidden = false; return }
   if (t.id === 'saveFile') { const file = await api.saveFile(`${cur.name.replace(/[^\w -]/g, '')}.mmpack`); if (!file) return; const n = await run(() => api.exportFile(id, file)); if (n != null) toast(`Saved with ${n} config file${n === 1 ? '' : 's'}`); return }
   if (t.id === 'gCreate') { t.disabled = true; const r = await run(() => api.groupCreate(id)); if (r) groupResult(r), toast('Shared group made. Invite friends below.'); return groupCard() }
+  if (t.id === 'gCheck' || t.id === 'gResync') {
+    if (t.id === 'gResync' && !confirm('Download every mod of this group again? Takes a while for big packs.')) return
+    t.disabled = true; t.lastChild.textContent = t.id === 'gCheck' ? ' Checking…' : ' Downloading…'
+    const r = await run(() => t.id === 'gCheck' ? api.groupCheck(id) : api.groupResync(id)); t.disabled = false
+    if (!r) return groupCard()
+    groupResult(r, true); await groupCard(); return showDiff(r.diff)
+  }
   if (t.id === 'gSync') { t.disabled = true; t.lastChild.textContent = ' Syncing…'; const r = await run(() => api.groupSync(id)); if (r) groupResult(r), r.changes.length || toast('Already up to date'); return groupCard() }
   if (t.id === 'gLeave' && confirm('Leave this group? The profile stays here with its mods; it just stops syncing.')) { const r = await run(() => api.groupLeave(id)); if (r) setProfile(r.profile), renderRail(), toast('Left the group'); return groupCard() }
   if (t.dataset.gkick && confirm(`Remove ${t.dataset.gkick} from the group? Their copy stops syncing.`)) { const r = await run(() => api.groupKick(id, t.dataset.gkick)); if (r) groupResult(r); return groupCard() }
@@ -2049,6 +2056,19 @@ function groupResult(r, quiet) {
   if (cur?.id === r.profile.id && tab === 'share') groupCard()
 }
 const since = t => { const sec = (Date.now() - t) / 1000; return sec < 60 ? 'just now' : sec < 3600 ? `${Math.floor(sec / 60)} min ago` : ago(t) }
+// Check / Re-sync result: what still differs from the group, so nobody gets "mismatch" when joining.
+function showDiff(d) {
+  const el = $('#gcheck'); if (!el) return
+  const n = d.missing.length + d.version.length + d.onlyHere.length
+  const li = (list, f) => list.map(x => `<li>${esc(x.name)}${f ? f(x) : ''}</li>`).join('')
+  el.innerHTML = !n ? `<div class="banner ok">${ic('check')}<div><b>Same mods as the group</b><p>Everyone who synced has exactly this list.</p></div></div>`
+    : `<div class="banner warn">${ic('alert')}<div><b>${n} difference${n === 1 ? '' : 's'} with the group</b>
+      ${d.missing.length ? `<p>Missing here:</p><ul>${li(d.missing, x => x.failed ? ' <span class="tag bad">download failed</span>' : '')}</ul>` : ''}
+      ${d.version.length ? `<p>Other version here:</p><ul>${li(d.version)}</ul>` : ''}
+      ${d.onlyHere.length ? `<p>Only on this PC (friends don't get ${d.onlyHere.length === 1 ? 'it' : 'them'}):</p><ul>${li(d.onlyHere, x => x.local ? ' <span class="tag">file not on Modrinth</span>' : '')}</ul>
+        <p class="muted small">Remove ${d.onlyHere.length === 1 ? 'it' : 'them'}, or install the same mod from Modrinth or CurseForge so it can sync.</p>` : ''}
+      ${d.missing.length || d.version.length ? '<p class="muted small">Re-sync downloads them again.</p>' : ''}</div></div>`
+}
 // Shared group card (Share tab): members with status, invite friends, activity feed.
 async function groupCard() {
   const id = cur.id
@@ -2066,7 +2086,10 @@ async function groupCard() {
   const person = (u, sub, dot, btn) => `<div class="friend"><span class="av"><img src="${avatarOf(u)}" alt="" loading="lazy"><i class="dot ${dot ? 'on' : ''}"></i></span><div><b>${esc(u)}</b><small class="muted">${esc(sub)}</small></div>${btn}</div>`
   const invitable = social.friends.filter(f => !members.some(m => lc(m) === lc(f.login)))
   el.innerHTML = head(`${esc(cur.name)} <span class="tag">Shared group</span>`, `${members.length} member${members.length === 1 ? '' : 's'} · anyone can add, remove, update and switch off mods · synced ${g.synced ? since(g.synced) : 'not yet'}`,
-      `<button type="button" class="grow0" id="gSync">${ic('refresh')} Sync now</button>`)
+      `<div class="row grow0"><button type="button" class="grow0" id="gCheck" title="Sync, then show what differs from the group (why Minecraft says mismatch)">${ic('check')} Check</button>
+        <button type="button" class="grow0" id="gResync" title="Download every group mod again">${ic('download')} Re-sync</button>
+        <button type="button" class="grow0" id="gSync">${ic('refresh')} Sync now</button></div>`)
+    + '<div id="gcheck"></div>'
     + (g.failed?.length ? `<div class="banner warn">${ic('alert')}<div><b>${g.failed.length} mod${g.failed.length === 1 ? '' : 's'} couldn't install on this PC</b><p>They stay in the group. Sync now tries again.</p></div></div>` : '')
     + `<div class="gcols"><div><h4 class="muted">MEMBERS — ${members.length}</h4>${members.map(u => person(u, status(u), on(u), isMe(u) ? '' : `<button type="button" class="icon" data-gkick="${esc(u)}" title="Remove from group">${ic('x')}</button>`)).join('')}
         <h4 class="muted">INVITE FRIENDS</h4>${invitable.map(f => person(f.login, f.mutual ? (f.online ? 'Online' : 'Offline') : "Hasn't added you back yet", f.online && f.mutual,

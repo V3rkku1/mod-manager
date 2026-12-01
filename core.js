@@ -646,11 +646,40 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     mods: Object.fromEntries(Object.entries(s.mods || {}).filter(([id, e]) => typeof e?.t === 'number' && SOURCES[p.type].includes(e.src) && ID[e.src].test(id) && VER.test(e.v))
       .map(([id, e]) => [id, { src: e.src, v: e.v, t: e.t, by: String(e.by || '').slice(0, 39), n: String(e.n || id).slice(0, 80), ...(e.off ? { off: true } : {}), ...(e.del ? { del: true } : {}) }])),
   } : null
+  // Local jars (added as files, or downloaded on a site) never reach the group, so friends miss them and Minecraft refuses
+  // to join ("mismatch"). The ones Modrinth knows (same SHA1) become normal Modrinth mods that sync like any other.
+  async function identifyLocal(pid) {
+    const p = load(pid), loc = p.mods.filter(m => m.src === 'local' && !m.pack && m.files.length === 1 && /^mods\/[^/]+\.jar$/i.test(m.files[0]))
+    if (!loc.length) return
+    const byHash = {}
+    for (const m of loc) try { byHash[crypto.createHash('sha1').update(fs.readFileSync(mf(p, m, m.files[0]))).digest('hex')] = m } catch {}
+    const vers = await json(`${MR}/version_files`, { 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ hashes: Object.keys(byHash), algorithm: 'sha1' }) }).catch(() => ({}))
+    const ids = [...new Set(Object.values(vers).map(v => v.project_id))].filter(id => !p.mods.some(m => m.id === id))
+    if (!ids.length) return
+    const proj = Object.fromEntries((await json(`${MR}/projects?ids=${q(JSON.stringify(ids))}`).catch(() => [])).map(x => [x.id, x]))
+    let n = 0
+    for (const [h, v] of Object.entries(vers)) {
+      const m = byHash[h], pr = proj[v.project_id]
+      if (!pr || p.mods.some(x => x.id === pr.id)) continue
+      Object.assign(m, { id: pr.id, src: 'modrinth', name: pr.title, version: v.version_number, vid: v.id, icon: pr.icon_url }); n++
+    }
+    if (n) save(p)
+  }
+  // Group state vs this profile: what is missing here, what only this PC has (friends can't get it), other versions.
+  const groupDiff = p => {
+    const g = p.shared?.state?.mods || {}, mine = new Map(p.mods.map(m => [m.id, m])), failed = new Set(p.shared?.failed || [])
+    return {
+      missing: Object.entries(g).filter(([id, e]) => !e.del && !mine.has(id)).map(([id, e]) => ({ id, name: e.n || id, failed: failed.has(id) })),
+      version: Object.entries(g).filter(([id, e]) => !e.del && mine.has(id) && vidOf(mine.get(id)) !== e.v).map(([id, e]) => ({ id, name: mine.get(id).name })),
+      onlyHere: p.mods.filter(m => m.src === 'local' || !g[m.id] || g[m.id].del).map(m => ({ id: m.id, name: m.name, local: m.src === 'local' })),
+    }
+  }
   // edit.members: invites / kicks / leaving, as member entries. Returns { profile, changes: [{ by, text }], failed, left }.
   async function groupSync(pid, edit = {}) {
     if (!load(pid).shared) return null
     inGroupSync[pid] = true
     try {
+      await identifyLocal(pid).catch(() => {})
       let p = load(pid)
       const g = p.shared, me = await social.me(), now = Date.now(), last = g.state?.mods || {}, mods = { ...last }, skip = new Set(g.failed || [])
       // My own changes since the last sync become timestamped entries (mods that failed to install here are not removals).
@@ -1548,6 +1577,23 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       setSettingsRaw({ sentInvites: [...(s.sentInvites || []).filter(i => !(i.to === user && i.group === p.shared.id)), { to: user, group: p.shared.id, name: p.name, t: Date.now() }].slice(-50) })
       const [r] = await Promise.all([groupSync(pid, { members: await member(user) }), presenceTick().catch(() => {})])
       return r
+    },
+    // Check: sync, then list what still differs from the group (mods only on this PC, missing ones, other versions).
+    groupCheck: async pid => { const r = await groupSync(pid); return { ...r, diff: groupDiff(r.profile) } },
+    // Re-sync: download every group mod again (broken or half-downloaded files), then sync. Mods that fail stay in the group.
+    groupResync: async pid => {
+      await groupSync(pid)
+      inGroupSync[pid] = true // the files are gone for a moment: that must not count as removing them from the group
+      const failedIds = []
+      try {
+        const p = load(pid), want = Object.entries(p.shared.state.mods).filter(([, e]) => !e.del)
+        for (const m of p.mods.filter(m => want.some(([id]) => id === m.id))) rmMod(p, m)
+        p.mods = p.mods.filter(m => !want.some(([id]) => id === m.id)); save(p)
+        await installMany(p, want.map(([id, e]) => ({ id, v: e.v, src: e.src })), undefined, x => failedIds.push(x.id))
+        p.shared.failed = [...new Set([...(p.shared.failed || []), ...failedIds])]; save(p)
+      } finally { delete inGroupSync[pid] }
+      const r = await groupSync(pid)
+      return { ...r, diff: groupDiff(r.profile) }
     },
     groupKick: async (pid, user) => groupSync(pid, { members: await member(user, true) }),
     groupLeave: async pid => groupSync(pid, { members: await member(await social.me(), true) }),
