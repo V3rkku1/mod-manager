@@ -1,6 +1,7 @@
 // Shared helpers: HTTP, safe paths, archive extraction. Skipped: retry/backoff.
 const fs = require('fs'), path = require('path')
 const { unzipSync } = require('fflate')
+const { Worker, isMainThread, parentPort, workerData } = require('worker_threads')
 
 const UA = 'mod-manager/0.4'
 // Retries network errors, 429 and 5xx with backoff; API calls time out after 60 s (big downloads don't).
@@ -81,7 +82,18 @@ const isRar = b => b[0] === 0x52 && b[1] === 0x61 && b[2] === 0x72 && b[3] === 0
 
 // Returns { 'rel/path': Uint8Array } for zip/7z/rar, or { name: data } for a plain file.
 // Only .zip/.7z/.rar are unpacked: .jar/.ts4script are zips that must stay whole.
-async function extract(name, data) {
+// 7z/RAR and zips over 8 MB unpack in a worker thread so the app stays responsive; if a worker can't start, here.
+function extract(name, data) {
+  if (!/\.(zip|7z|rar)$/i.test(name) || isZip(data) && data.length < 8e6) return unpack(name, data)
+  return new Promise((ok, no) => {
+    let w
+    try { w = new Worker(__filename, { workerData: { name, data } }) } catch { return unpack(name, data).then(ok, no) }
+    w.once('message', r => r.error ? no(new Error(r.error)) : ok(r.out))
+    w.once('error', () => unpack(name, data).then(ok, no))
+  })
+}
+if (!isMainThread && workerData?.name) unpack(workerData.name, workerData.data).then(out => parentPort.postMessage({ out }), e => parentPort.postMessage({ error: e.message }))
+async function unpack(name, data) {
   const archive = /\.(zip|7z|rar)$/i.test(name)
   if (archive && isZip(data)) {
     const out = {}

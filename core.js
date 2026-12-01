@@ -1,8 +1,9 @@
 // Mod manager core: profiles on disk + per-site sources. Skipped: database, cache layer, download queue.
-const fs = require('fs'), path = require('path'), os = require('os'), zlib = require('zlib')
+const fs = require('fs'), fsp = fs.promises, path = require('path'), os = require('os'), zlib = require('zlib')
 const { spawn, execFile, execFileSync } = require('child_process')
 const net = require('net')
-const { zipSync, unzipSync, strToU8, strFromU8 } = require('fflate')
+const { zipSync, unzipSync, strToU8, strFromU8, Zip, ZipDeflate } = require('fflate')
+const { finished } = require('stream/promises')
 const { json, get, q, inside, write, remove, walk } = require('./lib')
 const MC = require('./mc'), auth = require('./auth'), tunnel = require('./tunnel'), lib = require('./lib')
 const crypto = require('crypto')
@@ -137,22 +138,33 @@ const packMc = index => {
 // Only the few metadata entries are unpacked; cached per file size + time.
 const META = /^(fabric\.mod\.json|quilt\.mod\.json|META-INF\/(neoforge\.)?mods\.toml|META-INF\/jars\/[^/]+\.jar)$/
 const idCache = new Map()
-// Only the zip's central directory and the wanted entries are read from disk (big jars like Create are 30+ MB). Skipped: zip64.
+// Only the zip's central directory and the wanted entries are read from disk (big jars like Create are 30+ MB). Zip64 too.
 function zipEntries(file, want) {
-  const fd = fs.openSync(file, 'r')
+  const fd = fs.openSync(file, 'r'), read = (len, pos) => { const b = Buffer.alloc(len); fs.readSync(fd, b, 0, len, pos); return b }
   try {
-    const size = fs.fstatSync(fd).size, tail = Buffer.alloc(Math.min(size, 65557)), out = {}
-    fs.readSync(fd, tail, 0, tail.length, size - tail.length)
+    const size = fs.fstatSync(fd).size, tailAt = Math.max(0, size - 65557), tail = read(size - tailAt, tailAt), out = {}
     const e = tail.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6])); if (e < 0) return out
-    const cd = Buffer.alloc(tail.readUInt32LE(e + 12)); fs.readSync(fd, cd, 0, cd.length, tail.readUInt32LE(e + 16))
+    let cdLen = tail.readUInt32LE(e + 12), cdAt = tail.readUInt32LE(e + 16)
+    if (e >= 20 && tail.readUInt32LE(e - 20) === 0x07064b50) { // zip64 end-of-central-directory locator
+      const z = read(56, Number(tail.readBigUInt64LE(e - 12)))
+      if (z.readUInt32LE(0) === 0x06064b50) cdLen = Number(z.readBigUInt64LE(40)), cdAt = Number(z.readBigUInt64LE(48))
+    }
+    const cd = read(cdLen, cdAt)
     for (let i = 0; i + 46 <= cd.length && cd.readUInt32LE(i) === 0x02014b50;) {
-      const nl = cd.readUInt16LE(i + 28), name = cd.toString('utf8', i + 46, i + 46 + nl)
+      const nl = cd.readUInt16LE(i + 28), xl = cd.readUInt16LE(i + 30), name = cd.toString('utf8', i + 46, i + 46 + nl)
       if (want(name)) {
-        const lh = Buffer.alloc(30), off = cd.readUInt32LE(i + 42); fs.readSync(fd, lh, 0, 30, off)
-        const data = Buffer.alloc(cd.readUInt32LE(i + 20)); fs.readSync(fd, data, 0, data.length, off + 30 + lh.readUInt16LE(26) + lh.readUInt16LE(28))
+        let usize = cd.readUInt32LE(i + 24), csize = cd.readUInt32LE(i + 20), off = cd.readUInt32LE(i + 42)
+        // Zip64 extra field (id 1): 8-byte values for the fields set to 0xFFFFFFFF, in this order.
+        for (let x = i + 46 + nl; x + 4 <= i + 46 + nl + xl; x += 4 + cd.readUInt16LE(x + 2)) if (cd.readUInt16LE(x) === 1) {
+          let y = x + 4
+          if (usize === 0xffffffff) usize = Number(cd.readBigUInt64LE(y)), y += 8
+          if (csize === 0xffffffff) csize = Number(cd.readBigUInt64LE(y)), y += 8
+          if (off === 0xffffffff) off = Number(cd.readBigUInt64LE(y))
+        }
+        const lh = read(30, off), data = read(csize, off + 30 + lh.readUInt16LE(26) + lh.readUInt16LE(28))
         out[name] = cd.readUInt16LE(i + 10) === 8 ? zlib.inflateRawSync(data) : data
       }
-      i += 46 + nl + cd.readUInt16LE(i + 30) + cd.readUInt16LE(i + 32)
+      i += 46 + nl + xl + cd.readUInt16LE(i + 32)
     }
     return out
   } finally { fs.closeSync(fd) }
@@ -720,7 +732,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     if (added.length || removed.length) save(p)
     return { profile: load(pid), added: added.map(m => m.name), removed: removed.map(m => m.name) }
   }
-  const deployRaw = (id, { vanilla } = {}) => {
+  // Async file work: a big pack's deploy no longer freezes every other request to the main process.
+  const deployRaw = async (id, { vanilla } = {}) => {
     const p = load(id)
     if (!p.target) throw new Error('Set the target folder first')
     try { pullOptions(p) } catch {} // never block Play over settings
@@ -739,11 +752,11 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     for (const [f, from] of src) {
       const to = inside(p.target, f)
       if (before[f] === from && same(from, to)) continue
-      fs.mkdirSync(path.dirname(to), { recursive: true })
-      fs.rmSync(to, { force: true }) // never write through an old hard link into the staged copy
-      if (link) { try { fs.linkSync(from, to); continue } catch {} } // different drive: fall back to copying
-      fs.copyFileSync(from, to)
-      const st = fs.statSync(from); fs.utimesSync(to, st.atimeMs / 1000, st.mtimeMs / 1000)
+      await fsp.mkdir(path.dirname(to), { recursive: true })
+      await fsp.rm(to, { force: true }) // never write through an old hard link into the staged copy
+      if (link) { try { await fsp.link(from, to); continue } catch {} } // different drive: fall back to copying
+      await fsp.copyFile(from, to)
+      const st = await fsp.stat(from); await fsp.utimes(to, st.atimeMs / 1000, st.mtimeMs / 1000)
     }
     // Bethesda games read the plugin load order from %LOCALAPPDATA%/<game>/Plugins.txt.
     const pre = presetOf(p)
@@ -784,11 +797,23 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     const [off, on] = kind === 'bedrock' ? ['save hold\n', 'save resume\n'] : ['save-off\nsave-all flush\n', 'save-on\n']
     if (s?.online) { s.child.stdin.write(off); await new Promise(r => setTimeout(r, 3000)) }
     try {
-      // shortcut: whole world is zipped in memory; fine for normal worlds, slow for multi-GB ones.
-      const zip = {}
-      for (const d of dirs) for (const f of walk(path.join(sdir, d))) if (!f.endsWith('session.lock')) zip[`${d}/${f}`] = fs.readFileSync(path.join(sdir, d, f))
+      // Streamed one file at a time to disk (multi-GB worlds fit), as .part until complete so a failed backup is never listed.
       const name = `${path.basename(dirs[0]).replace(/[^\w.-]/g, '_')}-${new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19)}.zip`
-      write(path.join(dir(pid), 'server-backups'), name, zipSync(zip, { level: 1 }))
+      const to = inside(path.join(dir(pid), 'server-backups'), name)
+      await fsp.mkdir(path.dirname(to), { recursive: true })
+      const out = fs.createWriteStream(to + '.part')
+      try {
+        let fail
+        const zip = new Zip((e, chunk, final) => { if (e) fail = e; else { out.write(chunk); if (final) out.end() } })
+        for (const d of dirs) for (const f of walk(path.join(sdir, d))) if (!f.endsWith('session.lock')) {
+          const e = new ZipDeflate(`${d}/${f}`, { level: 1 }); zip.add(e); e.push(await fsp.readFile(path.join(sdir, d, f)), true)
+          if (fail) throw fail
+          if (out.writableNeedDrain) await new Promise(r => out.once('drain', r))
+        }
+        zip.end()
+        await finished(out)
+        await fsp.rename(to + '.part', to)
+      } catch (e) { out.destroy(); await fsp.rm(to + '.part', { force: true }); throw e }
       return name
     } finally { if (s?.online) s.child.stdin.write(on) }
   }
@@ -1102,9 +1127,17 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       delete p.bisectDone; return save(p)
     },
   }
-  // One write at a time: profile.json is read-modify-written.
-  let chain = Promise.resolve()
-  const serial = fn => (...a) => { const r = chain.then(() => fn(...a)); chain = r.catch(() => {}); return r }
+  // One write at a time per profile (profile.json is read-modify-written), so a long download in one profile doesn't hold up
+  // the others. Calls not about one profile (settings, imports) wait for every queue, and every queue waits for them.
+  let global = Promise.resolve()
+  const queues = {}
+  const serial = fn => (...a) => {
+    const k = typeof a[0] === 'string' && /^[\w.-]+$/.test(a[0]) && fs.existsSync(path.join(root, a[0], 'profile.json')) && a[0]
+    const r = (k ? Promise.all([global, queues[k]]) : Promise.all([global, ...Object.values(queues)])).then(() => fn(...a)), done = r.catch(() => {})
+    if (k) queues[k] = done
+    else global = done
+    return r
+  }
   const serialDeploy = (id, o) => serial(deployRaw)(id, o)
   const parallel = ['listProfiles', 'games', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
     'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'conflicts', 'orphans', 'serverStatus', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning',
@@ -1270,8 +1303,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       if (!found) throw new Error(process.platform === 'win32' ? 'Game not found in Steam, Epic or GOG — pick the folder manually' : 'Auto-find works on Windows only')
       return save({ ...p, target: found })
     },
-    launch: (id, { vanilla } = {}) => {
-      if (vanilla) deployRaw(id, { vanilla: true })
+    launch: async (id, { vanilla } = {}) => {
+      if (vanilla) await serialDeploy(id, { vanilla: true })
       const p = load(id), args = (p.launch?.args || '').trim()
       if (process.platform !== 'win32') throw new Error('Launch works on Windows only')
       const run = (cmd, args) => spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref()
