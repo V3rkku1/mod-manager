@@ -600,3 +600,7 @@ details.more[open] summary { margin-bottom: 14px; }
 .dbar { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; font-size: 13px; }
 .dbar .bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .dbar .bar i { display: block; height: 100%; background: var(--accent, #5865f2); }
+
+/* Rail reordering uses pointer events: no native image drag or text selection there */
+#rail img { -webkit-user-drag: none; }
+#rail { user-select: none; }

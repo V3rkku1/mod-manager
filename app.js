@@ -65,7 +65,7 @@ function renderRail() {
   const groups = [...new Set(profiles.map(p => p.group || ''))].sort()
   $('#rail').innerHTML = `<button class="pfp friends" id="friendsBtn" data-tip="Friends">${ic('user')}${rbadge('friends', social.invites.length)}</button><div class="sep"></div>`
     + groups.map(g => (g ? `<div class="sep"></div><div class="rail-group" title="${esc(g)}">${esc(g)}</div>` : '')
-    + profiles.filter(p => (p.group || '') === g).map(p => `<button class="pfp ${p.id === cur?.id ? 'on' : ''} ${running.has(p.id) ? 'playing' : ''} ${p.shared ? 'shared' : ''}" draggable="true" data-id="${p.id}" data-tip="${esc(p.name)}${p.shared ? ' · shared group' : ''}">${avatar(p)}${rbadge(p.id, Object.keys(updates[p.id] || {}).length)}</button>`).join('')).join('')
+    + profiles.filter(p => (p.group || '') === g).map(p => `<button class="pfp ${p.id === cur?.id ? 'on' : ''} ${running.has(p.id) ? 'playing' : ''} ${p.shared ? 'shared' : ''}" data-id="${p.id}" data-tip="${esc(p.name)}${p.shared ? ' · shared group' : ''}">${avatar(p)}${rbadge(p.id, Object.keys(updates[p.id] || {}).length)}</button>`).join('')).join('')
     + (profiles.length ? '<div class="sep"></div>' : '')
     + `<button class="pfp add" id="add" data-tip="New profile">${ic('plus')}</button>`
     + `<button class="pfp gear" id="settings" data-tip="${setupLeft ? 'Finish setup' : 'Settings'}">${ic('gear')}${rbadge('setup', setupLeft)}</button>`
@@ -1075,12 +1075,19 @@ $('#list').addEventListener('drop', async e => {
   const p = await run(() => api.moveMod(cur.id, id, after ? el.dataset.id : i > 0 ? ids[i - 1] : null))
   if (p) setProfile(p), showInstalled(), toast('Order changed — lower in the list wins. Deploy to apply')
 })
-$('#rail').addEventListener('dragstart', e => { const b = e.target.closest('[data-id]'); if (b) railDrag = b.dataset.id, e.dataTransfer.effectAllowed = 'move', $('#tip').hidden = true })
-$('#rail').addEventListener('dragover', e => { if (railDrag) e.preventDefault(), e.dataTransfer.dropEffect = 'move', dropMark(nearest('#rail [data-id]', e.clientY)) })
-$('#rail').addEventListener('drop', async e => {
-  const id = railDrag, [b, after] = id ? nearest('#rail [data-id]', e.clientY) : []; if (!b) return
-  e.preventDefault(); e.stopPropagation(); railDrag = null; dropClear()
-  if (b.dataset.id === id) return
+// Profiles on the rail are reordered with plain pointer events: the browser's drag and drop did not work there on Windows.
+let railPress
+$('#rail').addEventListener('pointerdown', e => { const b = e.button === 0 && e.target.closest('[data-id]'); if (b) railPress = { id: b.dataset.id, y: e.clientY } })
+document.addEventListener('pointermove', e => {
+  if (!railPress) return
+  if (!railDrag) { if (Math.abs(e.clientY - railPress.y) < 6) return; railDrag = railPress.id; $('#tip').hidden = true; $(`#rail [data-id="${railDrag}"]`)?.classList.add('dragging') }
+  dropMark(nearest('#rail [data-id]', e.clientY))
+})
+document.addEventListener('pointerup', async e => {
+  const pressed = railPress; railPress = null
+  if (!pressed || !railDrag) return
+  const id = railDrag, [b, after] = nearest('#rail [data-id]', e.clientY); railDrag = null; dropClear()
+  if (!b || b.dataset.id === id) return renderRail()
   const moved = profiles.find(p => p.id === id), target = profiles.find(p => p.id === b.dataset.id), list = profiles.filter(p => p !== moved)
   list.splice(list.indexOf(target) + after, 0, moved); profiles = list; profileOrder = list.map(p => p.id)
   if ((moved.group || '') !== (target.group || '')) { const p = await run(() => api.updateProfile(id, { group: target.group || '' })); if (p) setProfile(p) }
