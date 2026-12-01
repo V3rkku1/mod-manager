@@ -169,13 +169,17 @@ const row = (m, needs) => {
 // Search results are cached for 3 minutes and the next page is prefetched, so paging and tab switches are instant.
 const searchCache = new Map()
 const searchArgs = (pg = page) => [cur.id, curSrc(), $('#q').value, pg, { kind: $('#kind').value, sort: $('#sort').value, categories: [...chips], section: $('#section').value, env: $('#env').value }]
+// Results older than 3 min are still shown at once (no wait when switching back to Browse) while fresh ones load quietly
+// for next time.
 function cachedSearch(args) {
   const key = JSON.stringify(args), hit = searchCache.get(key)
-  if (hit && Date.now() - hit.t < 180e3) return hit.p
-  const p = api.search(...args); searchCache.set(key, { t: Date.now(), p })
-  p.catch(() => searchCache.delete(key))
+  if (hit && (!hit.ok || hit.refreshing || Date.now() - hit.t < 180e3)) return hit.p // fresh, loading, or being refreshed
+  const e = { t: Date.now(), p: api.search(...args) }
+  e.p.then(() => { e.ok = true; searchCache.set(key, e) }, () => { if (hit) hit.refreshing = false; else if (searchCache.get(key) === e) searchCache.delete(key) })
+  if (hit) return hit.refreshing = true, hit.p // stale: the old results now, the new ones replace them when they arrive
+  searchCache.set(key, e)
   if (searchCache.size > 200) searchCache.delete(searchCache.keys().next().value)
-  return p
+  return e.p
 }
 // Which site view a Browse source opens (the real website inside the app).
 const SITE_OF = { workshop: 'steam', curseforge: 'curseforge', modrinth: 'modrinth' }
@@ -244,6 +248,7 @@ function showInstalled(fromWatch) {
   drawBulk()
   filterInstalled()
   banners()
+  if (!favMode) (window.requestIdleCallback || setTimeout)(() => cur && tab === 'installed' && cachedSearch(searchArgs(1)).catch(() => {})) // Browse is ready when you switch
 }
 // Bulk bar redrawn alone: ticking a checkbox no longer rebuilds every row.
 function drawBulk() {
