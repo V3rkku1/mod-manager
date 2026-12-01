@@ -47,13 +47,15 @@ module.exports = ({ files, settings }) => {
       const items = [], seen = new Set()
       for (const [id, { r, a }] of Object.entries(newest).sort(([, x], [, y]) => Date.parse(y.r.created_at) - Date.parse(x.r.created_at))) {
         const j = await meta(a)
-        if (fits(p, j) && !seen.has(j.id || id)) seen.add(j.id || id), items.push(card(id, j, r))
+        // No fabric.mod.json (e.g. an -api jar): not a mod.
+        if (j.id && fits(p, j) && !seen.has(j.id)) seen.add(j.id), items.push(card(id, j, r))
       }
       return { pages: 1, items: items.filter(m => !text || `${m.title} ${m.desc}`.toLowerCase().includes(text.toLowerCase())) }
     },
 
     async install(p, id, vid) {
-      const all = await builds(id), b = vid ? all.find(b => String(b.a.id) === String(vid)) : all[0]
+      // Old builds get deleted when a newer one exists, so a pinned build (from a group or share code) that is gone falls back to the newest.
+      const all = await builds(id), b = (vid && all.find(b => String(b.a.id) === String(vid))) || all[0]
       if (!b) throw new Error(`${id} is not in the marketplace`)
       const rel = `mods/${b.a.name}`, j = await meta(b.a)
       write(files(p), rel, await dl(b.a))
