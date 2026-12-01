@@ -245,7 +245,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     return p
   }
   const groupT = {}, inGroupSync = {}
-  const social = Social(() => settings().githubToken)
+  const social = Social(() => settings().githubToken, () => setSettingsRaw({ githubToken: '' }))
   const shareRev = p => crypto.createHash('sha1').update(JSON.stringify(shareData(p))).digest('hex')
   // Shared storage: each mod file (jar/zip in mods, resourcepacks, shaderpacks; .gma, .tmod) is kept once in store/<sha1>
   // and hard-linked into every profile that has it, so a pack installed twice takes no extra disk, and Modrinth downloads
@@ -740,16 +740,17 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   }
   const presenceCache = {}
   let inboxCache = null
-  let ghDevice = null
+  let ghDevice = null, presenceKey = '', presenceAt = 0
   const member = async (u, del) => ({ [u]: { t: Date.now(), by: await social.me(), ...(del ? { del: true } : {}) } })
   async function presenceTick() {
     const s = settings()
     if (!s.githubToken) return false
     // Status off: still keep an (empty) status gist, it is the mailbox for friend requests and invites.
     if (s.presence === false) { if (!await social.hasMailbox()) await social.setPresence({ v: 1 }); return false }
-    const week = Date.now() - 7 * 86400e3
-    await social.setPresence({ v: 1, t: Date.now(), playing: Object.keys(running).map(id => { try { return load(id).name } catch { return null } }).filter(Boolean),
-      friends: s.friends || [], invites: (s.sentInvites || []).filter(i => i.t > week) })
+    const week = Date.now() - 7 * 86400e3, d = { v: 1, playing: Object.keys(running).map(id => { try { return load(id).name } catch { return null } }).filter(Boolean),
+      friends: s.friends || [], invites: (s.sentInvites || []).filter(i => i.t > week) }, key = JSON.stringify(d)
+    // The app ticks every 30 s; the status gist is rewritten only when it changed or every 2 minutes (online = seen in the last 6).
+    if (key !== presenceKey || Date.now() - presenceAt > 110e3) await social.setPresence({ ...d, t: Date.now() }), presenceKey = key, presenceAt = Date.now()
     return true
   }
   async function syncData(pid, d, drop, cfg = {}) {

@@ -741,7 +741,7 @@ $('#list').addEventListener('click', async e => {
   if (t.id === 'gSync') { t.disabled = true; t.lastChild.textContent = ' Syncing…'; const r = await run(() => api.groupSync(id)); if (r) groupResult(r), r.changes.length || toast('Already up to date'); return groupCard() }
   if (t.id === 'gLeave' && confirm('Leave this group? The profile stays here with its mods; it just stops syncing.')) { const r = await run(() => api.groupLeave(id)); if (r) setProfile(r.profile), renderRail(), toast('Left the group'); return groupCard() }
   if (t.dataset.gkick && confirm(`Remove ${t.dataset.gkick} from the group? Their copy stops syncing.`)) { const r = await run(() => api.groupKick(id, t.dataset.gkick)); if (r) groupResult(r); return groupCard() }
-  if (t.dataset.ginvite) { t.disabled = true; t.textContent = 'Inviting…'; const r = await run(() => api.groupInvite(id, t.dataset.ginvite)); if (r) groupResult(r), toast(`Invited ${t.dataset.ginvite}. They see it under Friends within a couple of minutes.`); return groupCard() }
+  if (t.dataset.ginvite) { t.disabled = true; t.textContent = 'Inviting…'; const r = await run(() => api.groupInvite(id, t.dataset.ginvite)); if (r) groupResult(r), toast(`Invited ${t.dataset.ginvite}. They see it under Friends within a minute.`); return groupCard() }
   if (t.id === 'gFriends') return ftab = 'add', openFriends()
   if (t.id === 'gSettings') return openSettings('accounts')
 })
@@ -2025,7 +2025,7 @@ function drawFriends() {
   const playing = s.friends.filter(f => f.mutual && f.online && f.playing)
   $('#friendsActive').innerHTML = `<h3>Active Now</h3>` + (playing.map(f => `<div class="card friend"><span class="av"><img src="${avatarOf(f.login)}" alt=""><i class="dot on"></i></span><div><b>${esc(f.login)}</b><small class="muted">${esc(f.playing)}</small></div></div>`).join('')
     || '<p class="muted small">Nobody is playing right now. When friends start a game, it shows here.</p>')
-  if (s.error) return body.innerHTML = `<p class="muted">${esc(s.error)}</p><button class="primary" data-fgo>Open Settings</button>`
+  if (s.error) return body.innerHTML = `<p class="muted">${esc(s.error)}</p><button class="primary" data-fgo>${ic('user')} Sign in with GitHub</button>`
   const inv = s.invites.map(i => `<div class="banner">${ic('user')}<div><b>${esc(i.from)} invited you to “${esc(i.name)}”</b><p>Everyone in a group can add, remove, update and switch off mods.</p></div>
     <button data-fignore="${esc(i.group)}">Ignore</button><button class="primary" data-fjoin="${esc(i.from)}" data-group="${esc(i.group)}" data-name="${esc(i.name)}">Join</button></div>`).join('')
   if (ftab === 'add') return body.innerHTML = `<h3>Add Friend</h3><p class="muted small">Add friends by their GitHub username.${s.me ? ` Yours is <b>${esc(s.me)}</b>.` : ''}</p>
@@ -2110,7 +2110,7 @@ async function groupCard() {
   const g = cur.shared, head = (title, sub, right = '') => `<div class="chead">${ic('user')}<div><h3>${title}</h3><p class="muted small">${sub}</p></div>${right}</div>`
   if (!g) return el.innerHTML = head('Play this pack together', "Make it a shared group: friends you invite can add, remove, update and switch off mods, and every member's game keeps the same mod list.")
     + (cur.follow ? `<p class="muted small">This pack follows ${esc(cur.follow.owner || 'a friend')}. Unfollow it first (Installed tab) to make it a group.</p>`
-      : social.error ? `<p class="muted small">${esc(social.error)}</p><div class="row"><button type="button" class="grow0" id="gSettings">Open Settings</button></div>`
+      : social.error ? `<p class="muted small">${esc(social.error)}</p><div class="row"><button type="button" class="grow0" id="gSettings">${ic('user')} Sign in with GitHub</button></div>`
       : `<div class="row"><button type="button" class="primary grow0" id="gCreate">${ic('plus')} Make shared group</button></div>`)
   const fr = Object.fromEntries(social.friends.map(f => [f.login.toLowerCase(), f])), lc = u => u.toLowerCase(), isMe = u => lc(u) === lc(social.me || '')
   const members = Object.entries(g.state?.members || {}).filter(([, m]) => !m.del).map(([u]) => u).sort((a, b) => isMe(b) - isMe(a))
@@ -2129,15 +2129,15 @@ async function groupCard() {
           `<button type="button" class="primary grow0" data-ginvite="${esc(f.login)}">Invite</button>`)).join('') || '<p class="muted small">All your friends are in this group.</p>'}
         <button type="button" class="linkish" id="gFriends">${ic('plus', 'i sm')} Add friends</button></div>
       <div><h4 class="muted">ACTIVITY</h4><div class="feed">${(g.log || []).slice(0, 30).map(l => `<div><img src="${avatarOf(l.by)}" alt="" loading="lazy"><span><b>${esc(isMe(l.by) ? 'You' : l.by)}</b> ${esc(l.text)}</span><small class="muted">${since(l.t)}</small></div>`).join('') || '<p class="muted small">Changes by anyone in the group show up here.</p>'}</div></div></div>
-    <div class="row gfoot"><span class="muted small">Every Play syncs first. Changes reach the others within a couple of minutes.</span><button type="button" class="danger grow0" id="gLeave">Leave group</button></div>`
+    <div class="row gfoot"><span class="muted small">Every Play syncs first. Changes reach the others within a minute.</span><button type="button" class="danger grow0" id="gLeave">Leave group</button></div>`
 }
-// Every 2 minutes: publish my status, sync shared groups, refresh friends + invites.
+// Every 30 s: publish my status (when changed), sync shared groups, refresh friends + invites. Unchanged gists cost no rate limit.
 async function socialTick() {
   const on = await api.presenceTick().catch(() => false)
   for (const p of profiles.filter(p => p.shared)) groupResult(await api.groupSync(p.id).catch(() => null), true)
   if (on) loadFriends(true)
 }
-setTimeout(socialTick, 6000); setInterval(socialTick, 2 * 60e3)
+setTimeout(socialTick, 6000); setInterval(socialTick, 30e3)
 
 // Images fade in once loaded instead of popping in (and broken ones stay hidden).
 document.addEventListener('load', e => e.target.tagName === 'IMG' && e.target.classList.add('ld'), true)

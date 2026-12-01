@@ -1,5 +1,5 @@
 // Friends, online status and shared groups on public GitHub gists (the Settings GitHub token, gist scope).
-// Skipped: an own server. Status and group changes arrive within a couple of minutes instead of instantly.
+// Skipped: an own server. Status and group changes arrive within about 30 seconds instead of instantly.
 const { json, get, q } = require('./lib')
 const GH = 'https://api.github.com', PRESENCE = 'mm-presence.json', groupFile = id => `mm-group-${id}.json`
 const USER = /^[a-z\d][a-z\d-]{0,38}$/i
@@ -11,27 +11,41 @@ const lww = (...maps) => {
   return o
 }
 
-module.exports = getToken => {
+module.exports = (getToken, onRejected = () => {}) => {
   const ids = {}, logins = {} // gist ids by "user/file", login by token
   const h = () => {
     const t = getToken()
     if (!t) throw new Error('Sign in with GitHub in Settings → Accounts to use friends and groups')
     return { authorization: `Bearer ${t}`, accept: 'application/vnd.github+json', 'content-type': 'application/json' }
   }
-  const me = async () => logins[getToken()] ||= (await json(`${GH}/user`, h()).catch(e => Promise.reject(e.status === 401 ? new Error('GitHub rejected your sign-in. Sign in again in Settings → Accounts.') : e))).login
+  // GitHub answers an unchanged resource with 304, which doesn't count against the rate limit, so friends can refresh often.
+  const etags = new Map() // url -> { tag, data }; shortcut: never evicted, fine for a friends list and a few groups
+  const cget = async url => {
+    const c = etags.get(url)
+    try {
+      const r = await get(url, { ...h(), ...(c ? { 'if-none-match': c.tag } : {}) }, { signal: AbortSignal.timeout(60e3) }), data = await r.json()
+      if (r.headers.get('etag')) etags.set(url, { tag: r.headers.get('etag'), data })
+      return data
+    } catch (e) { if (e.status === 304 && c) return c.data; throw e }
+  }
+  // A revoked or expired token: forget it, so the app shows "signed out" instead of failing on every refresh.
+  const me = async () => logins[getToken()] ||= (await json(`${GH}/user`, h()).catch(e => {
+    if (e.status !== 401) throw e
+    onRejected(); throw new Error('Your GitHub sign-in expired. Sign in again to use friends and groups.')
+  })).login
   const key = (u, f) => `${u}/${f}`.toLowerCase()
   // shortcut: looks at a user's newest 100 gists; page through them if someone keeps more.
   // Not found is remembered for a minute (a friend without Mod Manager status cost one lookup per friend list load).
   const miss = {}
   const gistId = async (u, f) => {
     const k = key(u, f); if (ids[k] || miss[k] > Date.now()) return ids[k]
-    const id = (await json(`${GH}/users/${q(u)}/gists?per_page=100`, h())).find(g => g.files?.[f])?.id
+    const id = (await cget(`${GH}/users/${q(u)}/gists?per_page=100`)).find(g => g.files?.[f])?.id
     if (id) ids[k] = id; else if (f === PRESENCE) miss[k] = Date.now() + 60e3 // group gists must show up as soon as a member makes one
     return id
   }
   async function read(u, f) {
     const id = await gistId(u, f); if (!id) return null
-    const g = await json(`${GH}/gists/${q(id)}`, h()), file = g.files?.[f]
+    const g = await cget(`${GH}/gists/${q(id)}`), file = g.files?.[f]
     if (!file || g.owner?.login?.toLowerCase() !== u.toLowerCase()) return null // only the member's own gist counts
     try { return JSON.parse(file.truncated ? await (await get(file.raw_url)).text() : file.content) } catch { return null }
   }
@@ -56,8 +70,8 @@ module.exports = getToken => {
     },
     inbox: async () => {
       const id = await gistId(await me(), PRESENCE); if (!id) return []
-      const n = (await json(`${GH}/gists/${q(id)}`, h())).comments || 0; if (!n) return []
-      const list = await json(`${GH}/gists/${q(id)}/comments?per_page=100&page=${Math.ceil(n / 100)}`, h()) // the newest 100
+      const n = (await cget(`${GH}/gists/${q(id)}`)).comments || 0; if (!n) return []
+      const list = await cget(`${GH}/gists/${q(id)}/comments?per_page=100&page=${Math.ceil(n / 100)}`) // the newest 100
       return list.flatMap(c => { try { if (!c.body?.startsWith('mm:') || !USER.test(c.user?.login || '')) return []; const d = JSON.parse(c.body.slice(3)); return d && typeof d === 'object' ? [{ ...d, from: c.user.login, t: Date.parse(c.created_at) || 0 }] : [] } catch { return [] } })
     },
     group: (u, id) => read(u, groupFile(id)), setGroup: (id, d) => write(groupFile(id), d, `Mod Manager group: ${d.n}`),

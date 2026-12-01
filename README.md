@@ -87,7 +87,7 @@ Settings (gear, or Ctrl+,) has sections: Appearance, Accounts, Minecraft, Mod si
 
 Needs a GitHub token with `gist` scope (Settings → Mod sites). Everything is stored in public gists on each person's own GitHub; there is no server.
 
-- **Friends** (top of the left bar): add GitHub usernames. Friends who add you back show online / last seen / what they're playing (turn off under Add friend). Updates every 2 minutes.
+- **Friends** (top of the left bar): add GitHub usernames. Friends who add you back show online / last seen / what they're playing (turn off under Add friend). Updates every 30 seconds; unchanged data costs no GitHub rate limit. An expired GitHub sign-in is forgotten and the Friends window offers Sign in with GitHub.
 - **Shared group**: profile → Share tab → Make shared group, then invite friends. The tab shows members (online, playing, invited), an activity feed of who changed what, and all share links and codes. Everyone in the group can add, remove, update and switch off any mod; every member's app keeps the same list (last change per mod wins). Invites appear in the friend's Friends window with a Join button. Play syncs the group first. Leaving or being removed keeps the profile as a normal one.
 
 ## Minecraft server
