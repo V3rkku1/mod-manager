@@ -156,17 +156,20 @@ function zipEntries(file, want) {
   } finally { fs.closeSync(fd) }
 }
 function modIds(z, deep = true) {
-  const ids = new Set(), nested = new Set(), txt = n => z[n] && strFromU8(z[n])
-  try { const j = JSON.parse(txt('fabric.mod.json') || 'null'); if (j?.id) ids.add(j.id); for (const x of j?.provides || []) ids.add(typeof x === 'string' ? x : x.id) } catch {}
-  try { const q = JSON.parse(txt('quilt.mod.json') || 'null')?.quilt_loader; if (q?.id) ids.add(q.id) } catch {}
+  const ids = new Set(), nested = new Set(), depends = new Set(), txt = n => z[n] && strFromU8(z[n])
+  try { const j = JSON.parse(txt('fabric.mod.json') || 'null'); if (j?.id) ids.add(j.id); for (const x of j?.provides || []) ids.add(typeof x === 'string' ? x : x.id); for (const d of Object.keys(j?.depends || {})) depends.add(d) } catch {}
+  try { const q = JSON.parse(txt('quilt.mod.json') || 'null')?.quilt_loader; if (q?.id) ids.add(q.id); for (const d of q?.depends || []) depends.add(typeof d === 'string' ? d : d.id) } catch {}
+  // Forge/NeoForge: [[dependencies.x]] blocks that are mandatory / required.
+  for (const n of ['META-INF/mods.toml', 'META-INF/neoforge.mods.toml']) for (const b of (txt(n) || '').split(/\[\[dependencies[^\]]*\]\]/).slice(1))
+    if (/mandatory\s*=\s*true|type\s*=\s*"required"/.test(b)) { const m = b.match(/modId\s*=\s*"([^"]+)"/); if (m) depends.add(m[1]) }
   // [[dependencies]] tables also say modId: only the [[mods]] part counts.
   for (const n of ['META-INF/mods.toml', 'META-INF/neoforge.mods.toml']) for (const m of (txt(n) || '').split(/\[\[dependencies/)[0].matchAll(/^\s*modId\s*=\s*"([^"]+)"/gm)) ids.add(m[1])
   if (deep) for (const n of Object.keys(z).filter(n => n.startsWith('META-INF/jars/'))) try { for (const id of modIds(unzipSync(z[n], { filter: f => META.test(f.name) }), false).ids) nested.add(id) } catch {}
-  return { ids: [...ids], nested: [...nested] }
+  return { ids: [...ids], nested: [...nested], depends: [...depends] }
 }
 const jarIds = file => {
   const st = fs.statSync(file), key = `${file}|${st.size}|${st.mtimeMs}`
-  if (!idCache.has(key)) { let r = { ids: [], nested: [] }; try { r = modIds(zipEntries(file, n => META.test(n))) } catch {}; idCache.set(key, r) }
+  if (!idCache.has(key)) { let r = { ids: [], nested: [], depends: [] }; try { r = modIds(zipEntries(file, n => META.test(n))) } catch {}; idCache.set(key, r) }
   return idCache.get(key)
 }
 const startupSecs = log => {
@@ -1038,6 +1041,65 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     }
     return Math.max(0, before - await duAll(data, new Set()))
   }
+  // ---- Crash finder: halves the suspects each round (any launcher: you press Play and say whether it crashed). ----
+  // A mod switched off takes the mods that need it along (from the jars' metadata and recorded dependencies), so a round
+  // never fails on a "missing mod" error. Assumes one mod causes the crash.
+  const needsOf = p => {
+    const provider = {}, wants = {}
+    for (const m of p.mods) for (const f of m.files) if (p.type === 'modrinth' && /^mods\/[^/]+\.jar$/i.test(f)) {
+      const r = jarIds(mf(p, m, f)); for (const id of r.ids) provider[id] ||= m.id; (wants[m.id] ||= new Set()); for (const d of r.depends) wants[m.id].add(d)
+    }
+    return id => new Set([...(p.mods.find(m => m.id === id)?.deps || []), ...[...wants[id] || []].map(d => provider[d] || d)].filter(x => x !== id))
+  }
+  // H plus every mod in `pool` that (indirectly) needs something in it.
+  const withDependents = (p, H, pool) => {
+    const needs = needsOf(p), out = new Set(H)
+    for (let grew = true; grew;) { grew = false; for (const id of pool) if (!out.has(id) && [...needs(id)].some(d => out.has(d))) out.add(id), grew = true }
+    return out
+  }
+  const bisectApply = p => {
+    // The first or last half of the suspects, else one suspect: whichever, with the mods that need it, leaves a suspect on.
+    const b = p.bisect, k = Math.ceil(b.sus.length / 2)
+    const off = [b.sus.slice(0, k), b.sus.slice(k), ...b.sus.map(id => [id])].map(h => withDependents(p, h, b.orig))
+      .find(o => b.sus.some(id => !o.has(id))) || withDependents(p, b.sus.slice(0, k), b.orig)
+    b.off = [...off]; b.round++
+    for (const m of p.mods) if (b.orig.includes(m.id)) m.disabled = off.has(m.id) || undefined
+  }
+  const bisectEnd = (p, found) => {
+    for (const m of p.mods) if (p.bisect.orig.includes(m.id)) m.disabled = m.id === found || undefined
+    p.bisectDone = { found: found || null, at: Date.now() }; delete p.bisect
+  }
+  const bisect = {
+    start: pid => {
+      const p = load(pid)
+      if (p.type === 'steam') throw new Error('Not for Steam games: switching mods off there unsubscribes them')
+      const orig = p.mods.filter(m => !m.disabled && !/ configs$/.test(m.id)).map(m => m.id) // a pack's configs entry is no mod
+      if (orig.length < 2) throw new Error('Needs at least 2 mods switched on')
+      snapshot(pid, 'Before the crash finder')
+      // Mods that need others first: a half then rarely drags its libraries' other users along.
+      const needs = needsOf(p), sus = [...orig].sort((a, b) => needs(b).size - needs(a).size)
+      p.bisect = { orig, sus, round: 0, rounds: Math.ceil(Math.log2(orig.length)) }; delete p.bisectDone
+      bisectApply(p); return save(p)
+    },
+    // crashed: did the game crash with this round's mods switched off?
+    result: (pid, crashed) => {
+      const p = load(pid), b = p.bisect; if (!b) throw new Error('The crash finder is not running')
+      const off = new Set(b.off), before = b.sus.length
+      b.sus = crashed ? b.sus.filter(id => !off.has(id)) : b.sus.filter(id => off.has(id))
+      // Narrowed to one mod: found. Not narrowed (a mod and what it needs always go off together): stop and name them all.
+      if (b.sus.length <= 1 || b.sus.length === before) { const left = b.sus; bisectEnd(p, left.length === 1 ? left[0] : null); if (left.length > 1) p.bisectDone.maybe = left }
+      else bisectApply(p)
+      return save(p)
+    },
+    // Stop, or after a result "put everything back": the found mod goes back on too.
+    dismiss: pid => { const p = load(pid); delete p.bisectDone; return save(p) }, // keep the found mod off
+    stop: pid => {
+      const p = load(pid), found = p.bisectDone?.found
+      if (p.bisect) bisectEnd(p, null)
+      for (const m of p.mods) if (m.id === found) delete m.disabled
+      delete p.bisectDone; return save(p)
+    },
+  }
   // One write at a time: profile.json is read-modify-written.
   let chain = Promise.resolve()
   const serial = fn => (...a) => { const r = chain.then(() => fn(...a)); chain = r.catch(() => {}); return r }
@@ -1089,6 +1151,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     // Skipped: MultiMC (Prism is its maintained successor). Signing in to Microsoft happens in Prism on its first start.
     // Mods you subscribed to in the normal Steam client (already downloaded by Steam): added to the profile without downloading again.
     steamSync: pid => steamSync(pid),
+    bisectStart: pid => bisect.start(pid), bisectResult: (pid, crashed) => bisect.result(pid, !!crashed), bisectStop: pid => bisect.stop(pid), bisectDismiss: pid => bisect.dismiss(pid),
     diskOverview: () => diskOverview(),
     diskClean: what => diskClean(what),
     // Steam games: where each subscribed mod is in Steam's own download: ready (in Steam's Workshop folder, or for Garry's Mod

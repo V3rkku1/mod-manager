@@ -262,12 +262,37 @@ $('#list').addEventListener('input', e => { if (e.target.id === 'ifind') instFin
 $('#list').addEventListener('change', e => { if (e.target.id === 'ishow') instShow = e.target.value, filterInstalled(); if (e.target.id === 'isort') instSort = e.target.value, showInstalled() })
 const diffText = d => [d.add.length && `+${d.add.length} new`, d.change.length && `${d.change.length} changed (${esc(d.change.slice(0, 3).join(', '))}${d.change.length > 3 ? '…' : ''})`,
   d.remove.length && `-${d.remove.length} removed (${esc(d.remove.slice(0, 3).join(', '))}${d.remove.length > 3 ? '…' : ''})`].filter(Boolean).join(' · ')
+// Crash finder box above the installed list (see bisect in core.js).
+function bisectBox() {
+  const b = cur.bisect, d = cur.bisectDone, name = id => cur.mods.find(m => m.id === id)?.name || id
+  if (b) return `<div class="banner warn">${ic('alert')}<div><b>Crash finder · round ${b.round} of about ${b.rounds}</b>
+    <p>${b.off.length} mod${b.off.length === 1 ? '' : 's'} switched off for this test. Press Play, then tell me what happened. A crash is noticed by itself.</p></div>
+    <button type="button" data-bis="crash">It crashed</button><button type="button" class="primary" data-bis="ok">It worked</button><button type="button" data-bis="stop">Stop</button></div>`
+  if (d?.found) return `<div class="banner">${ic('check')}<div><b>Found it: ${esc(name(d.found))} causes the crash</b><p>It's switched off now; everything else is back on.</p></div>
+    <button type="button" class="primary" data-bis="keep">Keep it off</button><button type="button" data-bis="stop">Put everything back</button></div>`
+  if (d?.maybe) return `<div class="banner warn">${ic('alert')}<div><b>It's one of these: ${esc(d.maybe.map(name).join(', '))}</b><p>They only work together, so they can't be tested one by one. Everything is back on.</p></div>
+    <button type="button" data-bis="keep">OK</button></div>`
+  if (d) return `<div class="banner warn">${ic('alert')}<div><b>No single mod found</b><p>The crash may need two mods together, or not come from a mod. Everything is back on.</p></div><button type="button" data-bis="keep">OK</button></div>`
+  return ''
+}
+async function bisectAnswer(pid, crashed) {
+  const p = await run(() => api.bisectResult(pid, crashed)); if (!p) return
+  setProfile(p); if (cur?.id === pid && tab === 'installed') showInstalled()
+  toast(p.bisect ? `${crashed ? 'Crashed' : 'Worked'}: round ${p.bisect.round} is ready, press Play` : p.bisectDone?.found ? `Found it: ${p.mods.find(m => m.id === p.bisectDone.found)?.name}` : 'Crash finder done')
+}
+$('#list').addEventListener('click', async e => {
+  const t = tab === 'installed' && e.target.closest('[data-bis]'); if (!t) return
+  const id = cur.id, a = t.dataset.bis
+  if (a === 'crash' || a === 'ok') return bisectAnswer(id, a === 'crash')
+  const p = await run(() => a === 'keep' ? api.bisectDismiss(id) : api.bisectStop(id))
+  if (p) setProfile(p), showInstalled(), a === 'stop' && toast('Everything is back as before')
+})
 // Conflicts + "friend updated the pack" banners above the installed list.
 async function banners() {
   const id = cur.id, [c, f] = await Promise.all([api.conflicts(id).catch(() => []), cur.follow ? api.checkFollow(id).catch(() => null) : null])
   if (cur?.id !== id || tab !== 'installed') return
   const d = f?.diff, n = d ? d.add.length + d.change.length + d.remove.length : 0
-  $('#banners').innerHTML = (c.length ? `<div class="banner warn">${ic('alert')}<div><b>${c.length} problem${c.length > 1 ? 's' : ''}</b>${c.map((x, i) => `${i === 4 ? `<details><summary>${c.length - 4} more</summary>` : ''}<p>${x.type === 'file' ? `${esc(x.mods.join(' + '))} both write <code>${esc(x.file)}</code> — <b>${esc(x.winner)}</b> wins ${x.ids.slice(0, -1).map((id, i) => `<button class="linkish" data-win="${esc(id)}" data-after="${esc(x.ids.at(-1))}">Use ${esc(x.mods[i])}</button>`).join(' ')}` : x.type === 'missing' ? `${esc(x.mods.join(', '))} need${x.mods.length > 1 ? '' : 's'} <b>${esc(x.depName)}</b> ${x.disabled ? `(switched off) <button class="linkish" data-depon="${esc(x.dep)}">Turn on</button>` : `<button class="linkish" data-depadd="${esc(x.dep)}">Install it</button>`}`
+  $('#banners').innerHTML = bisectBox() + (c.length && !cur.bisect ? `<div class="banner warn">${ic('alert')}<div><b>${c.length} problem${c.length > 1 ? 's' : ''}</b>${c.map((x, i) => `${i === 4 ? `<details><summary>${c.length - 4} more</summary>` : ''}<p>${x.type === 'file' ? `${esc(x.mods.join(' + '))} both write <code>${esc(x.file)}</code> — <b>${esc(x.winner)}</b> wins ${x.ids.slice(0, -1).map((id, i) => `<button class="linkish" data-win="${esc(id)}" data-after="${esc(x.ids.at(-1))}">Use ${esc(x.mods[i])}</button>`).join(' ')}` : x.type === 'missing' ? `${esc(x.mods.join(', '))} need${x.mods.length > 1 ? '' : 's'} <b>${esc(x.depName)}</b> ${x.disabled ? `(switched off) <button class="linkish" data-depon="${esc(x.dep)}">Turn on</button>` : `<button class="linkish" data-depadd="${esc(x.dep)}">Install it</button>`}`
       : x.type === 'duplicate' ? `${esc(x.files.join(' and '))} look like the same mod twice — switch one off`
       : x.type === 'bundled' ? `<b>${esc(x.mods[0])}</b> already contains ${esc(x.mods.slice(1).join(', '))} — switch those off`
       : `${esc(x.mods.join(' and '))} are incompatible`}</p>`).join('')}${c.length > 4 ? '</details>' : ''}${c.some(x => x.type === 'file') ? '<small class="muted">Lower in the list wins. Change order with these buttons, then Deploy.</small>' : ''}</div></div>` : '')
@@ -524,7 +549,7 @@ async function startGame(id, quick = {}) {
   // Shared group: get everyone's latest changes first so all members play with the same mods.
   if (p.shared) { status[id] = 'Syncing group…'; playButton(); try { groupResult(await api.groupSync(id).catch(() => null), true) } finally { delete status[id]; playButton() } }
   // Missing required mods, incompatible pairs or a mod twice usually crash the game: ask first.
-  const bad = (await api.conflicts(id).catch(() => [])).filter(x => x.type !== 'file')
+  const bad = p.bisect ? [] : (await api.conflicts(id).catch(() => [])).filter(x => x.type !== 'file') // crash finder: mods are off on purpose
   if (bad.length && !confirm(`This profile may crash:\n${bad.slice(0, 5).map(x => x.type === 'missing' ? `• ${x.mods.join(', ')} need ${x.depName}${x.disabled ? ' (switched off)' : ''}`
     : x.type === 'duplicate' ? `• Same mod twice: ${x.files.join(' and ')}` : x.type === 'bundled' ? `• ${x.mods[0]} already contains ${x.mods.slice(1).join(', ')}` : `• ${x.mods.join(' and ')} are incompatible`).join('\n')}\n\nFix it in Installed, or press OK to play anyway.`)) {
     tab = 'installed'; return render()
@@ -1378,18 +1403,22 @@ async function crashCheck(pid, since) {
   if (r?.crash && r.time >= since - 5000) crashHelp(pid, null, r)
 }
 async function crashHelp(pid, code, r) {
-  const p = profiles.find(p => p.id === pid); r ||= await api.analyzeCrash(pid).catch(() => ({ suspects: [] }))
+  const p = profiles.find(p => p.id === pid)
+  if (p?.bisect) return bisectAnswer(pid, true) // crash finder running: this crash is the round's answer
+  r ||= await api.analyzeCrash(pid).catch(() => ({ suspects: [] }))
   $('#crashBody').innerHTML = `<p class="muted center">${esc(p?.name)} ${code == null ? 'crashed (it wrote a crash report)' : `closed with exit code ${esc(code)}`}.</p>
     ${r.suspects.length ? `<h3>LIKELY CAUSE</h3>${r.suspects.map(m => `<div class="acct"><b>${esc(m.name)}</b><button class="primary" data-crash-off="${esc(m.id)}">Disable & retry</button></div>`).join('')}
       ${r.suspects.length > 1 ? `<button class="primary" data-crash-off="${esc(r.suspects.map(m => m.id).join('\n'))}">Disable all ${r.suspects.length} & retry</button>` : ''}`
       : '<p>No specific mod found. Check the log, or try "Play without mods" in Options.</p>'}
     ${r.snippet ? `<pre class="snip">${esc(r.snippet)}</pre>` : ''}
-    <menu><button data-crash-logs>Open logs</button><button class="primary" data-close-crash>Close</button></menu>`
+    ${p?.type !== 'steam' && p?.mods.filter(m => !m.disabled).length > 1 ? `<p class="small">Not sure which mod? The crash finder switches half of them off each round; you press Play and it finds the one (about ${Math.ceil(Math.log2(p.mods.filter(m => !m.disabled).length))} rounds).</p>` : ''}
+    <menu><button data-crash-logs>Open logs</button>${p?.type !== 'steam' ? '<button data-crash-find>Find the crashing mod</button>' : ''}<button class="primary" data-close-crash>Close</button></menu>`
   $('#crashDlg').dataset.pid = pid; $('#crashDlg').showModal()
 }
 $('#crashDlg').addEventListener('click', async e => {
   const pid = $('#crashDlg').dataset.pid
   if (e.target.closest('[data-close-crash]')) return $('#crashDlg').close()
+  if (e.target.closest('[data-crash-find]')) { $('#crashDlg').close(); const np = await run(() => api.bisectStart(pid)); if (np) setProfile(np), cur = np, tab = 'installed', render(), toast('Crash finder started: press Play'); return }
   if (e.target.closest('[data-crash-logs]')) { $('#crashDlg').close(); cur = profiles.find(p => p.id === pid); tab = 'logs'; return render() }
   const off = e.target.closest('[data-crash-off]')?.dataset.crashOff
   if (!off) return
