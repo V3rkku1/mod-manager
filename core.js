@@ -175,12 +175,20 @@ const startupSecs = log => {
   const lines = log.split('\n'), a = t(lines.find(l => t(l) != null)), b = t(lines.find(l => /Sound engine started/.test(l)))
   return a == null || b == null ? null : (b - a + 86400) % 86400
 }
+// Minecraft memory when you didn't set one: by how many mods are on, never more than half the PC's RAM (min 2 GB).
+const autoMem = p => {
+  const n = (p.mods || []).filter(m => !m.disabled).length, want = n <= 20 ? 3072 : n <= 80 ? 4096 : n <= 160 ? 6144 : 8192
+  return Math.max(2048, Math.min(want, Math.floor(os.totalmem() / 1048576 / 2 / 512) * 512))
+}
+// The official Minecraft launcher's default Java flags (G1 garbage collector tuned for the game): fewer lag spikes.
+const GC_FLAGS = '-XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M'
 const presetOf = p => PRESETS.find(x => (p.type === 'nexus' && x.domain === p.game) || x.name === norm(p.gameName))
 
 module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, steamWeb = { call: async () => { throw new Error('Steam sign-in works in the app only') } } } = {}) => {
   fs.mkdirSync(root, { recursive: true })
   const mcl = MC(path.join(root, '..', 'minecraft'))
   const settingsFile = path.join(root, '..', 'settings.json')
+  const memFor = p => +p.launch?.maxMem || +settings().launch?.maxMem || autoMem(p) // yours, else the app's default, else automatic
   const trash = path.join(root, '..', 'trash')
   fs.promises.rm(trash, { recursive: true, force: true }).catch(() => {}) // leftovers of a delete the app was closed during
   const settings = () => { try { return JSON.parse(fs.readFileSync(settingsFile, 'utf8')) } catch { return {} } }
@@ -1725,9 +1733,9 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         }
         const lpFile = path.join(mcd, 'launcher_profiles.json')
         let lp = {}; try { lp = JSON.parse(fs.readFileSync(lpFile, 'utf8')) } catch {}
-        const mem = p.launch?.maxMem || settings().launch?.maxMem || 4096
+        const mem = memFor(p)
         lp.profiles = { ...lp.profiles, [`mm-${pid}`]: { ...lp.profiles?.[`mm-${pid}`], name: p.name, type: 'custom', icon: 'Grass', lastVersionId: plan.id, gameDir: p.target,
-          javaArgs: `-Xmx${mem}M -Dlog4j2.formatMsgNoLookups=true`, created: lp.profiles?.[`mm-${pid}`]?.created || new Date().toISOString(), lastUsed: new Date().toISOString() } }
+          javaArgs: `-Xmx${mem}M ${GC_FLAGS} -Dlog4j2.formatMsgNoLookups=true`, created: lp.profiles?.[`mm-${pid}`]?.created || new Date().toISOString(), lastUsed: new Date().toISOString() } }
         fs.mkdirSync(mcd, { recursive: true }); writeAtomic(lpFile, JSON.stringify(lp, null, 2))
         let launched = false
         if (process.platform === 'win32') {
@@ -1820,7 +1828,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         const p = await serialDeploy(pid)
         if (me.stopped) throw new Error('Stopped')
         const vars = { gameDir: p.target, version: p.mc.version, loader: p.mc.loader, loaderVersion: p.mc.loaderVersion || '', name: p.name,
-          memory: String(p.launch?.maxMem || settings().launch?.maxMem || 4096), server: quick.server || '', world: quick.world || '' }
+          memory: String(memFor(p)), server: quick.server || '', world: quick.world || '' }
         const [exe, ...args] = cmd.match(/"[^"]*"|\S+/g).map(a => a.replace(/^"|"$/g, '').replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m))
         const child = me.child = spawn(exe, args, { cwd: p.target, stdio: 'ignore', windowsHide: false })
         delete me.preparing
@@ -1857,7 +1865,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         // The launcher adds the components these need (intermediary mappings, LWJGL) by itself.
         writeAtomic(path.join(inst, 'mmc-pack.json'), JSON.stringify({ formatVersion: 1, components: [{ uid: 'net.minecraft', version: p.mc.version, important: true },
           ...(uid && lv ? [{ uid, version: lv }] : [])] }, null, 1))
-        const mem = p.launch?.maxMem || settings().launch?.maxMem || 4096
+        const mem = memFor(p)
         writeAtomic(path.join(inst, 'instance.cfg'), ['[General]', 'ConfigVersion=1.2', 'InstanceType=OneSix', `name=${p.name.replace(/[\r\n]/g, ' ')}`, 'iconKey=default',
           'OverrideConsole=true', 'ShowConsole=false', 'AutoCloseConsole=true', 'ShowConsoleOnError=true', 'OverrideMemory=true', `MaxMemAlloc=${+mem || 4096}`, ''].join('\n'))
         if (me.stopped) throw new Error('Stopped')
@@ -1887,7 +1895,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       if (me.stopped) throw new Error('Stopped')
       p = await serialDeploy(pid, { vanilla })
       if (plan.loaderVersion && plan.loaderVersion !== p.mc.loaderVersion) p.mc.loaderVersion = plan.loaderVersion, save(p)
-      const opts = { ...settings().launch, ...p.launch }
+      const opts = { ...settings().launch, ...p.launch, maxMem: memFor(p) }
+      if (!/-XX:\+Use\w+GC/.test(opts.jvmArgs || '')) opts.jvmArgs = `${GC_FLAGS} ${opts.jvmArgs || ''}` // your own GC choice wins
       const start = Date.now()
       const child = mcl.launch(plan, { gameDir: p.target, account: acct, opts, quickPlay, onLog: log,
         onExit: code => {
@@ -2099,3 +2108,4 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   }).map(([k, fn]) => [k, parallel.includes(k) ? fn : serial(fn)]))
 }
 module.exports.startupSecs = startupSecs
+module.exports.autoMem = autoMem

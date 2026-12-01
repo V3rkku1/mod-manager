@@ -24,7 +24,8 @@ const MC = require('./mc')
   assert(n >= 2, 'mrpack downloads')
   const imp = await core.importInstance(path.join(tmp, 'x.mrpack'))
   assert.strictEqual(imp.profile.mc.loader, 'fabric'); assert(imp.profile.mc.loaderVersion, 'loader version')
-  assert(imp.profile.mods[0].files.includes('mods/Local.jar') && imp.profile.mods[0].files.includes('config/a.toml'), 'mrpack overrides')
+  const all = imp.profile.mods.flatMap(m => m.files) // the pack is split: the jar gets its own entry, configs stay in the pack's
+  assert(all.includes('mods/Local.jar') && all.includes('config/a.toml'), 'mrpack overrides')
 
   // Prism-like instance
   const prism = path.join(tmp, 'PrismInst')
@@ -45,6 +46,7 @@ const MC = require('./mc')
   await new Promise(r => setTimeout(r, 40000))
   const log = core.getLog(p.id).join('\n')
   assert(/Loading \d+ mods/.test(log) && log.includes('modmenu'), 'game loaded with mods')
+  if (!core.running().includes(p.id)) console.log('GAME LOG TAIL:\n' + log.split('\n').slice(-25).join('\n'))
   assert.deepStrictEqual(core.running(), [p.id])
   core.stop(p.id); await new Promise(r => setTimeout(r, 3000))
   assert((await core.listProfiles()).find(x => x.id === p.id).playtime > 30, 'playtime')

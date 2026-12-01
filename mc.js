@@ -69,13 +69,21 @@ module.exports = base => {
     }
   }
 
+  // Offline: the newest loader already installed for this Minecraft version (versions/<loader>-loader-<lv>-<mc>, <mc>-forge-<lv>).
+  const num = v => v.split(/[.+-]/).map(x => x.padStart(6, '0')).join('.')
+  function cachedLoader(mc, loader) {
+    const re = loader === 'forge' ? new RegExp(`^${mc.replace(/\./g, '\\.')}-forge-(.+)$`) : new RegExp(`^${loader}-loader-(.+)-${mc.replace(/\./g, '\\.')}$`)
+    return (fs.existsSync(dirs.ver) ? fs.readdirSync(dirs.ver) : []).map(d => d.match(re)?.[1]).filter(Boolean).sort((a, b) => num(b).localeCompare(num(a)))[0]
+  }
+  const loaderFor = async (mc, loader) => await latestLoader(mc, loader).catch(() => null) || cachedLoader(mc, loader)
+
   // Installs the loader if needed and returns the version id to launch.
   async function installLoader(mc, loader, loaderVersion, log) {
     await vanilla(mc)
     if (loader === 'vanilla' || !loader) return { id: mc }
     if (loader === 'fabric' || loader === 'quilt') {
       const meta = loader === 'fabric' ? 'https://meta.fabricmc.net/v2' : 'https://meta.quiltmc.org/v3'
-      const lv = loaderVersion || await latestLoader(mc, loader)
+      const lv = loaderVersion || await loaderFor(mc, loader)
       if (!lv) throw new Error(`${loader} has no loader for ${mc}`)
       const cached = `${loader}-loader-${lv}-${mc}`
       if (fs.existsSync(verJson(cached))) return { id: cached, loaderVersion: lv } // repeat launch: no network
@@ -84,7 +92,7 @@ module.exports = base => {
       fs.writeFileSync(verJson(profile.id), JSON.stringify(profile))
       return { id: profile.id, loaderVersion: lv }
     }
-    const lv = loaderVersion || await latestLoader(mc, loader)
+    const lv = loaderVersion || await loaderFor(mc, loader)
     let url
     if (loader === 'forge') {
       url = `https://maven.minecraftforge.net/net/minecraftforge/forge/${mc}-${lv}/forge-${mc}-${lv}-installer.jar`
@@ -270,7 +278,7 @@ module.exports = base => {
     return { java, args: [`@libraries/${af}`, 'nogui'] }
   }
 
-  return { prepareServer, versions, latestLoader, prepare, launch, command, runtime, mavenPath, allowed }
+  return { prepareServer, versions, latestLoader, installLoader, prepare, launch, command, runtime, mavenPath, allowed }
 }
 
 // servers.dat is an uncompressed NBT compound; reads just names + IPs.
