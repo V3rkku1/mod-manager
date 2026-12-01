@@ -53,8 +53,8 @@ const q = s => encodeURIComponent(typeof s === 'string' ? s : JSON.stringify(s))
 
 // Resolve rel inside base; throws on zip-slip / absolute paths from untrusted archives or share codes.
 const inside = (base, rel) => {
-  const full = path.resolve(base, rel)
-  if (!full.startsWith(path.resolve(base) + path.sep)) throw new Error(`Unsafe path: ${rel}`)
+  const full = path.resolve(base, rel), r = path.relative(path.resolve(base), full)
+  if (!r || r === '..' || r.startsWith('..' + path.sep) || path.isAbsolute(r)) throw new Error(`Unsafe path: ${rel}`) // relative(): a drive root as base works too
   return full
 }
 const write = (base, rel, data) => {

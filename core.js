@@ -221,6 +221,10 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const files = p => path.join(dir(p.id), 'files', p.__stage || '')
   const mbase = (p, m) => path.join(dir(p.id), 'files', m?.stage || '')
   const mf = (p, m, rel) => inside(mbase(p, m), rel)
+  // Game files a mod overwrote are kept in originals/ and put back when that mod file leaves the game folder.
+  const origOf = (p, f) => inside(path.join(dir(p.id), 'originals'), f)
+  const move = (a, b) => { fs.mkdirSync(path.dirname(b), { recursive: true }); try { fs.renameSync(a, b) } catch { fs.copyFileSync(a, b); fs.rmSync(a) } } // other drive
+  const undeploy = (p, f) => { remove(p.target, f); const o = origOf(p, f); if (fs.existsSync(o)) move(o, inside(p.target, f)) }
   const stageKey = (src, id) => `${src}-${id}`.replace(/[^\w.-]/g, '_').slice(0, 120)
   const load = id => {
     const p = JSON.parse(fs.readFileSync(path.join(dir(id), 'profile.json'), 'utf8'))
@@ -801,7 +805,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   // unsubscribes the ones switched off; Steam downloads them. Files that older versions copied into the game are taken back.
   const steamDeploy = async pid => {
     const p = load(pid), app = +p.game
-    if (p.target) for (const f of p.deployed || []) try { remove(p.target, f) } catch {}
+    if (p.target) for (const f of p.deployed || []) try { undeploy(p, f) } catch {}
     p.deployed = []
     for (const m of p.mods.filter(m => m.src !== 'local')) {
       const want = !m.disabled
@@ -835,9 +839,10 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     const src = new Map()
     for (const m of on) for (const f of m.files) src.set(f, mf(p, m, f))
     if (!vanilla) for (const f of p.extra || []) src.set(f, inside(path.join(dir(p.id), 'files'), f))
-    for (const f of p.deployed || []) if (!src.has(f)) remove(p.target, f)
+    for (const f of p.deployed || []) if (!src.has(f)) undeploy(p, f)
     // Which staged file each target came from last time: a different winner is always copied.
     const before = Object.fromEntries((p.deployed || []).map((f, i) => [f, p.deployedFrom?.[i]]))
+    const wasMine = new Set(p.deployed || [])
     p.deployed = [...src.keys()]; p.deployedFrom = [...src.values()]
     const link = settings().deployMode === 'hardlink'
     // Incremental: a file already deployed with the same size + mtime (or the same hard link) is left alone, so Play on a big pack is fast.
@@ -845,6 +850,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     for (const [f, from] of src) {
       const to = inside(p.target, f)
       if (before[f] === from && same(from, to)) continue
+      if (!wasMine.has(f) && fs.existsSync(to) && !fs.existsSync(origOf(p, f))) move(to, origOf(p, f))
       await fsp.mkdir(path.dirname(to), { recursive: true })
       await fsp.rm(to, { force: true }) // never write through an old hard link into the staged copy
       if (link) { try { await fsp.link(from, to); continue } catch {} } // different drive: fall back to copying
@@ -1257,7 +1263,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     deleteProfile: id => {
       if (servers[id] || running[id]) throw new Error('Stop the game and server of this profile first')
       // Mods it put into a game folder outside the profile (e.g. garrysmod/addons) go too, or the game keeps loading them.
-      try { const p = load(id); if (p.target && !path.resolve(p.target).startsWith(dir(id))) for (const f of p.deployed || []) try { remove(p.target, f) } catch {} } catch {}
+      try { const p = load(id); if (p.target && !path.resolve(p.target).startsWith(dir(id))) for (const f of p.deployed || []) try { undeploy(p, f) } catch {} } catch {}
       // Big profiles (Garry's Mod Workshop items) take long to delete: move the folder aside (instant), delete it in the background.
       const t = path.join(trash, `${id}-${Date.now()}`)
       try { fs.mkdirSync(trash, { recursive: true }); fs.renameSync(dir(id), t) } catch { return fs.rmSync(dir(id), { recursive: true, force: true }) }
@@ -1636,7 +1642,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     // Remove everything this profile put into the game folder (like Vortex "Purge").
     purge: id => {
       const p = load(id)
-      for (const f of p.deployed || []) remove(p.target, f)
+      for (const f of p.deployed || []) undeploy(p, f)
       return save({ ...p, deployed: [] })
     },
     updateMod: (pid, id, patch) => {
