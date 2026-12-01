@@ -629,3 +629,8 @@ details.adv > summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .fcount { font-style: normal; background: var(--danger); color: #fff; border-radius: 8px; padding: 0 6px; font-size: 11px; font-weight: 700; }
 #friendsBody .friend > .acts { flex: none; flex-direction: row; align-items: center; }
 #friendsBody h4 { margin: 16px 0 8px; } #friendsBody > h4:first-child { margin-top: 0; } #friendsBody .banner + h4 { margin-top: 20px; }
+/* Server running: Server tab and the profile on the rail turn green (amber while starting); the badge counts players. */
+#tabs [data-tab=server].live svg { color: var(--ok) !important; } #tabs [data-tab=server].starting svg { color: var(--warn) !important; }
+#tabs #srvLive { background: var(--ok); }
+.pfp.srvon:not(.playing)::after { content: ''; position: absolute; right: -2px; bottom: -2px; width: 14px; height: 14px; border-radius: 50%; background: var(--ok); border: 3px solid var(--rail, #1e1f22); }
+.qcmd { display: flex; flex-wrap: wrap; gap: 6px; } .qcmd button { padding: 4px 10px; font-size: 12px; }

@@ -288,7 +288,10 @@ app.whenReady().then(() => {
   ipcMain.handle('saveFile', async (_, name, ext = 'mmpack') => (await dialog.showSaveDialog({ defaultPath: name, filters: [{ name: FILTERS[ext], extensions: [ext] }] })).filePath)
   ipcMain.handle('openFile', async (_, exts = ['mmpack']) => (await dialog.showOpenDialog({ filters: [{ name: 'Profile or modpack', extensions: exts }] })).filePaths[0])
   // Only these folders: openPath on any renderer-given path would run executables.
-  ipcMain.handle('openProfileFolder', async (_, id, sub = '') => { const p = ['', 'files', 'logs', 'saves'].includes(sub) && (await core.listProfiles()).find(p => p.id === id); return p && (sub === 'files' || p.target) && shell.openPath(path.join(sub === 'files' ? path.join(app.getPath('userData'), 'profiles', id, 'files') : p.target, sub === 'files' ? '' : sub)) })
+  ipcMain.handle('openProfileFolder', async (_, id, sub = '') => { const p = ['', 'files', 'logs', 'saves', 'server', 'server-backups'].includes(sub) && (await core.listProfiles()).find(p => p.id === id)
+    if (p && sub === 'server') return shell.openPath(core.serverDir(id))
+    if (p && sub === 'server-backups') { const d = path.join(app.getPath('userData'), 'profiles', id, 'server-backups'); require('fs').mkdirSync(d, { recursive: true }); return shell.openPath(d) }
+    return p && (sub === 'files' || p.target) && shell.openPath(path.join(sub === 'files' ? path.join(app.getPath('userData'), 'profiles', id, 'files') : p.target, sub === 'files' ? '' : sub)) })
   ipcMain.handle('openExternal', (_, u) => /^https:\/\//.test(u) && shell.openExternal(u))
   // Title bar buttons follow the app theme.
   ipcMain.handle('titlebar', (_, color, symbolColor) => /^#[0-9a-f]{3,6}$/i.test(color) && /^#[0-9a-f]{3,6}$/i.test(symbolColor) && process.platform !== 'darwin' && win?.setTitleBarOverlay({ color, symbolColor }))

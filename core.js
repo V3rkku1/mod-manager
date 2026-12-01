@@ -1178,7 +1178,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   }
   const serialDeploy = (id, o) => serial(deployRaw)(id, o)
   const parallel = ['listProfiles', 'games', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
-    'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'conflicts', 'orphans', 'serverStatus', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning',
+    'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'conflicts', 'orphans', 'serverStatus', 'serversState', 'serverDir', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning',
     'serverProps', 'serverPlayers', 'playerAction', 'backups', 'backup', 'pluginSearch', 'shareLog', 'diagnostics', 'sha1Url', 'playitStatus', 'playitLinkStart', 'playitLinkFinish', 'syncStatus', 'snapshots', 'changelog', 'setupStatus', 'playOfficial', 'playPrism', 'watchGame', 'playCustom', 'loadOrder', 'collections', 'collectionMods', 'endorse', 'runTool', 'diskUsage', 'friends', 'presenceTick',
     'githubStatus', 'githubLogin', 'githubLoginFinish', 'githubLogout', 'accounts', 'loginStart', 'loginFinish', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending', 'steamCollections', 'steamCollectionItems', 'steamState', 'diskOverview']
 
@@ -1688,6 +1688,9 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       s.child.stdin.write('stop\n'); return true
     },
     serversRunning: () => Object.keys(servers),
+    // Every running server: online yet, who is on (the rail and Server tab turn green; joins show a notice).
+    serversState: () => Object.fromEntries(Object.entries(servers).map(([id, s]) => [id, { online: !!s.online, players: [...(s.players || [])] }])),
+    serverDir: pid => { const d = sdirOf(pid); fs.mkdirSync(d, { recursive: true }); return d },
     serverStart: (pid, opts = {}) => startServer(pid, opts),
     serverRestart: async pid => {
       const s = servers[pid]; if (!s?.child) throw new Error('Server is not running')

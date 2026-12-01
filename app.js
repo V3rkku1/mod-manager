@@ -45,6 +45,7 @@ const ago = t => { const m = (Date.now() - t) / 60e3; return m < 60 ? 'just now'
 const meta = p => (p.type === 'modrinth' ? `Minecraft ${p.mc.version} · ${p.mc.loader}` : `${p.gameName || p.game} · ${SRC[p.type]}`) + (p.playtime ? ` · ${hours(p.playtime)} played` : '') + (p.lastPlayed ? ` · last ${ago(p.lastPlayed)}` : '')
 const TITLES = { browse: ['Browse', 'compass'], installed: ['Installed', 'package'], share: ['Share', 'share'], collections: ['Collections', 'package'], worlds: ['Worlds', 'globe'], logs: ['Logs', 'terminal'], server: ['Server', 'server'], options: ['Options', 'sliders'] }
 const SITE = 'https://v3rkku1.github.io/mod-manager/', LINK = SITE + 'j#'
+let srvState = {} // running servers: { pid: { online, players } }
 // Live-share gist id (32 hex) as F + 22 base64url characters; older ids use the long form.
 const followLink = h => /^[0-9a-f]{32}$/.test(h) ? LINK + 'F' + btoa(String.fromCharCode(...h.match(/../g).map(x => parseInt(x, 16)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : SITE + 'join.html#follow/' + h
 let selected = new Set()
@@ -67,7 +68,7 @@ function renderRail() {
   const groups = [...new Set(profiles.map(p => p.group || ''))].sort()
   $('#rail').innerHTML = `<button class="pfp friends ${$('#app').classList.contains('friends') ? 'on' : ''}" id="friendsBtn" data-tip="Friends">${ic('user')}${rbadge('friends', social.invites.length)}</button><div class="sep"></div>`
     + groups.map(g => (g ? `<div class="sep"></div><div class="rail-group" title="${esc(g)}">${esc(g)}</div>` : '')
-    + profiles.filter(p => (p.group || '') === g).map(p => `<button class="pfp ${p.id === cur?.id ? 'on' : ''} ${running.has(p.id) ? 'playing' : ''} ${p.shared ? 'shared' : ''}" data-id="${p.id}" data-tip="${esc(p.name)}${p.shared ? ' · shared group' : ''}">${avatar(p)}${rbadge(p.id, Object.keys(updates[p.id] || {}).length)}</button>`).join('')).join('')
+    + profiles.filter(p => (p.group || '') === g).map(p => `<button class="pfp ${p.id === cur?.id ? 'on' : ''} ${running.has(p.id) ? 'playing' : ''} ${p.shared ? 'shared' : ''} ${srvState[p.id]?.online ? 'srvon' : ''}" data-id="${p.id}" data-tip="${esc(p.name)}${p.shared ? ' · shared group' : ''}${srvState[p.id] ? ` · server ${srvState[p.id].online ? `online (${srvState[p.id].players.length} playing)` : 'starting'}` : ''}">${avatar(p)}${rbadge(p.id, Object.keys(updates[p.id] || {}).length)}</button>`).join('')).join('')
     + (profiles.length ? '<div class="sep"></div>' : '')
     + `<button class="pfp add" id="add" data-tip="New profile">${ic('plus')}</button>`
     + `<button class="pfp gear" id="settings" data-tip="${setupLeft ? 'Finish setup' : 'Settings'}">${ic('gear')}${rbadge('setup', setupLeft)}</button>`
@@ -107,6 +108,7 @@ function renderMain() {
 }
 
 function updateBadges() {
+  srvBadge()
   const n = Object.keys(updates[cur.id] || {}).length
   $('#count').textContent = n || cur.mods.length || ''
   $('#count').classList.toggle('upd', !!n)
@@ -948,6 +950,7 @@ window.onEvent?.((e, d) => {
   if (e === 'steamLogin' && $('#steamDlg').open) { steamDlgClose(); toast('Connected to Steam') }
   if (e === 'profile') { setProfile(d); if (cur?.id === d.id && tab === 'installed') render() } // the Workshop window's button shows progress
   if (e === 'appUpdate') appUpdateProgress(d)
+  if (e === 'sstatus') loadServers()
   if ((e === 'slog' || e === 'sstatus') && cur?.id === d.pid && tab === 'server') e === 'slog' ? appendTo($('#slog'), d.line) : srvTab !== 'settings' && showServer()
   if (e === 'log' && cur?.id === d.pid && tab === 'logs' && $('#logsel')?.value === 'live') appendLog(d.line)
 })
@@ -1523,6 +1526,7 @@ async function showServer() {
     <div class="srvhead">${s.icon ? `<img class="sicon" src="${s.icon}" alt="">` : ''}<span class="dot ${s.online ? 'on' : s.running ? 'mid' : ''}"></span><b>${state}</b>
       <span class="tag">${esc(KINDS[kind])}</span>
       ${s.online ? `<span class="muted small">${s.players.length} player${s.players.length === 1 ? '' : 's'} online · since ${new Date(s.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>` : '<span class="small"></span>'}
+      <button class="icon" data-srvdir="server" title="Open server files">${ic('folder')}</button>
       ${s.running ? `<button id="srvRestart">${ic('refresh')} Restart</button><button id="srvStop" class="danger">${ic('stop')} Stop</button>` : `<button id="srvStart" class="primary">${ic('play')} Start server</button>`}</div>
     ${!s.running && sy.lock && !sy.lock.mine ? `<div class="banner">${ic('globe')}<div><b>${esc(sy.lock.host.split('@')[0])} is hosting this world now</b><p>${sy.lock.address ? `Address: <code>${esc(sy.lock.address)}</code>` : 'Waiting for their public address…'}</p></div>${sy.lock.address ? `<button class="primary" data-joinhost="${esc(sy.lock.address)}">${ic('play')} Join</button>` : ''}</div>` : ''}
     ${!s.running && sy.dir && sy.meta && !sy.lock ? `<div class="banner">${ic('refresh')}<div><b>Shared world v${sy.meta.version}</b><p>Last saved by ${esc(String(sy.meta.by).split('@')[0])} · ${new Date(sy.meta.savedAt).toLocaleString()}${sy.meta.version > sy.local ? ' · newer than yours, downloads when you start' : ''}</p></div></div>` : ''}
@@ -1539,7 +1543,8 @@ async function showServer() {
   const pane = $('#spane')
   if (srvTab === 'console') {
     pane.innerHTML = `<div id="slog" class="console">${s.log.map(l => `<div class="${logClass(l)}">${esc(l)}</div>`).join('')}</div>
-      <div class="row"><input id="scmd" placeholder="Type a server command (e.g. time set day) and press Enter" ${s.running ? '' : 'disabled'}><button id="srvShareLog" class="grow0">${ic('share')} Share log</button></div>`
+      <div class="row"><input id="scmd" placeholder="Server command, Enter to send (↑ ↓ for earlier ones)" ${s.running ? '' : 'disabled'}><button id="srvShareLog" class="grow0">${ic('share')} Share log</button></div>
+      ${s.online ? `<div class="qcmd">${QUICK.filter(([, , b]) => kind !== 'bedrock' || b).map(([l, c]) => `<button type="button" data-qcmd="${esc(c)}">${l}</button>`).join('')}</div>` : ''}`
     $('#slog').scrollTop = $('#slog').scrollHeight
   }
   if (srvTab === 'players') {
@@ -1625,7 +1630,7 @@ async function showServer() {
   }
   if (srvTab === 'backups') {
     const list = await api.backups(id)
-    pane.innerHTML = `<div class="row"><button id="bkNow" class="primary">${ic('download')} Back up now</button></div>
+    pane.innerHTML = `<div class="row"><button id="bkNow" class="primary">${ic('download')} Back up now</button><button type="button" class="grow0" data-srvdir="server-backups">${ic('folder')} Open backups folder</button></div>
       ${list.map(b => `<div class="acct"><b>${esc(b.name)}</b><span class="muted small">${(b.size / 1e6).toFixed(1)} MB · ${new Date(b.time).toLocaleString()}</span>
         <button data-restore="${esc(b.name)}" ${s.running ? 'disabled title="Stop the server first"' : ''}>Restore</button><button class="icon" data-delbk="${esc(b.name)}">${ic('trash')}</button></div>`).join('') || '<p class="muted small">No backups yet.</p>'}`
   }
@@ -1728,10 +1733,40 @@ $('#list').addEventListener('submit', async e => {
   e.target.querySelectorAll('[data-prop]').forEach(c => f[c.dataset.prop] = c.checked)
   if (await run(() => api.setServerProps(cur.id, f))) toast('World settings saved')
 })
+// Console: Enter sends, ↑ / ↓ walk through earlier commands (last 50 kept for this session).
+const cmdHist = []; let cmdAt = 0
 $('#list').addEventListener('keydown', e => {
-  if (e.target.id !== 'scmd' || e.key !== 'Enter' || !e.target.value.trim()) return
-  api.serverCmd(cur.id, e.target.value); e.target.value = ''
+  if (e.target.id !== 'scmd') return
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); cmdAt = Math.max(0, Math.min(cmdHist.length, cmdAt + (e.key === 'ArrowUp' ? -1 : 1))); e.target.value = cmdHist[cmdAt] || ''; return }
+  if (e.key !== 'Enter' || !e.target.value.trim()) return
+  const c = e.target.value.trim(); api.serverCmd(cur.id, c); e.target.value = ''
+  if (cmdHist.at(-1) !== c) cmdHist.push(c); cmdHist.splice(0, cmdHist.length - 50); cmdAt = cmdHist.length
 })
+const QUICK = [['Day', 'time set day', true], ['Night', 'time set night', true], ['Clear weather', 'weather clear', true], ['Save world', 'save-all'], ['Players', 'list', true]]
+$('#list').addEventListener('click', e => {
+  if (tab !== 'server') return
+  const q = e.target.closest('[data-qcmd]')?.dataset.qcmd; if (q) return api.serverCmd(cur.id, q), toast(`Sent: ${q}`)
+  const d = e.target.closest('[data-srvdir]')?.dataset.srvdir; if (d) api.openProfileFolder(cur.id, d)
+})
+// Running servers: green Server tab + rail dot, and "joined" / "left" / "online" notices wherever you are in the app.
+async function loadServers() {
+  const was = srvState; srvState = await api.serversState().catch(() => ({}))
+  for (const [pid, s] of Object.entries(srvState)) {
+    const before = was[pid], name = profiles.find(p => p.id === pid)?.name || 'Server'
+    if (!before) continue
+    if (s.online && !before.online) toast(`${name}: server is online`)
+    for (const u of s.players) if (!before.players.includes(u)) toast(`${u} joined ${name}`)
+    for (const u of before.players) if (!s.players.includes(u)) toast(`${u} left ${name}`)
+  }
+  renderRail(); if (cur) srvBadge()
+}
+function srvBadge() {
+  const s = srvState[cur.id], b = $('#tabs [data-tab=server]')
+  b.classList.toggle('live', !!s?.online); b.classList.toggle('starting', !!s && !s.online)
+  $('#srvLive').textContent = s?.online && s.players.length ? s.players.length : ''
+  b.title = s ? (s.online ? `Server online${s.players.length ? `: ${s.players.join(', ')}` : ''}` : 'Server starting…') : ''
+}
+loadServers()
 $('#list').addEventListener('change', async e => { if (e.target.id === 'autoBackup') { const p = await run(() => api.updateProfile(cur.id, { backupWorlds: e.target.checked })); if (p) setProfile(p) } })
 $('#list').addEventListener('change', e => { if (e.target.id === 'javaPick') { const i = $('#optsForm [name=java]'); i.hidden = e.target.value !== 'custom'; if (!i.hidden) i.focus() } })
 
