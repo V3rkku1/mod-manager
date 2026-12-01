@@ -54,7 +54,8 @@ module.exports = ({ files, settings }) => {
     },
 
     async install(p, id, vid) {
-      const all = await builds(id), b = vid ? all.find(b => String(b.a.id) === String(vid)) : all[0]
+      // Old builds get deleted when a newer one exists, so a pinned build (from a group or share code) that is gone falls back to the newest.
+      const all = await builds(id), b = (vid && all.find(b => String(b.a.id) === String(vid))) || all[0]
       if (!b) throw new Error(`${id} is not in the marketplace`)
       const rel = `mods/${b.a.name}`, j = await meta(b.a)
       write(files(p), rel, await dl(b.a))
