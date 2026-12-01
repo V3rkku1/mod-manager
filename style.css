@@ -664,3 +664,4 @@ details.adv > summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 #smodQ { max-width: 260px; }
 #gcheck ul { margin: 4px 0 8px 18px; } #gcheck li { font-size: 13px; } .banner.ok { border-color: var(--ok); }
 dialog.ask { width: min(480px, 94vw); } dialog.ask ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; } dialog.ask menu { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin: 0; padding: 0; }
+.warnc { color: var(--warn); }

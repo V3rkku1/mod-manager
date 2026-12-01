@@ -1537,6 +1537,9 @@ $('#list').addEventListener('change', async e => {
   const p = await run(() => api.setServerMod(cur.id, k, e.target.checked, !!e.target.dataset.client))
   if (p) setProfile(p); showServer()
 })
+// Server memory hint: how much is left for Windows (and the game, if you play on this PC too).
+const memHint = (mb, ram) => { const left = (ram - mb) / 1024
+  return mb > ram * 0.75 ? `<span class="warnc">Leaves only ${left.toFixed(1)} GB for Windows and the game. 2–4 GB is enough for most servers.</span>` : `Leaves ${left.toFixed(1)} GB for Windows${ram < 12e3 ? ' and the game' : ''}. 2–4 GB is enough for most servers, 6+ for big modpacks.` }
 const KINDS = { profile: 'This profile (mods)', paper: 'Paper (plugins)', purpur: 'Purpur (plugins)', bedrock: 'Bedrock Dedicated Server' }
 // Minecraft § color codes -> spans (MOTD preview).
 const MC_COLORS = '000000,0000AA,00AA00,00AAAA,AA0000,AA00AA,FFAA00,AAAAAA,555555,5555FF,55FF55,55FFFF,FF5555,FF55FF,FFFF55,FFFFFF'.split(',')
@@ -1630,7 +1633,7 @@ async function showServer() {
     const bedrock = kind === 'bedrock', ram = s.ram
     pane.innerHTML = `<form class="opts" id="srvForm"><h4 class="muted">STARTUP</h4>
         <label>SERVER TYPE<select name="kind" id="srvKind" ${s.running ? 'disabled' : ''}>${Object.entries(KINDS).map(([k, l]) => `<option value="${k}" ${kind === k ? 'selected' : ''}>${l}${k === 'profile' ? ` — ${esc(cur.mc.loader)} ${esc(cur.mc.version)}` : ''}</option>`).join('')}</select></label>
-        ${bedrock ? '' : `<label>MEMORY <span id="memOut">${(o.maxMem / 1024).toFixed(1)} GB</span><input name="maxMem" type="range" min="1024" max="${Math.max(2048, ram - 1024)}" step="512" value="${+o.maxMem}" id="memRange"></label>`}
+        ${bedrock ? '' : `<label>MEMORY <span id="memOut">${(o.maxMem / 1024).toFixed(1)} GB</span><input name="maxMem" type="range" min="1024" max="${Math.max(2048, ram - 1024)}" step="512" value="${+o.maxMem}" id="memRange" data-ram="${ram}"></label><small id="memHint" class="muted">${memHint(o.maxMem, ram)}</small>`}
         <div class="row"><label>PORT<input name="port" type="number" min="1024" max="65535" value="${+o.port}"></label>
           <label>BACKUP EVERY<select name="backupEvery">${[0, 1, 3, 6, 12, 24].map(h => `<option value="${h}" ${+o.backupEvery === h ? 'selected' : ''}>${h ? `${h} hour${h > 1 ? 's' : ''}` : 'Never'}</option>`).join('')}</select></label>
           <label>RESTART EVERY<select name="restartEvery">${[0, 6, 12, 24].map(h => `<option value="${h}" ${+o.restartEvery === h ? 'selected' : ''}>${h ? `${h} hours` : 'Never'}</option>`).join('')}</select></label></div>
@@ -1717,7 +1720,12 @@ async function serverStart(btn) {
   const o = serverOpts(), st = await api.serverStatus(cur.id)
   o.kind ||= st.kind
   if (!o.eula) { srvTab = 'settings'; await showServer(); return toast('Accept the Minecraft EULA in Settings first', true) }
-  if (o.kind !== 'bedrock' && +o.maxMem > st.ram * 0.75 && !confirm(`${(o.maxMem / 1024).toFixed(1)} GB is most of this PC's ${(st.ram / 1024).toFixed(0)} GB memory. Start anyway?`)) return
+  // Asked once per memory setting (not on every start); the Settings slider shows the same hint live.
+  const okKey = `ramOk:${cur.id}`, okd = (() => { try { return localStorage.getItem(okKey) } catch {} })()
+  if (o.kind !== 'bedrock' && +o.maxMem > st.ram * 0.75 && okd !== String(o.maxMem)) {
+    if (!confirm(`${(o.maxMem / 1024).toFixed(1)} GB is most of this PC's ${(st.ram / 1024).toFixed(0)} GB memory: Windows and the game get very little and everything can slow down. Start anyway? (Not asked again for this setting.)`)) return
+    try { localStorage.setItem(okKey, String(o.maxMem)) } catch {}
+  }
   btn.disabled = true; btn.innerHTML = `${ic('refresh', 'i spin')} Preparing…`
   srvTab = 'console'
   const ok = await run(() => api.serverStart(cur.id, o))
@@ -1778,7 +1786,7 @@ $('#list').addEventListener('change', async e => {
 })
 $('#list').addEventListener('input', e => {
   if (e.target.id === 'motd') $('#motdPrev').innerHTML = motdHtml(e.target.value)
-  if (e.target.id === 'memRange') $('#memOut').textContent = (e.target.value / 1024).toFixed(1) + ' GB'
+  if (e.target.id === 'memRange') $('#memOut').textContent = (e.target.value / 1024).toFixed(1) + ' GB', $('#memHint').innerHTML = memHint(+e.target.value, +e.target.dataset.ram)
   if (e.target.id === 'plugQ') { clearTimeout(plugTimer); plugTimer = setTimeout(pluginSearch, 350) }
 })
 $('#list').addEventListener('submit', async e => {
