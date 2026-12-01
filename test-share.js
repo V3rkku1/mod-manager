@@ -6,7 +6,7 @@ global.fetch = async (url, init = {}) => {
   if (/\/user$/.test(url)) return res({ login: 'me' })
   if (/\/users\/me\/gists/.test(url)) return res(Object.values(gists))
   const m = String(url).match(/\/gists(?:\/(\w+))?$/)
-  if (m && init.method) { const id = m[1] || 'abcdef0123456789abcd' + Object.keys(gists).length, b = JSON.parse(init.body); gists[id] = { id, files: Object.fromEntries(Object.entries(b.files).map(([f, v]) => [f, { filename: f, content: v.content }])) }; return res(gists[id]) }
+  if (m && init.method) { const id = m[1] || (Object.keys(gists).length + 'abcdef0123456789abcdef0123456789').slice(0, 32), b = JSON.parse(init.body); gists[id] = { id, files: Object.fromEntries(Object.entries(b.files).map(([f, v]) => [f, { filename: f, content: v.content }])) }; return res(gists[id]) }
   if (m) return gists[m[1]] ? res(gists[m[1]]) : res({}, 404)
   throw new Error('offline: ' + url)
 }
@@ -27,11 +27,15 @@ const rnd = () => Math.random().toString(36).slice(2, 10).padEnd(8, 'x')
   // GitHub token: short link backed by a gist, same gist reused, updated when mods change.
   await core.setSettings({ githubToken: 'tok' })
   const short = await core.exportCode(p.id)
-  assert(/^MMG\w{20,40}$/.test(short) && short.length < 50, short)
+  assert(/^G[\w-]{22}$/.test(short), short)
+  assert.equal((await core.preview('https://v3rkku1.github.io/mod-manager/j#' + short)).count, 80, 'j# link imports')
   assert.equal(await core.exportCode(p.id), short, 'same link while mods unchanged')
   assert.equal((await core.preview(short)).count, 80, 'short link imports')
   j.mods.pop(); fs.writeFileSync(f, JSON.stringify(j))
   assert.equal(await core.exportCode(p.id), short, 'mods changed: same link, new content')
   assert.equal((await core.preview(short)).count, 79)
+  // Live share link: F + gist id in base64url.
+  const hex = 'f00dfeedbeefcafe0123456789abcdef'; gists[hex] = { id: hex, owner: { login: 'me' }, files: { 'modmanager.json': { filename: 'modmanager.json', content: JSON.stringify(d) } } }
+  assert.equal((await core.preview('https://v3rkku1.github.io/mod-manager/j#F' + Buffer.from(hex, 'hex').toString('base64url'))).count, 80, 'F link follows the live share')
   console.log(`share ok (80 mods: MM1 ${old.length}, MM2 ${code.length}, short ${short.length} chars)`)
 })().catch(e => { console.error(e); process.exit(1) })

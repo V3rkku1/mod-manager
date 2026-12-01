@@ -44,7 +44,9 @@ const hours = s => s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 /
 const ago = t => { const m = (Date.now() - t) / 60e3; return m < 60 ? 'just now' : m < 1440 ? `${Math.round(m / 60)}h ago` : m < 2 * 1440 ? 'yesterday' : `${Math.round(m / 1440)}d ago` }
 const meta = p => (p.type === 'modrinth' ? `Minecraft ${p.mc.version} · ${p.mc.loader}` : `${p.gameName || p.game} · ${SRC[p.type]}`) + (p.playtime ? ` · ${hours(p.playtime)} played` : '') + (p.lastPlayed ? ` · last ${ago(p.lastPlayed)}` : '')
 const TITLES = { browse: ['Browse', 'compass'], installed: ['Installed', 'package'], share: ['Share', 'share'], collections: ['Collections', 'package'], worlds: ['Worlds', 'globe'], logs: ['Logs', 'terminal'], server: ['Server', 'server'], options: ['Options', 'sliders'] }
-const SITE = 'https://v3rkku1.github.io/mod-manager/', LINK = SITE + 'join.html#'
+const SITE = 'https://v3rkku1.github.io/mod-manager/', LINK = SITE + 'j#'
+// Live-share gist id (32 hex) as F + 22 base64url characters; older ids use the long form.
+const followLink = h => /^[0-9a-f]{32}$/.test(h) ? LINK + 'F' + btoa(String.fromCharCode(...h.match(/../g).map(x => parseInt(x, 16)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : SITE + 'join.html#follow/' + h
 let selected = new Set()
 let setupLeft = 0, running = new Set(), status = {}, filterCache = {}, chips = new Set(), pages = 1, remembering = true
 
@@ -593,7 +595,7 @@ async function showShare() {
   const id = cur.id, code = await run(() => api.exportCode(id)) || ''
   if (cur?.id !== id || tab !== 'share') return
   // One link: the live (auto-updating) link when on, else the plain invite link. Followed pack: pass on the owner's link.
-  const gid = cur.follow?.gist || cur.publish, link = gid ? LINK + 'follow/' + gid : code && LINK + 'import/' + code
+  const gid = cur.follow?.gist || cur.publish, link = gid ? followLink(gid) : code && LINK + code
   $('#list').innerHTML = `<div class="sharetab">
     <section class="card"><div class="chead">${ic('share')}<div><h3>Share ${esc(cur.name)}</h3><p class="muted small">Friends click the link and get the same ${cur.mods.length} mod${cur.mods.length === 1 ? '' : 's'}. No account needed.</p></div></div>
       <div class="bigshare"><input id="shareLink" readonly value="${esc(link)}"><button type="button" class="primary big" data-copy="shareLink">${ic('copy')} Copy link</button></div>
@@ -686,7 +688,7 @@ document.addEventListener('paste', e => {
   const text = e.clipboardData.getData('text').trim()
   // A Steam Workshop link (a friend's collection) in a Steam game profile: open it here, where Install all is.
   if (cur?.type === 'steam' && /^https:\/\/steamcommunity\.com\/(sharedfiles|workshop)\/filedetails\/\?id=\d+/.test(text)) return e.preventDefault(), openSite('steam', text)
-  if (!/^(MM[12G]|gist:)|[#/](import|follow)\/\S|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/i.test(text)) return
+  if (!/^(MM[12G]|gist:)|^[FG][\w-]{22}$|\/j#[\w-]|[#/](import|follow)\/\S|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/i.test(text)) return
   e.preventDefault(); openNew('import'); $('#newForm').elements.code.value = text; importPreview()
 })
 $('#list').addEventListener('click', async e => {
@@ -1060,7 +1062,7 @@ $('#list').addEventListener('click', async e => {
   if (t.id === 'srvStart') serverStart(t)
   if (t.id === 'srvStop') api.serverStop(id)
   if (t.id === 'srvShare') { t.disabled = true; const a = await run(() => api.serverShare(id)); t.disabled = false; if (a) showServer() }
-  if (t.id === 'srvInvite') { const c = await run(() => api.inviteCode(id)); if (c) navigator.clipboard.writeText(LINK + 'import/' + c).then(() => toast('Invite link copied — friends get the mods and the server in their list')) }
+  if (t.id === 'srvInvite') { const c = await run(() => api.inviteCode(id)); if (c) navigator.clipboard.writeText(LINK + c).then(() => toast('Invite link copied — friends get the mods and the server in their list')) }
   if (t.dataset.copyText) navigator.clipboard.writeText(t.dataset.copyText).then(() => toast('Copied'))
 })
 const saveOptions = async form => {

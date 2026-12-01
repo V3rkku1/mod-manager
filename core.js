@@ -512,11 +512,15 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const encodeCode = d => 'MM2' + zlib.brotliCompressSync(JSON.stringify(d), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 } }).toString('base64url')
   const decodeCode = c => { try { const b = Buffer.from(c.slice(3), 'base64url'); return JSON.parse(c.startsWith('MM2') ? zlib.brotliDecompressSync(b) : zlib.inflateRawSync(b)) } catch { throw new Error('Invalid share code') } }
   const shortLinks = {}
+  // Gist ids in links: 32 hex characters as 22 base64url ones, after G (short share link) or F (live share to follow).
+  const hexId = s => /^[FG][\w-]{22}$/.test(s) ? Buffer.from(s.slice(1), 'base64url').toString('hex') : s
+  const linkId = (kind, hex) => /^[0-9a-f]{32}$/.test(hex) ? kind + Buffer.from(hex, 'hex').toString('base64url') : null
   const validData = d => SOURCES[d?.t] && Array.isArray(d.m) && d.m.every(([id, v, src = SOURCES[d.t][0]] = []) => SOURCES[d.t].includes(src) && ID[src].test(id) && VER.test(v))
   // Share code (MM1…), r2modman key, or gist:<id> -> validated share data.
   async function parseShare(input) {
     // Links work too: https://…/join.html#import/<code>, modmanager://import/<code>, …#follow/<gist id>
-    input = decodeURIComponent(String(input).trim()).replace(/^\S*?[#/]import\/(?=\S)/, '').replace(/^\S*?[#/]follow\/(\w+)\S*$/, 'gist:$1')
+    input = decodeURIComponent(String(input).trim()).replace(/^\S*?[#/]import\/(?=\S)/, '').replace(/^\S*?[#/]follow\/(\w+)\S*$/, 'gist:$1').replace(/^\S*?\/j#(?=\S)/, '')
+    if (/^F[\w-]{22}$/.test(input)) input = 'gist:' + hexId(input)
     let d, cfg = {}, rev, owner
     if (input.startsWith('gist:')) {
       const g = await json(`https://api.github.com/gists/${q(input.slice(5))}`, { accept: 'application/vnd.github+json' })
@@ -527,8 +531,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     } else if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input)) {
       const r = await fetchR2(input); d = r.d; cfg = r.cfg
     } else {
-      if (/^MMG[0-9a-f]{20,40}$/.test(input)) { // short link: the code is kept in a gist
-        const g = await json(`https://api.github.com/gists/${input.slice(3)}`, { accept: 'application/vnd.github+json' }), f = Object.values(g.files || {}).find(f => /^mm-share-/.test(f.filename))
+      if (/^G[\w-]{22}$|^MMG[0-9a-f]{20,40}$/.test(input)) { // short link: the code is kept in a gist
+        const g = await json(`https://api.github.com/gists/${input[0] === 'G' ? hexId(input) : input.slice(3)}`, { accept: 'application/vnd.github+json' }), f = Object.values(g.files || {}).find(f => /^mm-share-/.test(f.filename))
         if (!f) throw new Error('This short link no longer exists')
         try { input = String(JSON.parse(f.truncated ? await (await get(f.raw_url)).text() : f.content)) } catch { throw new Error('Invalid share code') }
       }
@@ -1571,6 +1575,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     // Followers keep their own changes: stop following, the profile becomes a normal one.
     unfollow: pid => { const p = load(pid); delete p.follow; return save(p) },
     follow: async (gist, name) => {
+      gist = hexId(gist)
       const { d, rev, owner } = await parseShare(`gist:${gist}`)
       const res = await importData(d, name)
       res.profile = save({ ...load(res.profile.id), follow: { gist, rev, owner } })
@@ -2191,7 +2196,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const code = encodeCode(shareData(load(id)))
       if (!settings().githubToken) return code
       if (shortLinks[id]?.code === code) return shortLinks[id].link
-      return social.share(id, code).then(g => (shortLinks[id] = { code, link: 'MMG' + g }).link, () => code) // offline / bad token: the long code
+      return social.share(id, code).then(g => (shortLinks[id] = { code, link: linkId('G', g) || 'MMG' + g }).link, () => code) // offline / bad token: the long code
     },
     // Thunderstore-hosted r2modman code with configs; works in r2modman too.
     exportR2: async id => {
