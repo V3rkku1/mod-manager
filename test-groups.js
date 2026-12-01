@@ -1,7 +1,7 @@
 // Shared groups + friends between two users, against an in-memory fake of the GitHub gist API (mods come from Modrinth).
 const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path')
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-grp-'))
-const realFetch = global.fetch, gists = {}, users = { 'tok-a': 'alice', 'tok-b': 'bob' }
+const realFetch = global.fetch, gists = {}, users = { 'tok-a': 'alice', 'tok-b': 'bob', 'tok-c': 'carol' }
 let n = 0
 global.fetch = async (url, init = {}) => {
   if (!url.startsWith('https://api.github.com')) return realFetch(url, init)
@@ -12,8 +12,14 @@ global.fetch = async (url, init = {}) => {
   if ((m = p.match(/^\/users\/([^/]+)$/))) return Object.values(users).includes(m[1]) ? res({ login: m[1] }) : res({}, 404)
   const files = () => Object.fromEntries(Object.entries(JSON.parse(init.body).files).map(([k, v]) => [k, { content: v.content }]))
   if (p === '/gists' && init.method === 'POST') { const g = { id: `g${++n}`, owner: { login: me }, files: files() }; gists[g.id] = g; return res(g, 201) }
+  if ((m = p.match(/^\/gists\/(\w+)\/comments$/))) { // a member's mailbox
+    const g = gists[m[1]]; if (!g) return res({}, 404)
+    if (init.method === 'POST') { (g.cm ||= []).push({ id: ++n, body: JSON.parse(init.body).body, user: { login: me }, created_at: new Date().toISOString() }); return res({}, 201) }
+    return res(g.cm || [])
+  }
   if ((m = p.match(/^\/gists\/(\w+)$/))) {
     const g = gists[m[1]]; if (!g) return res({}, 404)
+    if (!init.method) return res({ ...g, comments: (g.cm || []).length })
     if (init.method === 'PATCH') { assert.strictEqual(g.owner.login, me, 'only the owner writes a gist'); g.files = files() }
     return res(g)
   }
@@ -23,13 +29,18 @@ const A = require('./core')(path.join(tmp, 'a', 'profiles')), B = require('./cor
 const ids = c => c.listProfiles()[0].mods.map(m => m.id).sort()
 ;(async () => {
   await A.setSettings({ githubToken: 'tok-a' }); await B.setSettings({ githubToken: 'tok-b' })
-  assert.strictEqual(await B.friendAdd('alice'), 'alice'); await A.friendAdd('bob')
+  await A.presenceTick(); await B.presenceTick() // both apps signed in once (their status gist is the mailbox)
+  // Alice adds Bob: Bob sees a request without typing her name, and accepting it makes them friends.
+  await A.friendAdd('bob'); await new Promise(r => setTimeout(r, 50))
+  assert.deepStrictEqual((await B.friends(true)).requests, ['alice'], 'request arrived')
+  assert.strictEqual(await B.friendAdd('alice'), 'alice')
+  assert.deepStrictEqual((await B.friends(true)).requests, [], 'accepted')
   await assert.rejects(A.friendAdd('nobody-here'))
   let pa = await A.createProfile({ name: 'Our pack', type: 'modrinth', mc: { version: '1.20.1', loader: 'fabric' } })
   await A.install(pa.id, 'modrinth', 'AANobbMI') // Sodium
   const gid = (await A.groupCreate(pa.id)).profile.shared.id
   await A.groupInvite(pa.id, 'bob')
-  const fb = await B.friends()
+  const fb = await B.friends(true)
   assert.deepStrictEqual(fb.invites.map(i => [i.from, i.group]), [['alice', gid]], 'bob sees the invite')
   assert(fb.friends[0].online && fb.friends[0].mutual, 'alice online, added bob back')
   const pb = (await B.groupJoin('alice', gid)).profile
@@ -63,6 +74,14 @@ const ids = c => c.listProfiles()[0].mods.map(m => m.id).sort()
   const rs = await B.groupResync(pb.id)
   assert.deepStrictEqual(rs.diff, { missing: [], version: [], onlyHere: [] }); assert.deepStrictEqual(ids(B), ['AANobbMI', 'gvQqBUqZ'])
   assert.deepStrictEqual(ids(A), ['AANobbMI', 'gvQqBUqZ'], 're-sync on one PC removes nothing from the group')
+  // Carol never added Alice: Alice's invite still reaches her (mailbox), and she can join.
+  const C = require('./core')(path.join(tmp, 'c', 'profiles')); await C.setSettings({ githubToken: 'tok-c', presence: false }); await C.presenceTick()
+  await A.groupInvite(pa.id, 'carol')
+  const ci = (await C.friends(true)).invites
+  assert.deepStrictEqual(ci.map(i => [i.from, i.group]), [['alice', gid]], 'invite reached a non-friend with status sharing off')
+  assert.deepStrictEqual((await C.friends(true)).requests, [], 'an invite is not a friend request')
+  const pc = (await C.groupJoin('alice', gid)).profile
+  assert.deepStrictEqual(C.listProfiles().find(p => p.id === pc.id).mods.map(m => m.id).sort(), ids(A), 'carol got the pack')
   // Alice removes Bob from the group: his profile stays, unshared.
   await A.groupKick(pa.id, 'bob'); const rb = await B.groupSync(pb.id)
   assert(rb.left && !B.listProfiles()[0].shared && ids(B).length === 2, 'kicked: profile kept, no longer shared')

@@ -66,7 +66,7 @@ const rbadge = (key, n) => { const pop = shownBadge[key] !== n; shownBadge[key] 
 function renderRail() {
   if (railDrag) return
   const groups = [...new Set(profiles.map(p => p.group || ''))].sort()
-  $('#rail').innerHTML = `<button class="pfp friends ${$('#app').classList.contains('friends') ? 'on' : ''}" id="friendsBtn" data-tip="Friends">${ic('user')}${rbadge('friends', social.invites.length)}</button><div class="sep"></div>`
+  $('#rail').innerHTML = `<button class="pfp friends ${$('#app').classList.contains('friends') ? 'on' : ''}" id="friendsBtn" data-tip="Friends">${ic('user')}${rbadge('friends', social.invites.length + (social.requests?.length || 0))}</button><div class="sep"></div>`
     + groups.map(g => (g ? `<div class="sep"></div><div class="rail-group" title="${esc(g)}">${esc(g)}</div>` : '')
     + profiles.filter(p => (p.group || '') === g).map(p => `<button class="pfp ${p.id === cur?.id ? 'on' : ''} ${running.has(p.id) ? 'playing' : ''} ${p.shared ? 'shared' : ''} ${srvState[p.id]?.online ? 'srvon' : ''}" data-id="${p.id}" data-tip="${esc(p.name)}${p.shared ? ' · shared group' : ''}${srvState[p.id] ? ` · server ${srvState[p.id].online ? `online (${srvState[p.id].players.length} playing)` : 'starting'}` : ''}">${avatar(p)}${rbadge(p.id, Object.keys(updates[p.id] || {}).length)}</button>`).join('')).join('')
     + (profiles.length ? '<div class="sep"></div>' : '')
@@ -2015,11 +2015,12 @@ async function loadFriends(fresh) {
 const friendsOpen = () => $('#app').classList.contains('friends')
 function openFriends() { $('#app').classList.add('friends'); siteClose(); renderRail(); drawFriends(); loadFriends() }
 function closeFriends() { if (friendsOpen()) $('#app').classList.remove('friends'), renderRail() }
-const fstatus = f => !f.mutual ? "Hasn't added you back yet" : f.playing ? `Playing ${f.playing}` : f.online ? 'Online' : f.seen ? `Last seen ${ago(f.seen)}` : 'Offline'
+const fstatus = f => !f.mutual ? 'Friend request sent' : f.playing ? `Playing ${f.playing}` : f.online ? 'Online' : f.seen ? `Last seen ${ago(f.seen)}` : 'Offline'
 function drawFriends() {
   document.querySelectorAll('#ftabs [data-ftab]').forEach(b => b.classList.toggle('on', b.dataset.ftab === ftab))
   const s = social, groups = profiles.filter(p => p.shared), body = $('#friendsBody')
-  const pending = s.friends.filter(f => !f.mutual), pt = $('#ftabs [data-ftab=pending]'); pt.textContent = 'Pending'; if (pending.length + s.invites.length) pt.insertAdjacentHTML('beforeend', ` <i class="fcount">${pending.length + s.invites.length}</i>`)
+  const pending = s.friends.filter(f => !f.mutual), reqs = s.requests || [], pt = $('#ftabs [data-ftab=pending]'); pt.textContent = 'Pending'
+  if (reqs.length + s.invites.length) pt.insertAdjacentHTML('beforeend', ` <i class="fcount">${reqs.length + s.invites.length}</i>`)
   // Active now (right column): friends playing something.
   const playing = s.friends.filter(f => f.mutual && f.online && f.playing)
   $('#friendsActive').innerHTML = `<h3>Active Now</h3>` + (playing.map(f => `<div class="card friend"><span class="av"><img src="${avatarOf(f.login)}" alt=""><i class="dot on"></i></span><div><b>${esc(f.login)}</b><small class="muted">${esc(f.playing)}</small></div></div>`).join('')
@@ -2033,10 +2034,14 @@ function drawFriends() {
   const list = ftab === 'pending' ? pending : s.friends.filter(f => ftab === 'all' || (f.online && f.mutual))
   const row = f => `<div class="friend"><span class="av"><img src="${avatarOf(f.login)}" alt=""><i class="dot ${f.online && f.mutual ? 'on' : ''}"></i></span>
     <div><b>${esc(f.login)}</b><small class="muted">${esc(fstatus(f))}</small></div><div class="acts">
-    ${groups.length && f.mutual ? `<select data-finvite="${esc(f.login)}" title="Invite to a shared group"><option value="">Invite to group…</option>${groups.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>` : ''}
+    ${groups.length ? `<select data-finvite="${esc(f.login)}" title="Invite to a shared group"><option value="">Invite to group…</option>${groups.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>` : ''}
     <button class="icon" data-fremove="${esc(f.login)}" title="${f.mutual ? 'Remove friend' : 'Cancel request'}">${ic('x')}</button></div></div>`
-  const title = { online: 'ONLINE', all: 'ALL FRIENDS', pending: 'PENDING' }[ftab]
-  body.innerHTML = (ftab === 'pending' || ftab === 'online' ? inv : '') + `<h4 class="muted">${title} — ${list.length}</h4>` + (list.map(row).join('')
+  const title = { online: 'ONLINE', all: 'ALL FRIENDS', pending: 'SENT' }[ftab]
+  // Incoming friend requests (they added you): Accept adds them back.
+  const incoming = ftab === 'pending' || ftab === 'online' ? reqs.map(u => `<div class="friend"><span class="av"><img src="${avatarOf(u)}" alt=""></span><div><b>${esc(u)}</b><small class="muted">Wants to be your friend</small></div>
+    <div class="acts on"><button class="primary" data-faccept="${esc(u)}">Accept</button><button data-fdecline="${esc(u)}">Ignore</button></div></div>`).join('') : ''
+  body.innerHTML = (ftab === 'pending' || ftab === 'online' ? inv : '') + (incoming ? `<h4 class="muted">FRIEND REQUESTS — ${reqs.length}</h4>${incoming}` : '')
+    + `<h4 class="muted">${title} — ${list.length}</h4>` + (list.map(row).join('')
     || `<p class="muted center">${{ online: 'No friends online.', all: 'No friends yet.', pending: 'Nothing pending.' }[ftab]} ${ftab === 'pending' ? '' : '<button class="linkish" data-ftab="add">Add a friend</button>'}</p>`)
     + (groups.length || !s.friends.length ? '' : '<p class="muted small">To invite friends, open a profile → Share → Make shared group.</p>')
 }
@@ -2047,6 +2052,8 @@ $('#friendsBody').addEventListener('click', async e => {
   if (t.hasAttribute('data-fgo')) return openSettings('accounts')
   if (t.dataset.fremove && confirm(`Remove ${t.dataset.fremove} from your friends?`)) { await run(() => api.friendRemove(t.dataset.fremove)); return loadFriends() }
   if (t.dataset.fignore) { await api.ignoreInvite(t.dataset.fignore); return loadFriends() }
+  if (t.dataset.faccept) { t.disabled = true; if (await run(() => api.friendAdd(t.dataset.faccept))) toast(`You and ${t.dataset.faccept} are friends`); return loadFriends(true) }
+  if (t.dataset.fdecline) { await api.ignoreRequest(t.dataset.fdecline); return loadFriends(true) }
   if (t.dataset.fjoin) {
     t.disabled = true; t.textContent = 'Joining…'
     const r = await run(() => api.groupJoin(t.dataset.fjoin, t.dataset.group, t.dataset.name))
@@ -2061,7 +2068,7 @@ $('#friendsBody').addEventListener('submit', async e => {
   const u = await run(() => api.friendAdd(n)); b.disabled = false; if (!u) return
   // Shown right away; their status fills in when it loads.
   if (!social.friends.some(f => f.login.toLowerCase() === u.toLowerCase())) social.friends.push({ login: u, online: false, mutual: false })
-  toast(`Friend request sent to ${u}. They show as online once they add you back.`); ftab = 'pending'; drawFriends(); loadFriends()
+  toast(`Friend request sent to ${u}. They see it under Friends → Pending.`); ftab = 'pending'; drawFriends(); loadFriends()
 })
 $('#friendsBody').addEventListener('change', async e => {
   if (e.target.id === 'fpresence') return run(() => api.saveSettings({ presence: e.target.checked }))
@@ -2119,7 +2126,7 @@ async function groupCard() {
     + (g.failed?.length ? `<div class="banner warn">${ic('alert')}<div><b>${g.failed.length} mod${g.failed.length === 1 ? '' : 's'} couldn't install on this PC</b><p>They stay in the group. Sync now tries again.</p></div></div>` : '')
     + `<div class="gcols"><div><h4 class="muted">MEMBERS — ${members.length}</h4>${members.map(u => person(u, status(u), on(u), isMe(u) ? '' : `<button type="button" class="icon" data-gkick="${esc(u)}" title="Remove from group">${ic('x')}</button>`)).join('')}
         <h4 class="muted">INVITE FRIENDS</h4>${invitable.map(f => person(f.login, f.mutual ? (f.online ? 'Online' : 'Offline') : "Hasn't added you back yet", f.online && f.mutual,
-          `<button type="button" class="primary grow0" data-ginvite="${esc(f.login)}" ${f.mutual ? '' : 'disabled title="They need to add you as a friend first"'}>Invite</button>`)).join('') || '<p class="muted small">All your friends are in this group.</p>'}
+          `<button type="button" class="primary grow0" data-ginvite="${esc(f.login)}">Invite</button>`)).join('') || '<p class="muted small">All your friends are in this group.</p>'}
         <button type="button" class="linkish" id="gFriends">${ic('plus', 'i sm')} Add friends</button></div>
       <div><h4 class="muted">ACTIVITY</h4><div class="feed">${(g.log || []).slice(0, 30).map(l => `<div><img src="${avatarOf(l.by)}" alt="" loading="lazy"><span><b>${esc(isMe(l.by) ? 'You' : l.by)}</b> ${esc(l.text)}</span><small class="muted">${since(l.t)}</small></div>`).join('') || '<p class="muted small">Changes by anyone in the group show up here.</p>'}</div></div></div>
     <div class="row gfoot"><span class="muted small">Every Play syncs first. Changes reach the others within a couple of minutes.</span><button type="button" class="danger grow0" id="gLeave">Leave group</button></div>`

@@ -732,11 +732,14 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     } finally { delete inGroupSync[pid] }
   }
   const presenceCache = {}
+  let inboxCache = null
   let ghDevice = null
   const member = async (u, del) => ({ [u]: { t: Date.now(), by: await social.me(), ...(del ? { del: true } : {}) } })
   async function presenceTick() {
     const s = settings()
-    if (!s.githubToken || s.presence === false) return false
+    if (!s.githubToken) return false
+    // Status off: still keep an (empty) status gist, it is the mailbox for friend requests and invites.
+    if (s.presence === false) { if (!await social.hasMailbox()) await social.setPresence({ v: 1 }); return false }
     const week = Date.now() - 7 * 86400e3
     await social.setPresence({ v: 1, t: Date.now(), playing: Object.keys(running).map(id => { try { return load(id).name } catch { return null } }).filter(Boolean),
       friends: s.friends || [], invites: (s.sentInvites || []).filter(i => i.t > week) })
@@ -1529,13 +1532,18 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const s = settings(), me = await social.me(), list = s.friends || [], now = Date.now(), lc = x => String(x).toLowerCase()
       const ps = await Promise.all(list.map(u => { const c = presenceCache[lc(u)]
         return !fresh && c && now - c.at < 60e3 ? c.v : social.presence(u).then(v => (presenceCache[lc(u)] = { at: Date.now(), v }).v, () => null) }))
+      const box = !fresh && inboxCache && now - inboxCache.at < 60e3 ? inboxCache.v : (inboxCache = { at: now, v: await social.inbox().catch(() => []) }).v
+      const known = new Set(list.map(lc)), ign = new Set([...(s.ignoredRequests || []), ...(s.ignoredInvites || [])].map(lc))
       const mine = new Set(fs.readdirSync(root).flatMap(d => { try { return [load(d).shared?.id] } catch { return [] } }).filter(Boolean))
       return { me, presence: s.presence !== false,
         friends: list.map((u, i) => { const x = ps[i] || {}, t = typeof x.t === 'number' ? x.t : 0
           return { login: u, online: now - t < 6 * 60e3, seen: t || null, playing: [].concat(x.playing || []).map(String).slice(0, 3).join(', ').slice(0, 80),
             mutual: [].concat(x.friends || []).some(f => lc(f) === lc(me)) } }),
-        invites: ps.flatMap((x, i) => [].concat(x?.invites || []).filter(v => lc(v?.to) === lc(me) && /^[0-9a-f]{12}$/.test(v.group) && !mine.has(v.group) && !(s.ignoredInvites || []).includes(v.group))
-          .map(v => ({ from: list[i], group: v.group, name: String(v.name || 'Group').slice(0, 40) }))) }
+        // Someone added me (a request in my mailbox) and I haven't added them yet.
+        requests: [...new Set(box.filter(b => b.type === 'friend' && !known.has(lc(b.from)) && !ign.has(lc(b.from))).map(b => b.from))],
+        invites: [...new Map([...ps.flatMap((x, i) => [].concat(x?.invites || []).filter(v => lc(v?.to) === lc(me)).map(v => ({ from: list[i], group: v.group, name: v.name }))),
+          ...box.filter(b => b.type === 'invite').map(b => ({ from: b.from, group: b.group, name: b.name }))]
+          .filter(v => /^[0-9a-f]{12}$/.test(v.group) && !mine.has(v.group) && !ign.has(v.group)).map(v => [v.group, { ...v, name: String(v.name || 'Group').slice(0, 40) }])).values()] }
     },
     // Sign in with GitHub (device flow): githubLogin gives a code to enter on github.com/login/device,
     // githubLoginFinish waits until it is approved and saves the token (gist access: friends, groups, short links).
@@ -1564,11 +1572,14 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     friendAdd: async name => {
       const u = (await social.user(String(name).trim().replace(/^@/, ''))).login, list = settings().friends || []
       if (!list.some(x => x.toLowerCase() === u.toLowerCase())) setSettingsRaw({ friends: [...list, u].slice(0, 200) }), presenceTick().catch(() => {})
+      // The request lands in their mailbox, so they see it without typing my name.
+      social.notify(u, { type: 'friend' }).catch(e => emit('toast', { text: e.message, error: true }))
       return u
     },
     friendRemove: name => { setSettingsRaw({ friends: (settings().friends || []).filter(x => x !== name) }); presenceTick().catch(() => {}) },
     presenceTick,
     ignoreInvite: gid => { setSettingsRaw({ ignoredInvites: [...(settings().ignoredInvites || []), String(gid)].slice(-100) }) },
+    ignoreRequest: login => { setSettingsRaw({ ignoredRequests: [...(settings().ignoredRequests || []), String(login)].slice(-200) }); inboxCache = null },
     // ---- Shared groups ----
     groupCreate: async pid => {
       const p = load(pid)
@@ -1583,7 +1594,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const p = load(pid), s = settings()
       if (!p.shared) throw new Error('Make this profile a shared group first')
       setSettingsRaw({ sentInvites: [...(s.sentInvites || []).filter(i => !(i.to === user && i.group === p.shared.id)), { to: user, group: p.shared.id, name: p.name, t: Date.now() }].slice(-50) })
-      const [r] = await Promise.all([groupSync(pid, { members: await member(user) }), presenceTick().catch(() => {})])
+      const [r] = await Promise.all([groupSync(pid, { members: await member(user) }), presenceTick().catch(() => {}),
+        social.notify(user, { type: 'invite', group: p.shared.id, name: p.name }).catch(() => {})]) // reaches them even if they haven't added me
       return r
     },
     // Check: sync, then list what still differs from the group (mods only on this PC, missing ones, other versions).
