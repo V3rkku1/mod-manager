@@ -1508,7 +1508,7 @@ function dlUpdate(d) {
 
 // ---- Minecraft server ----
 const appendTo = (v, line) => { if (!v) return; const stick = v.scrollTop + v.clientHeight >= v.scrollHeight - 30; const d = document.createElement('div'); d.textContent = line; d.className = logClass(line); v.append(d); if (v.childElementCount > 5000) v.firstChild.remove(); if (stick) v.scrollTop = v.scrollHeight }
-let plugTimer, srvTab = 'console', plugSrc = 'modrinth', selPlayers = new Set()
+let plugTimer, srvTab = 'console', plugSrc = 'modrinth', selPlayers = new Set(), pfilter = 'all'
 const KINDS = { profile: 'This profile (mods)', paper: 'Paper (plugins)', purpur: 'Purpur (plugins)', bedrock: 'Bedrock Dedicated Server' }
 // Minecraft § color codes -> spans (MOTD preview).
 const MC_COLORS = '000000,0000AA,00AA00,00AAAA,AA0000,AA00AA,FFAA00,AAAAAA,555555,5555FF,55FF55,55FFFF,FF5555,FF55FF,FFFF55,FFFFFF'.split(',')
@@ -1522,23 +1522,24 @@ async function showServer() {
   const tabs = ['console', 'players', ...(plugins ? ['plugins'] : []), 'settings', 'sync', 'backups', 'help'].map(t => `<button data-stab="${t}" class="${srvTab === t ? 'on' : ''}">${t === 'sync' ? 'World sync' : t[0].toUpperCase() + t.slice(1)}</button>`).join('')
   if (srvTab === 'plugins' && !plugins) srvTab = 'console'
   const sy = await api.syncStatus(id)
+  const up = s.online && s.since ? Math.round((Date.now() - s.since) / 60e3) : 0, uptime = up >= 60 ? `${Math.floor(up / 60)} h ${up % 60} min` : `${up} min`
   $('#list').innerHTML = `<div class="srv">
-    <div class="srvhead">${s.icon ? `<img class="sicon" src="${s.icon}" alt="">` : ''}<span class="dot ${s.online ? 'on' : s.running ? 'mid' : ''}"></span><b>${state}</b>
-      <span class="tag">${esc(KINDS[kind])}</span>
-      ${s.online ? `<span class="muted small">${s.players.length} player${s.players.length === 1 ? '' : 's'} online · since ${new Date(s.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>` : '<span class="small"></span>'}
+    <div class="srvcard ${s.online ? 'on' : s.running ? 'mid' : ''}">
+      <div class="sic">${s.icon ? `<img src="${s.icon}" alt="">` : ic('server')}</div>
+      <div class="sinfo"><div class="stitle"><b>${esc(cur.name)}</b><span class="pill"><span class="dot ${s.online ? 'on' : s.running ? 'mid' : ''}"></span>${state}</span></div>
+        <small class="muted">${esc(KINDS[kind])}${kind === 'profile' ? ` · ${esc(cur.mc.loader)} ${esc(cur.mc.version)}` : ''}${s.online ? ` · ${s.players.length} player${s.players.length === 1 ? '' : 's'} · up ${uptime}` : ''}</small></div>
       <button class="icon" data-srvdir="server" title="Open server files">${ic('folder')}</button>
       ${s.running ? `<button id="srvRestart">${ic('refresh')} Restart</button><button id="srvStop" class="danger">${ic('stop')} Stop</button>` : `<button id="srvStart" class="primary">${ic('play')} Start server</button>`}</div>
     ${!s.running && sy.lock && !sy.lock.mine ? `<div class="banner">${ic('globe')}<div><b>${esc(sy.lock.host.split('@')[0])} is hosting this world now</b><p>${sy.lock.address ? `Address: <code>${esc(sy.lock.address)}</code>` : 'Waiting for their public address…'}</p></div>${sy.lock.address ? `<button class="primary" data-joinhost="${esc(sy.lock.address)}">${ic('play')} Join</button>` : ''}</div>` : ''}
     ${!s.running && sy.dir && sy.meta && !sy.lock ? `<div class="banner">${ic('refresh')}<div><b>Shared world v${sy.meta.version}</b><p>Last saved by ${esc(String(sy.meta.by).split('@')[0])} · ${new Date(sy.meta.savedAt).toLocaleString()}${sy.meta.version > sy.local ? ' · newer than yours, downloads when you start' : ''}</p></div></div>` : ''}
     ${!s.running && s.issues.length ? `<div class="banner warn">${ic('alert')}<div><b>The server stopped with problems</b>${s.issues.map(i => `<p>${esc(i)}</p>`).join('')}</div><button id="srvShareLog">${ic('share')} Share log</button></div>` : ''}
-    ${s.running ? `<div class="addr">
-        <div><small>SAME WI-FI / LAN</small><code>${esc(s.lan || '')}</code><button class="icon" data-copy-text="${esc(s.lan || '')}">${ic('copy')}</button></div>
-        ${kind === 'bedrock' && !s.playit && !s.address ? '<div><small>ONLINE</small><span class="muted small">Bedrock uses UDP: link a free playit.gg account in Settings → Accounts, or forward UDP port ' + esc(o.port) + ' on your router.</span></div>'
-          : `<div><small>ONLINE (FRIENDS ANYWHERE)${s.playit ? ' · PLAYIT.GG' : ''}</small>${s.address ? `<code>${esc(s.address)}</code><button class="icon" data-copy-text="${esc(s.address)}">${ic('copy')}</button>`
-          : `<button id="srvShare" ${s.online ? '' : 'disabled'}>${ic('globe')} Get public address</button>`}</div>`}
-        ${s.bedrock && kind !== 'bedrock' ? `<div><small>BEDROCK${s.bedrockPublic ? ' (ONLINE)' : ' (LAN, UDP)'}</small><code>${esc(s.bedrockPublic || s.bedrock)}</code><button class="icon" data-copy-text="${esc(s.bedrockPublic || s.bedrock)}">${ic('copy')}</button></div>` : ''}
-        ${s.voice ? `<div><small>VOICE CHAT (UDP)</small><code>${esc(s.voice)}</code><button class="icon" data-copy-text="${esc(s.voice)}">${ic('copy')}</button><span class="muted small">Set as voice_host in config/voicechat/voicechat-server.properties</span></div>` : ''}
-        ${s.address ? `<button id="srvInvite" class="primary">${ic('share')} Copy invite link (mods + server)</button>` : ''}</div>` : ''}
+    ${s.running ? `<div class="addrs">
+        ${[['LAN', s.lan], ...(kind === 'bedrock' && !s.playit && !s.address ? [] : [['Online', s.address]]), ...(s.bedrock && kind !== 'bedrock' ? [['Bedrock', s.bedrockPublic || s.bedrock]] : []), ...(s.voice ? [['Voice chat', s.voice]] : [])]
+          .map(([l, v]) => v ? `<button type="button" class="addrchip" data-copy-text="${esc(v)}" title="Copy"><small>${l}</small><code>${esc(v)}</code>${ic('copy', 'i sm')}</button>` : '').join('')}
+        ${!s.address && !(kind === 'bedrock' && !s.playit) ? `<button id="srvShare" ${s.online ? '' : 'disabled'}>${ic('globe')} Get public address</button>` : ''}
+        ${s.address ? `<button id="srvInvite" class="primary">${ic('share')} Copy invite link</button>` : ''}</div>
+      ${kind === 'bedrock' && !s.playit && !s.address ? `<p class="muted small">Bedrock online play: link playit.gg in Settings → Accounts, or forward UDP port ${esc(o.port)} on your router.</p>` : ''}
+      ${s.voice ? '<p class="muted small">Voice chat: set the Voice chat address as voice_host in config/voicechat/voicechat-server.properties.</p>' : ''}` : ''}
     <div class="dtabs stabs">${tabs}</div><div id="spane"></div></div>`
   const pane = $('#spane')
   if (srvTab === 'console') {
@@ -1548,19 +1549,25 @@ async function showServer() {
     $('#slog').scrollTop = $('#slog').scrollHeight
   }
   if (srvTab === 'players') {
-    const pl = await api.serverPlayers(id), dis = s.running ? '' : 'disabled'
-    const btn = (a, n, label, cls = '') => `<button data-pact="${a}" data-name="${esc(n)}" class="${cls}" ${dis}>${label}</button>`
-    const row = (n, acts) => `<div class="acct"><input type="checkbox" class="pick" data-psel="${esc(n)}" ${selPlayers.has(n) ? 'checked' : ''}><img src="https://mc-heads.net/avatar/${esc(n)}/32" alt=""><b>${esc(n)}</b>${acts(n)}</div>`
-    const list = (title, names, acts) => `<div class="section"><h4>${title} (${names.length})</h4>${names.map(n => row(n, acts)).join('') || '<p class="muted small">Nobody yet.</p>'}</div>`
-    pane.innerHTML = `${s.running ? '' : '<p class="muted small">Start the server to change players. "Reset data" works while stopped.</p>'}
-      <div class="row addp"><input id="plname" placeholder="Player name" maxlength="16"><button data-padd="allow" ${dis}>Add to ${pl.bedrock ? 'allowlist' : 'whitelist'}</button><button data-padd="op" ${dis}>Make operator</button></div>
+    const pl = await api.serverPlayers(id), dis = s.running ? '' : 'disabled', bed = pl.bedrock
+    const has = (l, n) => (l || []).includes(n), names = [...new Set([...pl.online, ...(pl.ops || []), ...pl.whitelist, ...(pl.banned || []), ...(pl.known || [])])]
+    const groups = { all: names, online: pl.online, op: pl.ops || [], allow: pl.whitelist, banned: pl.banned || [] }
+    if (!groups[pfilter]) pfilter = 'all'
+    const tag = (on, label, cls = '') => on ? `<span class="tag ${cls}">${label}</span>` : ''
+    const act = (a, n, label, cls = '') => `<button type="button" data-pact="${a}" data-name="${esc(n)}" class="${cls}" ${dis}>${label}</button>`
+    const row = n => `<div class="prow ${has(pl.online, n) ? 'on' : ''}"><input type="checkbox" data-psel="${esc(n)}" ${selPlayers.has(n) ? 'checked' : ''} title="Select">
+      <img src="https://mc-heads.net/avatar/${esc(n)}/32" alt="" loading="lazy"><div class="pname"><b>${esc(n)}</b><span>${tag(has(pl.online, n), 'Online', 'ok')}${tag(has(pl.ops, n), 'Operator')}${tag(has(pl.whitelist, n), bed ? 'Allowlist' : 'Whitelist')}${tag(has(pl.banned, n), 'Banned', 'bad')}</span></div>
+      <div class="pacts">${has(pl.online, n) ? act('kick', n, 'Kick') : ''}${bed ? '' : has(pl.ops, n) ? act('deop', n, 'Remove op') : act('op', n, 'Make op')}
+        ${has(pl.whitelist, n) ? act('disallow', n, bed ? 'Remove from allowlist' : 'Remove from whitelist') : act('allow', n, bed ? 'Allowlist' : 'Whitelist')}
+        ${bed ? '' : has(pl.banned, n) ? act('pardon', n, 'Unban') : act('ban', n, 'Ban', 'danger')}
+        ${bed || !has(pl.known, n) ? '' : `<button type="button" class="icon" data-preset="${esc(n)}" ${s.running ? 'disabled' : ''} title="Reset inventory, stats and advancements (server stopped)">${ic('trash')}</button>`}</div></div>`
+    const labels = { all: 'Everyone', online: 'Online', op: 'Operators', allow: bed ? 'Allowlist' : 'Whitelist', banned: 'Banned' }
+    pane.innerHTML = `${s.running ? '' : '<p class="muted small">Start the server to change players. Reset (trash icon) works while it is stopped.</p>'}
+      <div class="row pbar"><div class="chips">${Object.entries(labels).filter(([k]) => !(bed && (k === 'banned' || k === 'op'))).map(([k, l]) => `<button type="button" class="chip ${pfilter === k ? 'on' : ''}" data-pfilter="${k}">${l} <em>${groups[k].length}</em></button>`).join('')}</div>
+        <div class="row addp"><input id="plname" placeholder="Add player by name" maxlength="16"><button data-padd="allow" ${dis}>${bed ? 'Allowlist' : 'Whitelist'}</button>${bed ? '' : `<button data-padd="op" ${dis}>Make op</button>`}</div></div>
       ${selPlayers.size ? `<div class="bulk"><b>${selPlayers.size} selected</b><button data-pbulk="op" ${dis}>Op</button><button data-pbulk="allow" ${dis}>Whitelist</button><button data-pbulk="kick" ${dis}>Kick</button>
-        ${pl.bedrock ? '' : `<button data-pbulk="ban" ${dis}>Ban</button><button data-pbulk="reset" ${s.running ? 'disabled' : ''}>Reset data</button>`}<button data-pbulk="none" class="icon">Clear</button></div>` : ''}
-      ${list('ONLINE', pl.online, n => btn('op', n, 'Op') + btn('kick', n, 'Kick') + (pl.bedrock ? '' : btn('ban', n, 'Ban', 'danger')))}
-      ${pl.bedrock ? '' : list('OPERATORS', pl.ops, n => btn('deop', n, 'Remove op'))}
-      ${list(pl.bedrock ? 'ALLOWLIST' : 'WHITELIST', pl.whitelist, n => btn('disallow', n, 'Remove'))}
-      ${pl.bedrock ? '' : list('BANNED', pl.banned, n => btn('pardon', n, 'Unban'))}
-      ${pl.bedrock ? '' : list('EVERYONE WHO JOINED', pl.known, n => `<button data-preset="${esc(n)}" ${s.running ? 'disabled' : ''} title="Delete inventory, stats and advancements">Reset data</button>`)}`
+        ${bed ? '' : `<button data-pbulk="ban" ${dis}>Ban</button><button data-pbulk="reset" ${s.running ? 'disabled' : ''}>Reset data</button>`}<button data-pbulk="none" class="icon">Clear</button></div>` : ''}
+      <div class="plist">${groups[pfilter].map(row).join('') || `<p class="muted small">${pfilter === 'online' ? 'Nobody online right now.' : 'Nobody here yet.'}</p>`}</div>`
   }
   if (srvTab === 'plugins') {
     const installed = s.opts.plugins || []
@@ -1693,6 +1700,7 @@ $('#list').addEventListener('click', async e => {
   }
   if (t.id === 'srvIconBtn') return $('#srvIconFile').click()
   if (t.id === 'rpHash') { t.disabled = true; const h = await run(() => api.sha1Url($('#rpUrl').value.trim())); t.disabled = false; if (h) $('#rpSha').value = h; return }
+  if (t.dataset.pfilter) return pfilter = t.dataset.pfilter, showServer()
   if (t.dataset.pact) return run(async () => { await api.playerAction(id, t.dataset.pact, t.dataset.name); setTimeout(showServer, 800) })
   if (t.dataset.padd) { const n = $('#plname').value.trim(); if (n) run(async () => { await api.playerAction(id, t.dataset.padd, n); setTimeout(showServer, 800) }); return }
   if (t.dataset.preset && confirm(`Reset ${t.dataset.preset}'s inventory, position, stats and advancements?`)) { if (await run(() => api.resetPlayer(id, t.dataset.preset))) toast('Player data reset'); return }

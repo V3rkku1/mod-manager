@@ -634,3 +634,27 @@ details.adv > summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 #tabs #srvLive { background: var(--ok); }
 .pfp.srvon:not(.playing)::after { content: ''; position: absolute; right: -2px; bottom: -2px; width: 14px; height: 14px; border-radius: 50%; background: var(--ok); border: 3px solid var(--rail, #1e1f22); }
 .qcmd { display: flex; flex-wrap: wrap; gap: 6px; } .qcmd button { padding: 4px 10px; font-size: 12px; }
+/* Server tab: status card, address chips, player list */
+.srvcard { display: flex; align-items: center; gap: 14px; padding: 16px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); }
+.srvcard.on { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); background: linear-gradient(90deg, color-mix(in srgb, var(--ok) 10%, var(--card)), var(--card) 60%); }
+.srvcard.mid { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+.srvcard .sic { width: 52px; height: 52px; flex: none; border-radius: 14px; background: var(--rail); display: grid; place-items: center; overflow: hidden; }
+.srvcard .sic img { width: 100%; height: 100%; image-rendering: pixelated; } .srvcard .sic .i { width: 26px; height: 26px; color: var(--muted); }
+.srvcard .sinfo { flex: 1; min-width: 0; display: grid; gap: 4px; } .srvcard .stitle { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.srvcard .stitle b { font-size: 17px; color: var(--head); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px 2px 8px; border-radius: 20px; background: var(--rail); font-size: 12px; font-weight: 700; flex: none; }
+.pill .dot { width: 8px; height: 8px; }
+.addrs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.addrchip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.addrchip:hover { background: var(--hover); } .addrchip small { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; } .addrchip code { color: var(--head); font-size: 13px; }
+.pbar { flex-wrap: wrap; justify-content: space-between; gap: 10px; } .pbar .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pbar .chip em { font-style: normal; opacity: .7; margin-left: 2px; } .pbar .addp { flex: 1 1 320px; max-width: 480px; }
+.plist { display: grid; gap: 6px; }
+.prow { display: grid; grid-template-columns: auto 32px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 12px; background: var(--card); }
+.prow:hover { background: var(--hover); } .prow input[type=checkbox] { width: 16px; height: 16px; margin: 0; }
+.prow img { width: 32px; height: 32px; border-radius: 6px; image-rendering: pixelated; }
+.prow.on img { box-shadow: 0 0 0 2px var(--ok); }
+.prow .pname { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; } .prow .pname span { display: flex; gap: 4px; flex-wrap: wrap; }
+.prow .pacts { display: flex; gap: 6px; } .prow .pacts button { padding: 4px 10px; font-size: 12px; }
+.tag.ok { background: color-mix(in srgb, var(--ok) 25%, transparent); color: var(--ok); } .tag.bad { background: color-mix(in srgb, var(--danger) 25%, transparent); color: #f87171; }
+.pbar .addp { align-items: center; } .pbar .addp button { flex: none; padding: 7px 12px; } .pbar .addp input { padding-block: 7px; }
