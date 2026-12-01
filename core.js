@@ -169,6 +169,12 @@ const jarIds = file => {
   if (!idCache.has(key)) { let r = { ids: [], nested: [] }; try { r = modIds(zipEntries(file, n => META.test(n))) } catch {}; idCache.set(key, r) }
   return idCache.get(key)
 }
+const startupSecs = log => {
+  const mf = log.match(/Game took ([\d.]+) seconds to start/); if (mf) return Math.round(+mf[1])
+  const t = l => { const m = l?.match(/^\[(\d\d):(\d\d):(\d\d)/); return m && m[1] * 3600 + m[2] * 60 + +m[3] }
+  const lines = log.split('\n'), a = t(lines.find(l => t(l) != null)), b = t(lines.find(l => /Sound engine started/.test(l)))
+  return a == null || b == null ? null : (b - a + 86400) % 86400
+}
 const presetOf = p => PRESETS.find(x => (p.type === 'nexus' && x.domain === p.game) || x.name === norm(p.gameName))
 
 module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, steamWeb = { call: async () => { throw new Error('Steam sign-in works in the app only') } } } = {}) => {
@@ -513,7 +519,16 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     for (const old of mine.slice(9)) fs.rmSync(path.join(d, old.file), { force: true })
     return true
   }
-  const addPlaytime = (pid, start) => serial(id => { const q = load(id); q.playtime = (q.playtime || 0) + Math.round((Date.now() - start) / 1000); q.lastPlayed = Date.now(); save(q); try { pushOptions(q) } catch {} })(pid).catch(() => {})
+  // Minecraft startup time from the game's own log: first line to the main menu (ModernFix's "Game took N seconds"
+  // when present, else "Sound engine started", which Minecraft logs as the menu opens). Last 20 starts kept with the mods
+  // that were on, so a slower start can point at the mods added since.
+  const recordStartup = (q, start) => {
+    const f = q.type === 'modrinth' && q.target && path.join(q.target, 'logs', 'latest.log')
+    if (!f || !fs.existsSync(f) || fs.statSync(f).mtimeMs < start) return // no log from this session
+    const secs = startupSecs(fs.readFileSync(f, 'utf8')); if (!secs) return
+    q.startup = [...(q.startup || []).slice(-19), { at: Date.now(), secs, mods: q.mods.filter(m => !m.disabled).map(m => m.id) }]
+  }
+  const addPlaytime = (pid, start) => serial(id => { const q = load(id); q.playtime = (q.playtime || 0) + Math.round((Date.now() - start) / 1000); q.lastPlayed = Date.now(); try { recordStartup(q, start) } catch {}; save(q); try { pushOptions(q) } catch {} })(pid).catch(() => {})
   // Game started by the official launcher: spot it by its --gameDir (for 15 min after Play), then track it so Play shows Stop.
   const watching = {}, depNames = {}
   async function watchGame(pid, dir) {
@@ -2083,3 +2098,4 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     },
   }).map(([k, fn]) => [k, parallel.includes(k) ? fn : serial(fn)]))
 }
+module.exports.startupSecs = startupSecs

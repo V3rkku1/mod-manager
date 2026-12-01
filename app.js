@@ -893,9 +893,21 @@ function appendLog(line) {
   if (v.childElementCount > 5000) v.firstChild.remove()
   if (stick) v.scrollTop = v.scrollHeight
 }
+// Startup time (recorded when the game closes, see recordStartup in core.js); a clearly slower start names the mods added since the fastest one.
+function startupCard() {
+  const s = cur.startup || []
+  if (!s.length) return '<div class="card"><p class="muted small">Startup time shows here after you play once (measured from the game log).</p></div>'
+  const last = s.at(-1), best = s.slice(0, -1).reduce((b, x) => !b || x.secs < b.secs ? x : b, null)
+  let slow = ''
+  if (best && last.secs >= best.secs * 1.2 && last.secs - best.secs >= 5) {
+    const was = new Set(best.mods), added = last.mods.filter(id => !was.has(id)).map(id => cur.mods.find(m => m.id === id)?.name || id)
+    slow = `<p class="small">${last.secs - best.secs} s slower than your fastest start (${best.secs} s).${added.length ? ` Added since then: <b>${esc(added.slice(0, 8).join(', '))}</b>${added.length > 8 ? ` and ${added.length - 8} more` : ''}.` : ''}</p>`
+  }
+  return `<div class="card"><b>Startup time: ${last.secs} s</b> <span class="muted small">to the main menu · last starts: ${s.slice(-8).map(x => x.secs + ' s').join(', ')}</span>${slow}</div>`
+}
 async function showLogs() {
   const files = await run(() => api.logFiles(cur.id)) || []
-  $('#list').innerHTML = `<div class="logbar"><select id="logsel"><option value="live">Live game output</option>${files.map(f => `<option value="${esc(f.rel)}">${esc(f.rel)} — ${new Date(f.time).toLocaleString()}</option>`).join('')}</select>
+  $('#list').innerHTML = startupCard() + `<div class="logbar"><select id="logsel"><option value="live">Live game output</option>${files.map(f => `<option value="${esc(f.rel)}">${esc(f.rel)} — ${new Date(f.time).toLocaleString()}</option>`).join('')}</select>
     <button id="logcopy">${ic('copy')} Copy</button><button id="logshare">${ic('share')} Share</button><button id="logdir">${ic('folder')} Folder</button></div><div id="logview"></div>`
   const load = async () => {
     const v = $('#logview'); v.textContent = ''
