@@ -302,7 +302,7 @@ $('#rail').onclick = e => {
   const b = e.target.closest('button'); if (!b) return
   if (b.id === 'add') return openNew()
   if (b.id === 'friendsBtn') return openFriends()
-  if (b.id === 'settings') return openSettings(setupLeft ? 'setup' : 'appearance')
+  if (b.id === 'settings') return openSettings(setupLeft ? 'setup' : 'general')
   cur = profiles.find(p => p.id === b.dataset.id); tab = 'browse'; $('#q').value = ''; chips.clear(); $('#section').value = ''; fade(render)
 }
 $('#tabs').onclick = e => {
@@ -665,7 +665,7 @@ function applyLook(l) {
 }
 const lookFrom = f => ({ theme: f.elements.theme.value || 'midnight', accent: f.elements.accent.value || $('#accentPick').value, density: f.elements.density.value || 'comfy',
   scale: +f.elements.scale.value || 100, motion: f.elements.motion.checked, descs: f.elements.descs.checked })
-async function openSettings(section = 'appearance') {
+async function openSettings(section = 'general') {
   const s = await api.getSettings(), f = $('#settingsForm'), el = f.elements
   el.curseforgeKey.value = s.curseforgeKey || ''; el.modioKey.value = s.modioKey || ''; el.nexusKey.value = s.nexusKey || ''; el.nxmHandler.checked = !!s.nxmHandler
   el.msClientId.value = s.msClientId || ''; el.prismPath.value = s.prismPath || ''; el.launcher.value = s.launcher || 'official'; el.customCmd.value = s.customCmd || ''; el.autoStart.checked = !!s.autoStart; el.updateMode.value = s.updateMode || (s.autoUpdate === false ? 'manual' : 'auto'); el.hardlink.checked = s.deployMode === 'hardlink'; el.rememberLast.checked = s.rememberLast !== false; el.syncOptions.checked = s.syncOptions !== false
@@ -697,7 +697,7 @@ $('#diskAll').onclick = async e => {
 const setSection = sec => {
   document.querySelectorAll('.setnav [data-sec]').forEach(b => b.classList.toggle('on', b.dataset.sec === sec))
   document.querySelectorAll('.setbody section').forEach(x => x.hidden = x.dataset.sec !== sec)
-  if (sec === 'app') showDiskAll()
+  if (sec === 'storage') showDiskAll()
 }
 $('.setnav').onclick = e => { const b = e.target.closest('[data-sec]'); if (b) setSection(b.dataset.sec), b.dataset.sec === 'setup' && showSetup() }
 $('#settingsForm').addEventListener('input', e => {
@@ -1285,7 +1285,7 @@ async function showSetup() {
     { ok: s.minecraftLauncher || s.msLogin || (s.launcher !== 'official' && s.launcherFound), need: true, title: 'Play Minecraft', why: s.msLogin ? 'Signed in with Microsoft: Play starts the game from this app.' : 'Play opens your instance in the official Minecraft Launcher (install it once from minecraft.net).',
       steps: ['Install the Minecraft Launcher and sign in once'], btn: ['Get the launcher', 'https://www.minecraft.net/download'] },
     { ok: s.launcher !== 'official' && s.launcherFound, title: 'Play through Prism Launcher or MultiMC (optional)', why: s.launcher === 'official' ? 'Play uses the official Minecraft Launcher. Pick Prism or MultiMC in Accounts to play in the background with no launcher window.' : 'The launcher picked in Accounts was not found. Install it or set its path.',
-      steps: ['Install Prism Launcher and add your Microsoft account in it once', 'Accounts → Play with: Prism Launcher'], run: ['Get Prism Launcher (one click)', 'prism'], go: 'accounts' },
+      steps: ['Install Prism Launcher and add your Microsoft account in it once', 'Minecraft → Play with: Prism Launcher'], run: ['Get Prism Launcher (one click)', 'prism'], go: 'minecraft' },
     { ok: s.msLogin, title: 'Start Minecraft directly from this app (optional)', why: 'Needs your own Microsoft app ID approved by Mojang. Until then Play uses the official launcher.',
       steps: ['portal.azure.com → App registrations → New: "Personal Microsoft accounts only"', 'Authentication → allow public client flows = Yes', 'Request Minecraft access at aka.ms/mce-reviewappid (takes days)', 'Paste the Application (client) ID in Accounts and press Add Microsoft account'], btn: ['Open Azure', 'https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade'], go: 'accounts' },
     { ok: s.playit, title: 'Stable server address + Bedrock/voice chat (optional)', why: 'Link a free playit.gg account. Without it servers use bore.pub (Java only).', steps: ['Press Link, approve in the browser'], go: 'accounts', goLabel: 'Link playit.gg' },

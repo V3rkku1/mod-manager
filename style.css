@@ -604,3 +604,7 @@ details.more[open] summary { margin-bottom: 14px; }
 /* Rail reordering uses pointer events: no native image drag or text selection there */
 #rail img { -webkit-user-drag: none; }
 #rail { user-select: none; }
+
+/* Settings: expert options fold away */
+details.adv { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 10px; }
+details.adv > summary { cursor: pointer; color: var(--muted); font-size: 13px; }
