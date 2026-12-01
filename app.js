@@ -1508,7 +1508,15 @@ function dlUpdate(d) {
 
 // ---- Minecraft server ----
 const appendTo = (v, line) => { if (!v) return; const stick = v.scrollTop + v.clientHeight >= v.scrollHeight - 30; const d = document.createElement('div'); d.textContent = line; d.className = logClass(line); v.append(d); if (v.childElementCount > 5000) v.firstChild.remove(); if (stick) v.scrollTop = v.scrollHeight }
-let plugTimer, srvTab = 'console', plugSrc = 'modrinth', selPlayers = new Set(), pfilter = 'all'
+let plugTimer, srvTab = 'console', plugSrc = 'modrinth', selPlayers = new Set(), pfilter = 'all', smodFilter = 'all', smodQ = ''
+const filterSmods = () => document.querySelectorAll('.smods .prow').forEach(r => r.hidden = !!smodQ && !r.dataset.q.includes(smodQ.toLowerCase()))
+$('#list').addEventListener('input', e => { if (e.target.id === 'smodQ') smodQ = e.target.value, filterSmods() })
+$('#list').addEventListener('change', async e => {
+  const k = tab === 'server' && e.target.dataset.smod; if (!k) return
+  e.target.disabled = true
+  const p = await run(() => api.setServerMod(cur.id, k, e.target.checked, !!e.target.dataset.client))
+  if (p) setProfile(p); showServer()
+})
 const KINDS = { profile: 'This profile (mods)', paper: 'Paper (plugins)', purpur: 'Purpur (plugins)', bedrock: 'Bedrock Dedicated Server' }
 // Minecraft § color codes -> spans (MOTD preview).
 const MC_COLORS = '000000,0000AA,00AA00,00AAAA,AA0000,AA00AA,FFAA00,AAAAAA,555555,5555FF,55FF55,55FFFF,FF5555,FF55FF,FFFF55,FFFFFF'.split(',')
@@ -1519,8 +1527,9 @@ async function showServer() {
   const o = { maxMem: 2048, port: s.kind === 'bedrock' ? 19132 : 25565, online: true, ...s.opts }, kind = s.kind
   const state = !s.running ? 'Stopped' : s.online ? 'Online' : 'Starting…'
   const plugins = kind === 'paper' || kind === 'purpur'
-  const tabs = ['console', 'players', ...(plugins ? ['plugins'] : []), 'settings', 'sync', 'backups', 'help'].map(t => `<button data-stab="${t}" class="${srvTab === t ? 'on' : ''}">${t === 'sync' ? 'World sync' : t[0].toUpperCase() + t.slice(1)}</button>`).join('')
+  const tabs = ['console', 'players', ...(kind === 'profile' && cur.mc.loader !== 'vanilla' ? ['mods'] : []), ...(plugins ? ['plugins'] : []), 'settings', 'sync', 'backups', 'help'].map(t => `<button data-stab="${t}" class="${srvTab === t ? 'on' : ''}">${t === 'sync' ? 'World sync' : t[0].toUpperCase() + t.slice(1)}</button>`).join('')
   if (srvTab === 'plugins' && !plugins) srvTab = 'console'
+  if (srvTab === 'mods' && !(kind === 'profile' && cur.mc.loader !== 'vanilla')) srvTab = 'console'
   const sy = await api.syncStatus(id)
   const up = s.online && s.since ? Math.round((Date.now() - s.since) / 60e3) : 0, uptime = up >= 60 ? `${Math.floor(up / 60)} h ${up % 60} min` : `${up} min`
   $('#list').innerHTML = `<div class="srv">
@@ -1568,6 +1577,23 @@ async function showServer() {
       ${selPlayers.size ? `<div class="bulk"><b>${selPlayers.size} selected</b><button data-pbulk="op" ${dis}>Op</button><button data-pbulk="allow" ${dis}>Whitelist</button><button data-pbulk="kick" ${dis}>Kick</button>
         ${bed ? '' : `<button data-pbulk="ban" ${dis}>Ban</button><button data-pbulk="reset" ${s.running ? 'disabled' : ''}>Reset data</button>`}<button data-pbulk="none" class="icon">Clear</button></div>` : ''}
       <div class="plist">${groups[pfilter].map(row).join('') || `<p class="muted small">${pfilter === 'online' ? 'Nobody online right now.' : 'Nobody here yet.'}</p>`}</div>`
+  }
+  // Mods the server loads: switch one off for the server only (e.g. one that errors on a dedicated server); the game keeps it.
+  if (srvTab === 'mods') {
+    pane.innerHTML = '<div class="skel"></div>'
+    const rows = await api.serverMods(id).catch(e => (toast(e.message, true), []))
+    if (cur.id !== id || srvTab !== 'mods') return
+    const n = { all: rows.length, on: rows.filter(r => r.on).length, off: rows.filter(r => !r.on).length }
+    if (!['all', 'on', 'off'].includes(smodFilter)) smodFilter = 'all'
+    const why = r => r.disabled ? '<span class="tag">Off in profile</span>' : r.off ? '<span class="tag bad">Off on server</span>' : r.client && !r.forced ? '<span class="tag">Client-only, skipped</span>' : r.forced ? '<span class="tag warn">Client-only, forced on</span>' : ''
+    const show = rows.filter(r => smodFilter === 'all' || (smodFilter === 'on') === r.on)
+    pane.innerHTML = `${s.running ? `<div class="banner">${ic('refresh')}<div><b>Changes apply when the server restarts</b></div><button id="srvRestart">${ic('refresh')} Restart</button></div>` : ''}
+      <div class="row pbar"><div class="chips">${[['all', 'All'], ['on', 'Loaded'], ['off', 'Not loaded']].map(([k, l]) => `<button type="button" class="chip ${smodFilter === k ? 'on' : ''}" data-smf="${k}">${l} <em>${n[k]}</em></button>`).join('')}</div>
+        <input id="smodQ" type="search" placeholder="Filter mods" value="${esc(smodQ)}"></div>
+      <div class="plist smods">${show.map(r => `<label class="prow" data-q="${esc((r.name + ' ' + (r.pack || '') + ' ' + r.file).toLowerCase())}"><input type="checkbox" class="switch" data-smod="${esc(r.key)}" data-client="${r.client ? 1 : ''}" ${r.on ? 'checked' : ''} ${r.disabled ? 'disabled title="Switched off in the profile (Installed tab)"' : ''}>
+        ${r.icon ? `<img src="${esc(r.icon)}" alt="" loading="lazy">` : `<span class="noicon">${ic('package')}</span>`}<div class="pname"><b>${esc(r.name)}</b><span>${why(r)}${r.pack ? `<span class="tag">${esc(r.pack)}</span>` : ''}</span></div><small class="muted">${esc(r.file.slice(5))}</small></label>`).join('')
+        || '<p class="muted small">No mods here.</p>'}</div>`
+    filterSmods()
   }
   if (srvTab === 'plugins') {
     const installed = s.opts.plugins || []
@@ -1701,6 +1727,7 @@ $('#list').addEventListener('click', async e => {
   if (t.id === 'srvIconBtn') return $('#srvIconFile').click()
   if (t.id === 'rpHash') { t.disabled = true; const h = await run(() => api.sha1Url($('#rpUrl').value.trim())); t.disabled = false; if (h) $('#rpSha').value = h; return }
   if (t.dataset.pfilter) return pfilter = t.dataset.pfilter, showServer()
+  if (t.dataset.smf) return smodFilter = t.dataset.smf, showServer()
   if (t.dataset.pact) return run(async () => { await api.playerAction(id, t.dataset.pact, t.dataset.name); setTimeout(showServer, 800) })
   if (t.dataset.padd) { const n = $('#plname').value.trim(); if (n) run(async () => { await api.playerAction(id, t.dataset.padd, n); setTimeout(showServer, 800) }); return }
   if (t.dataset.preset && confirm(`Reset ${t.dataset.preset}'s inventory, position, stats and advancements?`)) { if (await run(() => api.resetPlayer(id, t.dataset.preset))) toast('Player data reset'); return }

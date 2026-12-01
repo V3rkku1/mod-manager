@@ -827,6 +827,30 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     return save(p)
   }
 
+  // Which mod files a "this profile" server gets: every enabled jar (and a pack's config folders) except client-only projects
+  // (Modrinth says server_side unsupported, looked up by SHA1, so packs, CurseForge and local jars count too) and the ones
+  // switched off in Server → Mods (p.serverOff). A client-only one can be forced on (p.serverForce).
+  const sha1Of = new Map(), sideOf = new Map()
+  async function serverPlan(p) {
+    const off = new Set(p.serverOff || []), force = new Set(p.serverForce || []), rows = [], files = []
+    for (const m of p.mods) for (const f of m.files) {
+      if (/^mods\/.+\.jar$/i.test(f)) rows.push({ key: m.pack ? `${m.id}|${f}` : m.id, name: m.pack ? path.basename(f, '.jar') : m.name, pack: m.pack ? m.name : undefined, icon: m.pack ? undefined : m.icon, file: f, full: mf(p, m, f), disabled: !!m.disabled, client: !!m.clientOnly?.includes(f) })
+      else if (m.pack && !m.disabled && /^(config|defaultconfigs|kubejs|scripts|datapacks)\//.test(f)) files.push([f, mf(p, m, f)])
+    }
+    const sha = r => { try { const st = fs.statSync(r.full), k = `${r.full}|${st.size}|${st.mtimeMs}`; if (!sha1Of.has(k)) sha1Of.set(k, crypto.createHash('sha1').update(fs.readFileSync(r.full)).digest('hex')); return sha1Of.get(k) } catch { return null } }
+    const hash = Object.fromEntries(rows.map(r => [sha(r), r]).filter(([h]) => h))
+    const found = Object.keys(hash).length ? await json(`${MR}/version_files`, { 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ hashes: Object.keys(hash), algorithm: 'sha1' }) }).catch(() => ({})) : {}
+    const ids = [...new Set(Object.values(found).map(v => v.project_id))].filter(id => !sideOf.has(id))
+    for (let i = 0; i < ids.length; i += 100) for (const x of await json(`${MR}/projects?ids=${q(ids.slice(i, i + 100))}`).catch(() => [])) sideOf.set(x.id, x.server_side)
+    for (const [h, v] of Object.entries(found)) if (sideOf.get(v.project_id) === 'unsupported') hash[h].client = true
+    for (const r of rows) {
+      r.off = off.has(r.key); r.forced = r.client && force.has(r.key)
+      r.on = !r.disabled && !r.off && (!r.client || r.forced)
+      if (r.on) files.push([r.file, r.full])
+    }
+    return { rows, files, have: new Set([...Object.values(found).map(v => v.project_id), ...p.mods.filter(m => !m.disabled).map(m => m.id)]) }
+  }
+
   // ---- Minecraft server internals ----
   const PROPS = ['motd', 'gamemode', 'force-gamemode', 'difficulty', 'pvp', 'max-players', 'view-distance', 'simulation-distance', 'allow-flight', 'spawn-protection',
     'level-seed', 'level-name', 'hardcore', 'white-list', 'enforce-whitelist', 'allow-nether', 'spawn-monsters', 'enable-command-block', 'online-mode', 'server-port',
@@ -928,19 +952,12 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       else plan = await mcl.prepareServer({ mc: p.mc.version, loader: kind === 'profile' ? p.mc.loader : kind, loaderVersion: kind === 'profile' ? p.mc.loaderVersion : null, dir: sdir, log })
       const loader = kind === 'profile' ? p.mc.loader : kind
       if (kind === 'profile') {
-        // Server-side files only: every jar is looked up on Modrinth by SHA1 (packs, CurseForge and local files too); client-only projects are skipped.
-        const on = p.mods.filter(m => !m.disabled)
-        const wantM = on.flatMap(m => m.files.filter(f => (/^mods\/.+\.jar$/i.test(f) || (m.pack && /^(config|defaultconfigs|kubejs|scripts|datapacks)\//.test(f))) && !m.clientOnly?.includes(f)).map(f => [f, mf(p, m, f)]))
-        const want = wantM.map(([f]) => f), fromOf = Object.fromEntries(wantM)
-        const hash = Object.fromEntries(want.filter(f => f.endsWith('.jar')).map(f => [crypto.createHash('sha1').update(fs.readFileSync(fromOf[f])).digest('hex'), f]))
-        const found = Object.keys(hash).length ? await json(`${MR}/version_files`, { 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ hashes: Object.keys(hash), algorithm: 'sha1' }) }).catch(() => ({})) : {}
-        const ids = [...new Set(Object.values(found).map(v => v.project_id))], side = {}
-        for (let i = 0; i < ids.length; i += 100) for (const x of await json(`${MR}/projects?ids=${q(ids.slice(i, i + 100))}`).catch(() => [])) side[x.id] = x.server_side
-        const clientOnly = new Set(Object.entries(found).filter(([, v]) => side[v.project_id] === 'unsupported').map(([h]) => hash[h]))
+        const plan = await serverPlan(p)
         fs.rmSync(path.join(sdir, 'mods'), { recursive: true, force: true })
-        for (const f of want) if (!clientOnly.has(f)) write(sdir, f, fs.readFileSync(fromOf[f]))
-        if (clientOnly.size) log(`Skipped ${clientOnly.size} client-only mods`)
-        s.have = new Set([...Object.values(found).map(v => v.project_id), ...on.map(m => m.id)])
+        for (const [f, from] of plan.files) write(sdir, f, fs.readFileSync(from))
+        const skipped = plan.rows.filter(r => !r.on && !r.disabled)
+        if (skipped.length) log(`Not loading ${skipped.length} mod${skipped.length === 1 ? '' : 's'} on the server (client-only or switched off in Server → Mods)`)
+        s.have = plan.have
       }
       if (geyser && (kind === 'paper' || kind === 'purpur')) {
         // Paper/Purpur: official GeyserMC downloads (Floodgate for Paper is not on Modrinth).
@@ -1178,7 +1195,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   }
   const serialDeploy = (id, o) => serial(deployRaw)(id, o)
   const parallel = ['listProfiles', 'games', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
-    'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'conflicts', 'orphans', 'serverStatus', 'serversState', 'serverDir', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning',
+    'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'conflicts', 'orphans', 'serverStatus', 'serversState', 'serverDir', 'serverMods', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning',
     'serverProps', 'serverPlayers', 'playerAction', 'backups', 'backup', 'pluginSearch', 'shareLog', 'diagnostics', 'sha1Url', 'playitStatus', 'playitLinkStart', 'playitLinkFinish', 'syncStatus', 'snapshots', 'changelog', 'setupStatus', 'playOfficial', 'playPrism', 'watchGame', 'playCustom', 'loadOrder', 'collections', 'collectionMods', 'endorse', 'runTool', 'diskUsage', 'friends', 'presenceTick',
     'githubStatus', 'githubLogin', 'githubLoginFinish', 'githubLogout', 'accounts', 'loginStart', 'loginFinish', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending', 'steamCollections', 'steamCollectionItems', 'steamState', 'diskOverview']
 
@@ -1690,6 +1707,14 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     serversRunning: () => Object.keys(servers),
     // Every running server: online yet, who is on (the rail and Server tab turn green; joins show a notice).
     serversState: () => Object.fromEntries(Object.entries(servers).map(([id, s]) => [id, { online: !!s.online, players: [...(s.players || [])] }])),
+    // Server → Mods tab: every mod jar and whether the server loads it; on/off here changes the server only (next start).
+    serverMods: async pid => (await serverPlan(load(pid))).rows.map(({ full, ...r }) => r),
+    setServerMod: (pid, key, on, client) => {
+      const p = load(pid), k = String(key), drop = l => (l || []).filter(x => x !== k)
+      p.serverOff = on ? drop(p.serverOff) : [...drop(p.serverOff), k]
+      p.serverForce = on && client ? [...drop(p.serverForce), k] : drop(p.serverForce)
+      return save(p)
+    },
     serverDir: pid => { const d = sdirOf(pid); fs.mkdirSync(d, { recursive: true }); return d },
     serverStart: (pid, opts = {}) => startServer(pid, opts),
     serverRestart: async pid => {

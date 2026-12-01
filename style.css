@@ -651,10 +651,14 @@ details.adv > summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .pbar .chip em { font-style: normal; opacity: .7; margin-left: 2px; } .pbar .addp { flex: 1 1 320px; max-width: 480px; }
 .plist { display: grid; gap: 6px; }
 .prow { display: grid; grid-template-columns: auto 32px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 12px; background: var(--card); }
-.prow:hover { background: var(--hover); } .prow input[type=checkbox] { width: 16px; height: 16px; margin: 0; }
+.prow:hover { background: var(--hover); } .prow input[type=checkbox]:not(.switch) { width: 16px; height: 16px; margin: 0; }
 .prow img { width: 32px; height: 32px; border-radius: 6px; image-rendering: pixelated; }
 .prow.on img { box-shadow: 0 0 0 2px var(--ok); }
 .prow .pname { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; } .prow .pname span { display: flex; gap: 4px; flex-wrap: wrap; }
 .prow .pacts { display: flex; gap: 6px; } .prow .pacts button { padding: 4px 10px; font-size: 12px; }
 .tag.ok { background: color-mix(in srgb, var(--ok) 25%, transparent); color: var(--ok); } .tag.bad { background: color-mix(in srgb, var(--danger) 25%, transparent); color: #f87171; }
 .pbar .addp { align-items: center; } .pbar .addp button { flex: none; padding: 7px 12px; } .pbar .addp input { padding-block: 7px; }
+.smods .prow { grid-template-columns: auto 32px minmax(0, 1fr) auto; cursor: pointer; } .smods .prow small { font-size: 11px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.smods .noicon { width: 32px; height: 32px; border-radius: 6px; background: var(--rail); display: grid; place-items: center; } .smods .noicon .i { width: 16px; height: 16px; color: var(--muted); }
+.tag.warn { background: color-mix(in srgb, var(--warn) 25%, transparent); color: var(--warn); }
+#smodQ { max-width: 260px; }
