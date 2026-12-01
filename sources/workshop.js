@@ -87,7 +87,7 @@ module.exports = ({ files, dataDir, steamLibs, steamGames, steamWeb }) => {
         const chunk = ids.slice(i, i + 100), body = new URLSearchParams({ itemcount: String(chunk.length) }); chunk.forEach((id, k) => body.set(`publishedfileids[${k}]`, id))
         const r = await (await get('https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/', {}, { method: 'POST', body })).json()
         for (const d of r.response.publishedfiledetails) if (d.result === 1 && d.consumer_app_id === appOf(p))
-          out.push({ id: String(d.publishedfileid), name: d.title, version: new Date(d.time_updated * 1000).toLocaleDateString('en-CA'), vid: String(d.time_updated), icon: d.preview_url, files: [], steam: true })
+          out.push({ id: String(d.publishedfileid), name: d.title, version: new Date(d.time_updated * 1000).toLocaleDateString('en-CA'), vid: String(d.time_updated), icon: d.preview_url, files: [], steam: true, size: +d.file_size || undefined })
       }
       return out
     },
@@ -96,7 +96,7 @@ module.exports = ({ files, dataDir, steamLibs, steamGames, steamWeb }) => {
       const [d, deps] = await Promise.all([details(p, id), required(id).catch(() => [])])
       if (p.type !== 'terraria') {
         await steamWeb.call('subscribe', appOf(p), id)
-        return { mod: { id: String(id), name: d.title, version: new Date(d.time_updated * 1000).toLocaleDateString('en-CA'), vid: String(d.time_updated), icon: d.preview_url, files: [], steam: true, subscribed: true }, deps: deps.map(id => ({ id })) }
+        return { mod: { id: String(id), name: d.title, version: new Date(d.time_updated * 1000).toLocaleDateString('en-CA'), vid: String(d.time_updated), icon: d.preview_url, files: [], steam: true, subscribed: true, size: +d.file_size || undefined }, deps: deps.map(id => ({ id })) }
       }
       const dir = await fetchItem(p, id, d)
       const tmod = pickTmod(dir)

@@ -992,6 +992,29 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     const sizes = await Promise.all(orphans.map(o => du(path.join(base, o))))
     return { total: await du(dir(pid)), mods: await du(base), orphans, orphanSize: sizes.reduce((a, b) => a + b, 0) }
   }
+  // Settings > App > Disk space: every profile, the shared mod store and the download caches. A file hard-linked into
+  // several places (shared storage) is counted once in "total".
+  const data = path.join(root, '..'), CACHES = [['workshop', 'Workshop downloads (Terraria)'], ['workshop-gmod', "Old Garry's Mod copies"], ['trash', 'Deleted profiles still being removed']]
+  const duAll = async (d, seen) => { let n = 0; for (const f of await fs.promises.readdir(d, { recursive: true, withFileTypes: true }).catch(() => [])) if (f.isFile()) { const s = await fs.promises.stat(path.join(f.parentPath ?? f.path, f.name)).catch(() => null); if (s && !seen?.has(s.ino)) seen?.add(s.ino), n += s.size } return n }
+  const diskOverview = async () => {
+    const seen = new Set(), ids = fs.readdirSync(root).filter(d => fs.existsSync(path.join(root, d, 'profile.json')))
+    const profiles = await Promise.all(ids.map(async id => { try { const p = load(id), u = await diskUsage(id); return { id, name: p.name, size: u.total, leftover: u.orphanSize } } catch { return null } }))
+    const store = path.join(data, 'store'), names = fs.existsSync(store) ? fs.readdirSync(store) : []
+    const unused = names.reduce((n, f) => { try { const s = fs.statSync(path.join(store, f)); return s.nlink === 1 ? n + s.size : n } catch { return n } }, 0)
+    const caches = await Promise.all(CACHES.map(async ([key, label]) => ({ key, label, size: await duAll(path.join(data, key)) })))
+    return { profiles: profiles.filter(Boolean).sort((a, b) => b.size - a.size), store: { size: await duAll(store), unused }, caches,
+      minecraft: await duAll(path.join(data, 'minecraft')), total: await duAll(data, seen) }
+  }
+  // what: 'caches' | 'store' (shared files no profile uses) | 'leftovers' (failed / removed installs in every profile). Returns bytes freed.
+  const diskClean = async what => {
+    const before = await duAll(data, new Set())
+    if (what === 'caches') for (const [key] of CACHES) await fs.promises.rm(path.join(data, key), { recursive: true, force: true })
+    if (what === 'store') { const store = path.join(data, 'store'); for (const f of fs.existsSync(store) ? fs.readdirSync(store) : []) try { if (fs.statSync(path.join(store, f)).nlink === 1) fs.rmSync(path.join(store, f)) } catch {} }
+    if (what === 'leftovers') for (const id of fs.readdirSync(root).filter(d => fs.existsSync(path.join(root, d, 'profile.json')))) {
+      const { orphans } = await diskUsage(id); for (const o of orphans) fs.rmSync(inside(path.join(dir(id), 'files'), o), { recursive: true, force: true })
+    }
+    return Math.max(0, before - await duAll(data, new Set()))
+  }
   // One write at a time: profile.json is read-modify-written.
   let chain = Promise.resolve()
   const serial = fn => (...a) => { const r = chain.then(() => fn(...a)); chain = r.catch(() => {}); return r }
@@ -999,7 +1022,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const parallel = ['listProfiles', 'games', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
     'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'conflicts', 'orphans', 'serverStatus', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning',
     'serverProps', 'serverPlayers', 'playerAction', 'backups', 'backup', 'pluginSearch', 'shareLog', 'diagnostics', 'sha1Url', 'playitStatus', 'playitLinkStart', 'playitLinkFinish', 'syncStatus', 'snapshots', 'changelog', 'setupStatus', 'playOfficial', 'playPrism', 'watchGame', 'playCustom', 'loadOrder', 'collections', 'collectionMods', 'endorse', 'runTool', 'diskUsage', 'friends', 'presenceTick',
-    'accounts', 'loginStart', 'loginFinish', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending', 'steamCollections', 'steamCollectionItems']
+    'accounts', 'loginStart', 'loginFinish', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending', 'steamCollections', 'steamCollectionItems', 'steamState', 'diskOverview']
 
   return Object.fromEntries(Object.entries({
     // A damaged profile.json is skipped instead of breaking the whole list.
@@ -1043,6 +1066,23 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     // Skipped: MultiMC (Prism is its maintained successor). Signing in to Microsoft happens in Prism on its first start.
     // Mods you subscribed to in the normal Steam client (already downloaded by Steam): added to the profile without downloading again.
     steamSync: pid => steamSync(pid),
+    diskOverview: () => diskOverview(),
+    diskClean: what => diskClean(what),
+    // Steam games: where each subscribed mod is in Steam's own download: ready (in Steam's Workshop folder, or for Garry's Mod
+    // in its addon cache), downloading (Steam's download folder, with bytes so far), or waiting for Steam to start it.
+    steamState: pid => {
+      const p = load(pid), out = {}
+      if (p.type !== 'steam') return out
+      const app = String(p.game), libs = steamLibs(), gm = app === '4000' && steamGames().find(g => g.appid === '4000')
+      const size = d => walk(d).reduce((n, f) => { try { return n + fs.statSync(path.join(d, f)).size } catch { return n } }, 0)
+      for (const m of p.mods.filter(m => m.subscribed)) {
+        const ready = libs.some(l => { const d = path.join(l, 'steamapps', 'workshop', 'content', app, m.id); return fs.existsSync(d) && fs.readdirSync(d).length })
+          || (gm && fs.existsSync(path.join(gm.dir, 'garrysmod', 'cache', 'workshop', `${m.id}.gma`)))
+        const dl = !ready && libs.map(l => path.join(l, 'steamapps', 'workshop', 'downloads', app, m.id)).find(d => fs.existsSync(d))
+        out[m.id] = ready ? { state: 'ready' } : dl ? { state: 'downloading', got: size(dl), total: m.size || 0 } : { state: 'waiting' }
+      }
+      return out
+    },
     // Collections tab (Steam games): your Workshop collections, their items, ticking an item in or out.
     steamCollections: async pid => { const p = load(pid); if (p.type !== 'steam') throw new Error('Collections are for Steam game profiles'); return steamWeb.collections?.(+p.game) ?? null },
     steamCollectionItems: async (pid, cid) => {

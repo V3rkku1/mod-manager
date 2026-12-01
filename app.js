@@ -125,6 +125,21 @@ const card = (m, src, installed) => `<div class="mod" data-id="${esc(m.id)}" dat
     <button class="act ${installed ? 'done' : ''}" data-act="toggle">${installed ? installedBtn : `${ic('download')} Install`}</button>
   </div></div>`
 
+// Steam games: Steam's download state per subscribed mod (see steamState in core.js), refreshed while Installed is open.
+const steamStates = {}
+const mb = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.max(0.1, n / 1e6).toFixed(1) + ' MB'
+const steamTag = m => { const s = steamStates[cur.id]?.[m.id]; if (!s) return ''
+  return s.state === 'ready' ? `<span class="tag" title="Downloaded by Steam">${ic('check', 'i sm')} Ready${m.size ? ` · ${mb(m.size)}` : ''}</span>`
+    : s.state === 'downloading' ? `<span class="tag upd">Steam downloading${s.total ? ` ${Math.min(99, Math.round(s.got / s.total * 100))}%` : ''} · ${mb(s.got)}</span>`
+    : '<span class="tag upd" title="Steam has not started this download yet. Keep Steam open; some games download only when started.">Waiting for Steam</span>' }
+let steamPoll
+async function steamWatch() {
+  clearTimeout(steamPoll); const id = cur.id; if (cur.type !== 'steam') return
+  const s = await api.steamState(id).catch(() => null); if (!s || cur?.id !== id || tab !== 'installed') return
+  const changed = JSON.stringify(s) !== JSON.stringify(steamStates[id]); steamStates[id] = s
+  if (changed) showInstalled(true)
+  if (Object.values(s).some(x => x.state !== 'ready')) steamPoll = setTimeout(steamWatch, 3000)
+}
 const row = (m, needs) => {
   const up = updates[cur.id]?.[m.id], src = srcOf(m)
   const parents = needs[m.id] || []
@@ -133,7 +148,7 @@ const row = (m, needs) => {
   ${m.icon ? `<img src="${esc(m.icon)}" alt="" loading="lazy" decoding="async">` : '<div class="noicon"></div>'}
   <div class="body"><div class="top"><b>${esc(m.name)}</b><span class="tag">${esc(m.version)}</span>
   ${src === 'local' ? '<span class="tag">Local file</span>' : cur.type === 'modrinth' ? `<span class="tag src ${src}">${SRC[src]}</span>` : ''}${m.pack ? '<span class="tag pack">Modpack</span>' : ''}
-  ${up ? `<span class="tag upd">→ ${esc(up.version ?? up)}</span>` : ''}${m.pinned ? `<span class="tag">${ic('key', 'i sm')} Pinned</span>` : ''}${((by) => by && social.me && by !== social.me ? `<span class="tag" title="Last changed by ${esc(by)}">${ic('user', 'i sm')} ${esc(by)}</span>` : '')(cur.shared?.state?.mods?.[m.id]?.by)}</div>
+  ${up ? `<span class="tag upd">→ ${esc(up.version ?? up)}</span>` : ''}${steamTag(m)}${m.pinned ? `<span class="tag">${ic('key', 'i sm')} Pinned</span>` : ''}${((by) => by && social.me && by !== social.me ? `<span class="tag" title="Last changed by ${esc(by)}">${ic('user', 'i sm')} ${esc(by)}</span>` : '')(cur.shared?.state?.mods?.[m.id]?.by)}</div>
   <p>${m.note ? `📝 ${esc(m.note)} · ` : ''}${parents.length ? `Needed by ${esc(parents.join(', '))} · ` : m.deps?.length ? `Uses ${m.deps.length} dependenc${m.deps.length === 1 ? 'y' : 'ies'} · ` : ''}${m.files.length} file${m.files.length === 1 ? '' : 's'}</p></div>
   <div class="actions">
     ${up ? `<button class="icon" data-act="changes" title="What's new">${ic('file')}</button><button class="upd" data-act="update">${ic('up')} Update</button>` : ''}
@@ -200,8 +215,8 @@ function steamRefresh() {
   steamSynced[id] = Date.now()
   api.steamSync(id).then(r => { if (!r || !(r.added.length || r.removed.length)) return; setProfile(r.profile); if (cur?.id === id && tab === 'installed') showInstalled() }, () => {})
 }
-function showInstalled() {
-  steamRefresh()
+function showInstalled(fromWatch) {
+  steamRefresh(); if (!fromWatch) steamWatch()
   if (instFor !== cur.id) instFind = '', instShow = 'all', instFor = cur.id
   allOffLabel()
   const needs = neededBy()
@@ -660,9 +675,29 @@ async function openSettings(section = 'appearance') {
   $('#login').hidden = true; showAccounts(); showPlayit(); showSteam(); lookSaved = false
   setSection(section); $('#settingsDlg').showModal(); if (section === 'setup') showSetup()
 }
+// Settings > App > Disk space: what uses space across all profiles, with cleanup buttons.
+async function showDiskAll() {
+  const el = $('#diskAll'); el.innerHTML = '<span class="muted small">Measuring…</span>'
+  const d = await api.diskOverview().catch(() => null); if (!d) return el.innerHTML = '<span class="muted small">Could not measure.</span>'
+  const max = Math.max(1, ...d.profiles.map(p => p.size)), leftover = d.profiles.reduce((n, p) => n + p.leftover, 0), cache = d.caches.reduce((n, c) => n + c.size, 0)
+  el.innerHTML = `<p class="small">Mod Manager uses <b>${gb(d.total)}</b> on this PC.${d.store.size ? ` Shared mod files are stored once (${gb(d.store.size)}) even when several profiles use them.` : ''}</p>
+    <div class="diskbars">${d.profiles.map(p => `<div class="dbar"><span>${esc(p.name)}</span><small>${gb(p.size)}</small><div class="bar"><i data-w="${p.size / max * 100}"></i></div></div>`).join('') || '<p class="muted small">No profiles yet.</p>'}</div>
+    ${d.minecraft ? `<p class="muted small">Minecraft game files: ${gb(d.minecraft)} (shared by all Minecraft profiles).</p>` : ''}
+    <div class="row">
+      <button type="button" class="grow0" data-clean="leftovers" ${leftover ? '' : 'disabled'}>${ic('trash')} Leftovers ${leftover ? gb(leftover) : '0'}</button>
+      <button type="button" class="grow0" data-clean="store" ${d.store.unused ? '' : 'disabled'}>${ic('trash')} Unused shared files ${d.store.unused ? gb(d.store.unused) : '0'}</button>
+      <button type="button" class="grow0" data-clean="caches" ${cache ? '' : 'disabled'} title="${esc(d.caches.filter(c => c.size).map(c => `${c.label}: ${gb(c.size)}`).join('\n'))}">${ic('trash')} Caches ${cache ? gb(cache) : '0'}</button></div>`
+  el.querySelectorAll('[data-w]').forEach(i => i.style.width = i.dataset.w + '%') // CSP blocks inline style attributes
+}
+$('#diskAll').onclick = async e => {
+  const b = e.target.closest('[data-clean]'); if (!b) return
+  b.disabled = true; const n = await run(() => api.diskClean(b.dataset.clean))
+  if (n != null) toast(`Freed ${gb(n)}`); showDiskAll()
+}
 const setSection = sec => {
   document.querySelectorAll('.setnav [data-sec]').forEach(b => b.classList.toggle('on', b.dataset.sec === sec))
   document.querySelectorAll('.setbody section').forEach(x => x.hidden = x.dataset.sec !== sec)
+  if (sec === 'app') showDiskAll()
 }
 $('.setnav').onclick = e => { const b = e.target.closest('[data-sec]'); if (b) setSection(b.dataset.sec), b.dataset.sec === 'setup' && showSetup() }
 $('#settingsForm').addEventListener('input', e => {
