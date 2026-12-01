@@ -169,7 +169,9 @@ app.whenReady().then(() => {
       item.setSavePath(file)
       item.once('done', async (_, state) => {
         if (state !== 'completed') return
-        try { win?.webContents.send('event', 'profile', await core.addLocal(pid, [file])); button(`Added ${item.getFilename()} ✓`) }
+        // CurseForge's download link names the mod and file (…/mods/<id>/files/<fileId>/download): keep it as that mod, so groups share it.
+        const cf = item.getURLChain().map(u => u.match(/curseforge\.com\/api\/v1\/mods\/(\d+)\/files\/(\d+)\/download/)).find(Boolean)
+        try { let p = await core.addLocal(pid, [file]); if (cf) p = await core.cfAdopt(pid, file, cf[1], cf[2]); win?.webContents.send('event', 'profile', p); button(`Added ${item.getFilename()} ✓`) }
         catch (e) { win?.webContents.send('event', 'toast', { text: e.message, error: true }) }
         finally { require('fs').rm(tmp, { recursive: true, force: true }, () => {}) }
       })

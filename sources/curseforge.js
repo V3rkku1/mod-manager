@@ -4,6 +4,8 @@ const CF = 'https://api.curseforge.com/v1', MC = 432
 const CLASS = { mod: 6, resourcepack: 12, shader: 6552 }, DIRS = { 6: 'mods', 12: 'resourcepacks', 6552: 'shaderpacks' }
 const LOADER = { forge: 1, fabric: 4, quilt: 5, neoforge: 6 }
 const SORT = { popular: 2, updated: 3, newest: 11 }
+// A CurseForge file as groups share it: folder + file name (validated, it comes from a friend's gist).
+const CF_FILE = /^(mods|resourcepacks|shaderpacks)\/[\w .+()[\]'!,-]+\.(jar|zip)$/
 
 module.exports = ({ files, settings }) => {
   const raw = path => {
@@ -34,7 +36,15 @@ module.exports = ({ files, settings }) => {
       return { pages: Math.min(Math.ceil(r.pagination.totalCount / 20), 500), items: r.data.map(m => ({ id: String(m.id), slug: m.slug, title: m.name, author: m.authors?.[0]?.name, desc: m.summary, icon: m.logo?.thumbnailUrl, downloads: m.downloadCount })) }
     },
 
-    async install(p, id, vid) {
+    // extra.file ('mods/x.jar', shared by a group): without an API key the file comes straight from CurseForge's public
+    // file server (files/<id / 1000>/<id % 1000>/<name>), so friends without a key get CurseForge mods too.
+    async install(p, id, vid, extra) {
+      if (!settings().curseforgeKey && vid && /^\d+$/.test(vid) && CF_FILE.test(extra?.file || '')) {
+        const name = path.basename(extra.file), data = await bytes(`https://mediafilez.forgecdn.net/files/${Math.floor(vid / 1000)}/${vid % 1000}/${encodeURIComponent(name)}`), out = []
+        if (isMc(p)) write(files(p), extra.file, data), out.push(extra.file)
+        else for (const [rel, d] of Object.entries(await extract(name, data))) write(files(p), rel, d), out.push(rel)
+        return { mod: { id: String(id), name: extra.name || name, version: name, vid: String(vid), files: out, cdn: extra.file }, deps: [] }
+      }
       const m = await api(`/mods/${q(id)}`)
       const f = vid ? await api(`/mods/${q(id)}/files/${q(vid)}`) : await latestFile(p, id, m.classId)
       if (!f) throw new Error(`${m.name} has no file for this game version`)
@@ -45,7 +55,7 @@ module.exports = ({ files, settings }) => {
         write(files(p), rel, data); out.push(rel)
       } else for (const [rel, d] of Object.entries(await extract(f.fileName, data))) write(files(p), rel, d), out.push(rel)
       return {
-        mod: { id: String(m.id), name: m.name, version: f.displayName, vid: String(f.id), icon: m.logo?.thumbnailUrl, files: out },
+        mod: { id: String(m.id), name: m.name, version: f.displayName, vid: String(f.id), icon: m.logo?.thumbnailUrl, files: out, cdn: `${isMc(p) ? DIRS[m.classId] || 'mods' : 'mods'}/${path.basename(f.fileName)}` },
         deps: f.dependencies.filter(d => d.relationType === 3).map(d => ({ id: String(d.modId) })),
       }
     },
@@ -69,3 +79,4 @@ module.exports = ({ files, settings }) => {
     url: (p, id) => `https://www.curseforge.com/projects/${id}`,
   }
 }
+module.exports.CF_FILE = CF_FILE

@@ -18,6 +18,7 @@ const ID = { thunderstore: /^[\w.-]+-\w+$/, modrinth: /^\w+$/, curseforge: /^\d+
 const GAME = { steam: /^\d+$/, modio: /^\d+$/, thunderstore: /^[\w-]+$/, curseforge: /^\d+$/, nexus: /^\w+$/, gamebanana: /^\d+$/, terraria: /^terraria$/ }
 const VER = /^[\w.+-]+$/
 // Shared codes and files carry configs only: a .dll/.exe in one would run inside the game.
+const { CF_FILE } = require('./sources/curseforge')
 const CFG = /\.(cfg|json5?|txt|ya?ml|toml|ini|xml|properties|conf|snbt)$/i
 const CONFIG_DIR = { thunderstore: 'BepInEx/config', modrinth: 'config', terraria: 'ModConfigs' }
 // tModLoader keeps mods in Documents (or OneDrive Documents) on Windows.
@@ -301,7 +302,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const installMany = async (p, items, ok = () => {}, bad = () => {}) => {
     let i = 0
     await Promise.all(Array.from({ length: Math.min(6, items.length) }, async () => {
-      while (i < items.length) { const x = items[i++]; await installMod(p, x.src, x.id, x.v, false).then(() => ok(x), e => bad(x, e)) }
+      while (i < items.length) { const x = items[i++]; await installMod(p, x.src, x.id, x.v, false, x.extra).then(() => ok(x), e => bad(x, e)) }
     }))
   }
   async function installMod(p, src, id, vid, deps = true, nxm, auto) {
@@ -640,14 +641,17 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   // Each member writes the whole group state to their own public gist; apps merge every member's copy (last change per mod wins).
   const groupHead = p => ({ v: 1, n: p.name, t: p.type, g: p.game, gi: p.gameId, gn: p.gameName, mc: p.mc && { version: p.mc.version, loader: p.mc.loader },
     i: p.icon?.startsWith('https://') ? p.icon : undefined, b: p.banner?.startsWith('https://') ? p.banner : undefined })
-  const localMods = p => Object.fromEntries(p.mods.filter(m => m.src !== 'local').map(m => [m.id, { src: srcOf(p, m), v: vidOf(m), off: !!m.disabled, n: String(m.name).slice(0, 80) }]))
+  // f: a CurseForge file's folder + name, so members without a CurseForge API key can download it (see sources/curseforge.js).
+  const localMods = p => Object.fromEntries(p.mods.filter(m => m.src !== 'local').map(m => [m.id, { src: srcOf(p, m), v: vidOf(m), off: !!m.disabled, n: String(m.name).slice(0, 80),
+    ...(srcOf(p, m) === 'curseforge' && CF_FILE.test(m.cdn || (p.type === 'modrinth' && m.files.length === 1 ? m.files[0] : '')) ? { f: m.cdn || m.files[0] } : {}) }]))
   const modsKey = p => JSON.stringify(localMods(p))
   // A friend's gist is untrusted: keep only valid entries, and only for the same game (and Minecraft version + loader).
   const cleanGroup = (s, p) => s && s.t === p.type && (s.g || '') === (p.game || '') && (p.type !== 'modrinth' || (s.mc?.version === p.mc.version && s.mc?.loader === p.mc.loader)) ? {
     members: Object.fromEntries(Object.entries(s.members || {}).filter(([u, m]) => Social.USER.test(u) && typeof m?.t === 'number')
       .map(([u, m]) => [u, { t: m.t, by: String(m.by || '').slice(0, 39), ...(m.del ? { del: true } : {}) }])),
     mods: Object.fromEntries(Object.entries(s.mods || {}).filter(([id, e]) => typeof e?.t === 'number' && SOURCES[p.type].includes(e.src) && ID[e.src].test(id) && VER.test(e.v))
-      .map(([id, e]) => [id, { src: e.src, v: e.v, t: e.t, by: String(e.by || '').slice(0, 39), n: String(e.n || id).slice(0, 80), ...(e.off ? { off: true } : {}), ...(e.del ? { del: true } : {}) }])),
+      .map(([id, e]) => [id, { src: e.src, v: e.v, t: e.t, by: String(e.by || '').slice(0, 39), n: String(e.n || id).slice(0, 80), ...(e.off ? { off: true } : {}), ...(e.del ? { del: true } : {}),
+        ...(e.src === 'curseforge' && CF_FILE.test(String(e.f || '')) ? { f: e.f } : {}) }])),
   } : null
   // Local jars (added as files, or downloaded on a site) never reach the group, so friends miss them and Minecraft refuses
   // to join ("mismatch"). The ones Modrinth knows (same SHA1) become normal Modrinth mods that sync like any other.
@@ -710,8 +714,9 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         const have = cur[id]
         if (e.del) { if (have) changes.push({ by: e.by, text: `removed ${name(id)}` }), await uninstall(pid, id); continue }
         if (have && have.v === e.v) continue
-        if (!have) { fresh.push({ id, v: e.v, src: e.src, by: e.by }); continue }
-        await install(pid, e.src, id, e.v, undefined, false).then(() => changes.push({ by: e.by, text: `updated ${name(id)}` }),
+        const extra = e.f ? { file: e.f, name: e.n } : undefined
+        if (!have) { fresh.push({ id, v: e.v, src: e.src, by: e.by, extra }); continue }
+        await install(pid, e.src, id, e.v, extra, false).then(() => changes.push({ by: e.by, text: `updated ${name(id)}` }),
           err => (failed.push(`${id}: ${err.message}`), failedIds.push(id)))
       }
       await installMany(load(pid), fresh, x => changes.push({ by: x.by, text: `added ${name(x.id)}` }), (x, err) => (failed.push(`${x.id}: ${err.message}`), failedIds.push(x.id)))
@@ -1592,7 +1597,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         const p = load(pid), want = Object.entries(p.shared.state.mods).filter(([, e]) => !e.del)
         for (const m of p.mods.filter(m => want.some(([id]) => id === m.id))) rmMod(p, m)
         p.mods = p.mods.filter(m => !want.some(([id]) => id === m.id)); save(p)
-        await installMany(p, want.map(([id, e]) => ({ id, v: e.v, src: e.src })), undefined, x => failedIds.push(x.id))
+        await installMany(p, want.map(([id, e]) => ({ id, v: e.v, src: e.src, extra: e.f ? { file: e.f, name: e.n } : undefined })), undefined, x => failedIds.push(x.id))
         p.shared.failed = [...new Set([...(p.shared.failed || []), ...failedIds])]; save(p)
       } finally { delete inGroupSync[pid] }
       const r = await groupSync(pid)
@@ -2218,6 +2223,14 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     },
 
     // Add files from disk (drag and drop) as untracked "local" mods.
+    // A file downloaded on the CurseForge site (its link names the mod and file): added, then kept as that CurseForge mod
+    // instead of a plain file, so groups can share it.
+    cfAdopt: (pid, name, modId, fileId) => {
+      const p = load(pid), m = p.mods.find(m => m.src === 'local' && m.stage === stageKey('local', path.basename(name)))
+      if (!m || !/^\d+$/.test(modId) || !/^\d+$/.test(fileId) || p.mods.some(x => x.id === modId)) return p
+      Object.assign(m, { id: modId, src: 'curseforge', vid: fileId, version: path.basename(name), ...(CF_FILE.test(m.files[0] || '') ? { cdn: m.files[0] } : {}) })
+      return save(p)
+    },
     addLocal: async (pid, paths) => {
       const p = load(pid)
       for (const file of paths) {
