@@ -1,7 +1,7 @@
 // Shared storage: a pack imported into two profiles downloads once, files share one copy (hard link); cleanup frees unused ones. Offline.
 const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto')
 const { zipSync, strToU8 } = require('fflate')
-const sha = d => crypto.createHash('sha1').update(d).digest('hex'), jar = n => Buffer.from(`jar ${n} `.repeat(50))
+const sha = d => crypto.createHash('sha1').update(d).digest('hex'), jar = n => Buffer.from(zipSync({ [n]: [strToU8(`jar ${n} `.repeat(50)), { mtime: new Date(1e12) }] })) // real zips: damaged store copies are dropped
 const got = []
 global.fetch = async u => { u = String(u); if (/version_files|projects\?/.test(u)) return Response.json(u.includes('projects') ? [] : {}); const n = u.split('/').pop(); got.push(n); return new Response(jar(n)) }
 const pack = names => zipSync({ 'modrinth.index.json': strToU8(JSON.stringify({ formatVersion: 1, game: 'minecraft', name: 'P', versionId: '1', dependencies: { minecraft: '1.20.1', 'fabric-loader': '0.16.0' },
