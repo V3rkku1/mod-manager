@@ -52,6 +52,8 @@ Build locally: `npm run dist` (installer needs Windows or Wine; `npx electron-bu
 - Favorites (star on any mod, star button next to search).
 - Update channel per mod (Modrinth, CurseForge): mod details → Versions → Updates: newest of any kind, releases and betas, or releases only.
 - Incompatible mods: **Fix** in the problem banner installs the newest version that works with the other mod and pins it.
+- **Fix everything** (problem banner, or the warning before Play): one checklist that turns on switched-off dependencies, installs missing ones, fixes incompatible pairs, switches off duplicate copies and downloads damaged or missing mod files again. A History snapshot is taken first.
+- **Configs** tab (Minecraft, Thunderstore, Terraria): every mod config as a form (switches, numbers, choices) with descriptions, allowed ranges and defaults read from the file. Search all settings at once. Changes are written in place (comments kept); "Changed by you, was …" with Undo. Files that aren't forms open as text.
 - Hover "Needed by" to see why a dependency is installed (Create → Flywheel → Ponder).
 - Adding a local jar warns when it's made for another loader or Minecraft version.
 - Background update check every 6 hours with badges on the profile icons and a desktop notification.

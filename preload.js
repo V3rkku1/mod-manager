@@ -11,7 +11,8 @@ const names = ['listProfiles', 'getProfile', 'createProfile', 'updateProfile', '
   'pickFolder', 'siteOpen', 'setupPrism', 'importSteam', 'sharePending', 'steamStatus', 'steamLogout', 'steamSync', 'steamCollections', 'steamCollectionItems', 'steamCollectionSet', 'steamCollectionFill', 'steamCollectionInstall', 'steamState', 'diskOverview', 'diskClean', 'bisectStart', 'bisectResult', 'bisectStop', 'bisectDismiss', 'saveFile', 'openFile', 'openProfileFolder', 'openExternal', 'installUpdate', 'appVersion', 'checkUpdate', 'downloadUpdate', 'titlebar', 'playitStatus', 'playitLinkStart', 'playitLinkFinish', 'playitUnlink', 'syncStatus', 'syncWithGroup', 'setSyncDir', 'syncNow', 'syncPull', 'snapshot', 'snapshots', 'restoreSnapshot', 'changelog', 'setupStatus', 'playOfficial', 'playPrism', 'playCustom', 'addServer', 'worldBackups', 'worldBackup', 'backupWorlds', 'worldRestore', 'removeServer',
   'moveMod', 'purge', 'fomodFinish', 'fomodCancel', 'loadOrder', 'setLoadOrder', 'setTools', 'runTool', 'collections', 'collectionMods', 'endorse', 'diskUsage', 'cleanup',
   'githubStatus', 'githubLogin', 'githubLoginFinish', 'githubLogout', 'friends', 'friendAdd', 'friendRemove', 'presenceTick', 'ignoreInvite', 'ignoreRequest', 'groupCreate', 'groupSync', 'groupInvite', 'groupCheck', 'groupResync', 'groupKick', 'groupLeave', 'groupJoin', 'unpublish',
-  'resolveConflict', 'serverPregen', 'skinGet', 'skinSet', 'skinReset', 'capeSet', 'screenshots', 'openScreenshot']
+  'resolveConflict', 'serverPregen', 'skinGet', 'skinSet', 'skinReset', 'capeSet', 'screenshots', 'openScreenshot',
+  'fixPlan', 'fixApply', 'configs', 'configRead', 'configSave', 'configSearch']
 contextBridge.exposeInMainWorld('api', Object.fromEntries(names.map(n => [n, (...a) => ipcRenderer.invoke(n, ...a)])))
 contextBridge.exposeInMainWorld('platform', process.platform)
 contextBridge.exposeInMainWorld('filePath', f => webUtils.getPathForFile(f))

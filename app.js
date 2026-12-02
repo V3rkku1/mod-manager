@@ -43,7 +43,7 @@ const avatar = p => p.icon ? `<img src="${esc(p.icon)}" alt="">` : p.type === 'm
 const hours = s => s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m` : `${Math.floor(s / 60)}m`
 const ago = t => { const m = (Date.now() - t) / 60e3; return m < 60 ? 'just now' : m < 1440 ? `${Math.round(m / 60)}h ago` : m < 2 * 1440 ? 'yesterday' : `${Math.round(m / 1440)}d ago` }
 const meta = p => (p.type === 'modrinth' ? `Minecraft ${p.mc.version} · ${p.mc.loader}` : `${p.gameName || p.game} · ${SRC[p.type]}`) + (p.playtime ? ` · ${hours(p.playtime)} played` : '') + (p.lastPlayed ? ` · last ${ago(p.lastPlayed)}` : '')
-const TITLES = { browse: ['Browse', 'compass'], installed: ['Installed', 'package'], share: ['Share', 'share'], collections: ['Collections', 'package'], worlds: ['Worlds', 'globe'], logs: ['Logs', 'terminal'], server: ['Server', 'server'], options: ['Options', 'sliders'] }
+const TITLES = { browse: ['Browse', 'compass'], installed: ['Installed', 'package'], share: ['Share', 'share'], collections: ['Collections', 'package'], configs: ['Configs', 'wrench'], worlds: ['Worlds', 'globe'], logs: ['Logs', 'terminal'], server: ['Server', 'server'], options: ['Options', 'sliders'] }
 const SITE = 'https://v3rkku1.github.io/mod-manager/', LINK = SITE + 'j#'
 let srvState = {} // running servers: { pid: { online, players } }
 // Live-share gist id (32 hex) as F + 22 base64url characters; older ids use the long form.
@@ -79,10 +79,11 @@ function renderMain() {
   const mc = cur.type === 'modrinth'
   document.body.classList.toggle('mc', mc)
   document.body.classList.toggle('steamgame', cur.type === 'steam') // Steam keeps the mods: no target folder, no Deploy
+  document.body.classList.toggle('hascfg', ['modrinth', 'thunderstore', 'terraria'].includes(cur.type)) // games whose config folder the app knows
   document.body.classList.toggle('mc-banner', mc && !cur.banner)
   document.body.classList.toggle('mr', mc && curSrc() === 'modrinth' && !['following'].includes($('#kind').value))
   $('#kind option[value=following]').hidden = curSrc() !== 'modrinth'
-  if (!mc && !['browse', 'installed', 'share', 'options', ...(cur.type === 'steam' ? ['collections'] : [])].includes(tab)) tab = 'browse'
+  if (!mc && !['browse', 'installed', 'share', 'options', ...(cur.type === 'steam' ? ['collections'] : []), ...(document.body.classList.contains('hascfg') ? ['configs'] : [])].includes(tab)) tab = 'browse'
   playButton()
   $('#banner').style.backgroundImage = cur.banner ? `url("${encodeURI(cur.banner)}")` : ''
   $('#pname').textContent = cur.name
@@ -104,7 +105,7 @@ function renderMain() {
   const list = $('#list'); list.classList.remove('enter'); void list.offsetWidth; list.classList.add('enter')
   // Tabs that load something show the same placeholder rows until it arrives (a sync tab replaces it before any paint).
   if (!['browse', 'installed'].includes(tab)) list.innerHTML = '<div class="skel"></div>'.repeat(4)
-  ;({ browse: search, installed: showInstalled, share: showShare, collections: showCollections, worlds: showWorlds, logs: showLogs, server: showServer, options: showOptions })[tab]()
+  ;({ browse: search, installed: showInstalled, share: showShare, collections: showCollections, configs: showConfigs, worlds: showWorlds, logs: showLogs, server: showServer, options: showOptions })[tab]()
   remember()
 
 }
@@ -333,8 +334,9 @@ async function banners() {
   const c = all.filter(x => !x.ignored), hidden = all.length - c.length
   const unhide = hidden ? `<small class="muted">${hidden} ignored <button class="linkish" data-unign>Show</button></small>` : ''
   const d = f?.diff, n = d ? d.add.length + d.change.length + d.remove.length : 0
-  $('#banners').innerHTML = bisectBox() + (c.length && !cur.bisect ? `<div class="banner warn">${ic('alert')}<div><b>${c.length} problem${c.length > 1 ? 's' : ''}</b> <button class="linkish" data-ignall>Ignore all</button>${c.map((x, i) => `${i === 4 ? `<details><summary>${c.length - 4} more</summary>` : ''}<p>${x.type === 'file' ? `${esc(x.mods.join(' + '))} both write <code>${esc(x.file)}</code> — <b>${esc(x.winner)}</b> wins ${x.ids.slice(0, -1).map((id, i) => `<button class="linkish" data-win="${esc(id)}" data-after="${esc(x.ids.at(-1))}">Use ${esc(x.mods[i])}</button>`).join(' ')}` : x.type === 'missing' ? `${esc(x.mods.join(', '))} need${x.mods.length > 1 ? '' : 's'} <b>${esc(x.depName)}</b> ${x.disabled ? `(switched off) <button class="linkish" data-depon="${esc(x.dep)}">Turn on</button>` : `<button class="linkish" data-depadd="${esc(x.dep)}">Install it</button>`}`
+  $('#banners').innerHTML = bisectBox() + (c.length && !cur.bisect ? `<div class="banner warn">${ic('alert')}<div><b>${c.length} problem${c.length > 1 ? 's' : ''}</b> <button class="primary sm" id="fixAll">${ic('wrench')} Fix everything</button> <button class="linkish" data-ignall>Ignore all</button>${c.map((x, i) => `${i === 4 ? `<details><summary>${c.length - 4} more</summary>` : ''}<p>${x.type === 'file' ? `${esc(x.mods.join(' + '))} both write <code>${esc(x.file)}</code> — <b>${esc(x.winner)}</b> wins ${x.ids.slice(0, -1).map((id, i) => `<button class="linkish" data-win="${esc(id)}" data-after="${esc(x.ids.at(-1))}">Use ${esc(x.mods[i])}</button>`).join(' ')}` : x.type === 'missing' ? `${esc(x.mods.join(', '))} need${x.mods.length > 1 ? '' : 's'} <b>${esc(x.depName)}</b> ${x.disabled ? `(switched off) <button class="linkish" data-depon="${esc(x.dep)}">Turn on</button>` : `<button class="linkish" data-depadd="${esc(x.dep)}">Install it</button>`}`
       : x.type === 'duplicate' ? `${esc(x.files.join(' and '))} look like the same mod twice — switch one off`
+      : x.type === 'broken' ? `<b>${esc(x.mods[0])}</b>: <code>${esc(x.file)}</code> is ${x.missing ? 'missing' : 'damaged'}${x.local ? ' — add the file again' : ''}`
       : x.type === 'bundled' ? `<b>${esc(x.mods[0])}</b> already contains ${esc(x.mods.slice(1).join(', '))} — switch those off`
       : `${esc(x.mods.join(' and '))} are incompatible${x.pair ? ` <button class="linkish" data-fixinc="${esc(x.pair.join('|'))}" title="Install the newest ${esc(x.mods[0])} that works with ${esc(x.mods[1])}">Fix</button>` : ''}`} <button class="linkish muted" data-ign="${esc(x.key)}">Ignore</button></p>`).join('')}${c.length > 4 ? '</details>' : ''}${c.some(x => x.type === 'file') ? '<small class="muted">Lower in the list wins. Change order with these buttons, then Deploy.</small>' : ''}${unhide}</div></div>` : unhide ? `<p class="ignored">${unhide}</p>` : '')
     + (n ? `<div class="banner${f.changed ? '' : ' warn'}">${ic('refresh')}<div><b>${f.changed ? `${esc(f.owner || 'Your friend')} updated this pack` : `You changed ${esc(f.owner || 'your friend')}'s pack`}</b>
@@ -437,6 +439,7 @@ $('#list').onclick = async e => {
   if (bk) return bulkAction(bk)
   const dp = e.target.closest('[data-depon], [data-depadd]')
   if (dp) { dp.disabled = true; const p = await run(() => dp.dataset.depon ? api.setDisabled(cur.id, dp.dataset.depon, false) : api.install(cur.id, 'modrinth', dp.dataset.depadd)); if (p) setProfile(p.profile || p), showInstalled(); return }
+  if (e.target.closest('#fixAll')) return openFix()
   const fx = e.target.closest('[data-fixinc]')
   if (fx) { fx.disabled = true; const r = await run(() => api.resolveConflict(cur.id, ...fx.dataset.fixinc.split('|'))); if (r) setProfile(r.profile), showInstalled(), toast(r.text); else fx.disabled = false; return }
   const w = e.target.closest('[data-win]'); if (w) { const p = await run(() => api.moveMod(cur.id, w.dataset.win, w.dataset.after)); if (p) setProfile(p), showInstalled(), toast('Order changed — Deploy to apply'); return }
@@ -639,10 +642,10 @@ async function startGame(id, quick = {}) {
   const bad = p.bisect ? [] : (await api.conflicts(id).catch(() => [])).filter(x => x.type !== 'file' && !x.ignored) // crash finder: mods are off on purpose
   if (bad.length) {
     const lines = bad.slice(0, 5).map(x => x.type === 'missing' ? `${x.mods.join(', ')} need ${x.depName}${x.disabled ? ' (switched off)' : ''}`
-      : x.type === 'duplicate' ? `Same mod twice: ${x.files.join(' and ')}` : x.type === 'bundled' ? `${x.mods[0]} already contains ${x.mods.slice(1).join(', ')}` : `${x.mods.join(' and ')} are incompatible`)
-    const c = await choose('This profile may crash', lines, [['fix', 'Fix in Installed'], ['once', 'Play anyway'], ['never', "Play, don't warn again", 'primary']])
+      : x.type === 'duplicate' ? `Same mod twice: ${x.files.join(' and ')}` : x.type === 'broken' ? `${x.mods[0]}: ${x.file} is ${x.missing ? 'missing' : 'damaged'}` : x.type === 'bundled' ? `${x.mods[0]} already contains ${x.mods.slice(1).join(', ')}` : `${x.mods.join(' and ')} are incompatible`)
+    const c = await choose('This profile may crash', lines, [['fix', 'Fix everything'], ['once', 'Play anyway'], ['never', "Play, don't warn again", 'primary']])
     if (c === 'never') { const q = await api.updateProfile(id, { ignored: [...new Set([...(p.ignored || []), ...bad.map(x => x.key)])] }).catch(() => null); if (q) setProfile(q) }
-    if (c === 'fix' || !c) { tab = 'installed'; return render() }
+    if (c === 'fix' || !c) { tab = 'installed'; render(); if (c === 'fix') openFix(); return }
   }
   if (p.backupWorlds) {
     status[id] = 'Backing up worlds…'; playButton()
@@ -1059,6 +1062,96 @@ function startupCard() {
   }
   return `<div class="card"><b>Startup time: ${last.secs} s</b> <span class="muted small">to the main menu · last starts: ${s.slice(-8).map(x => x.secs + ' s').join(', ')}</span>${slow}</div>`
 }
+// ---- Fix everything: every repair the app can do, as a checklist ----
+async function openFix() {
+  const id = cur.id, steps = await run(() => api.fixPlan(id)); if (!steps) return
+  if (!steps.length) return toast('Nothing here can be fixed automatically: the problems left need a choice from you')
+  $('#fixList').innerHTML = steps.map(s => `<label class="setrow fixrow"><div><b>${esc(s.text)}</b><small>${esc(s.why)}</small></div>
+    ${s.kind === 'none' ? '<span class="tag warn">You</span>' : `<input type="checkbox" class="switch" data-fix="${esc(s.key)}" checked>`}</label>`).join('')
+  const n = () => { const k = $('#fixList').querySelectorAll('[data-fix]:checked').length; $('#fixGo').textContent = `Fix ${k} problem${k === 1 ? '' : 's'}`; $('#fixGo').disabled = !k }
+  $('#fixList').onchange = n; n(); $('#fixDlg').showModal()
+}
+$('#fixGo').onclick = async () => {
+  const id = cur.id, keys = [...$('#fixList').querySelectorAll('[data-fix]:checked')].map(c => c.dataset.fix), b = $('#fixGo')
+  b.disabled = true; b.innerHTML = `${ic('refresh', 'i spin')} Fixing…`
+  await api.snapshot(id, 'Before Fix everything').catch(() => {})
+  const r = await run(() => api.fixApply(id, keys)); $('#fixDlg').close()
+  if (!r) return
+  setProfile(r.profile); if (cur?.id === id && tab === 'installed') showInstalled()
+  toast(`Fixed ${r.done.length} problem${r.done.length === 1 ? '' : 's'}${r.failed.length ? `, ${r.failed.length} failed` : ''}`, !!r.failed.length)
+  r.failed.forEach(f => toast(f, true))
+}
+
+// ---- Configs: mod settings as forms (or text), search across every config ----
+let cfgFile = null, cfgQ = '', cfgData = null
+async function showConfigs() {
+  const id = cur.id, files = await api.configs(id).catch(() => [])
+  if (cur.id !== id || tab !== 'configs') return
+  if (!files.length) return $('#list').innerHTML = `<div class="hint">${ic('wrench')}<b>No config files yet</b><span>Mods write their configs the first time the game starts with them. Play once, then come back.</span></div>`
+  if (!files.some(f => f.rel === cfgFile)) cfgFile = files[0].rel, cfgData = null
+  $('#list').innerHTML = `<div class="cfg"><aside class="cfgside"><div class="search">${ic('search')}<input id="cfgQ" type="search" placeholder="Search all settings" value="${esc(cfgQ)}" autocomplete="off"></div>
+      <div id="cfgFiles" class="cfgfiles"></div></aside><section id="cfgPane" class="cfgpane"><div class="skel"></div></section></div>`
+  $('#cfgFiles').dataset.files = JSON.stringify(files)
+  cfgQ ? cfgSearch() : drawCfgFiles(files)
+  openCfg(cfgFile)
+}
+const drawCfgFiles = files => { $('#cfgFiles').innerHTML = files.map(f => { const i = f.rel.lastIndexOf('/'); return `<button type="button" class="cfgf ${f.rel === cfgFile ? 'on' : ''}" data-cfg="${esc(f.rel)}" title="${esc(f.rel)}">
+  <span>${esc(f.rel.slice(i + 1))}${i > 0 ? `<small>${esc(f.rel.slice(0, i))}</small>` : ''}</span>${f.edited ? '<i class="dot on" title="You changed this file"></i>' : ''}</button>` }).join('') }
+let cfgSearchT
+async function cfgSearch() {
+  const id = cur.id, q = cfgQ.trim()
+  if (!q) return drawCfgFiles(JSON.parse($('#cfgFiles').dataset.files))
+  const hits = await api.configSearch(id, q).catch(() => [])
+  if (cur.id !== id || tab !== 'configs' || cfgQ.trim() !== q) return
+  $('#cfgFiles').innerHTML = hits.map(h => `<button type="button" class="cfgf" data-cfg="${esc(h.rel)}" ${h.id ? `data-fid="${esc(h.id)}"` : ''}><span>${esc(h.key)}<small>${esc(h.rel)}${h.section ? ' · ' + esc(h.section) : ''}${h.line ? ' · line ' + h.line : ''}</small></span></button>`).join('')
+    || '<p class="muted small">Nothing found.</p>'
+}
+async function openCfg(rel, focusId) {
+  const id = cur.id, d = await run(() => api.configRead(id, rel)); if (!d || cur.id !== id || tab !== 'configs') return
+  cfgFile = rel; cfgData = d
+  document.querySelectorAll('.cfgf').forEach(b => b.classList.toggle('on', b.dataset.cfg === rel && !b.dataset.fid))
+  const control = f => {
+    const a = `data-fid="${esc(f.id)}"`
+    if (f.type === 'bool') return `<input type="checkbox" class="switch" ${a} ${/^true$/i.test(f.value) ? 'checked' : ''}>`
+    if (f.type === 'enum') return `<select ${a}>${[...new Set([...f.options, f.value])].map(o => `<option ${o === f.value ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
+    if (f.type === 'num') return `<input type="number" class="num" ${a} value="${esc(f.value)}" ${f.min != null ? `min="${f.min}" max="${f.max}"` : ''} step="any">`
+    return `<input class="cfgtext" ${a} value="${esc(f.value)}">`
+  }
+  const row = f => {
+    const changed = f.orig !== undefined && f.orig !== f.value, notDef = f.def != null && f.def !== '' && f.def !== f.value
+    return `<div class="setrow ${changed ? 'changed' : ''}" data-row="${esc(f.id)}"><div><b>${esc(f.key)}</b>${f.desc ? `<small>${esc(f.desc)}</small>` : ''}
+      ${changed ? `<small class="was">Changed by you, was <code>${esc(f.orig)}</code> <button type="button" class="linkish" data-undo="${esc(f.id)}" data-v="${esc(f.orig)}">Undo</button></small>`
+        : notDef ? `<small class="was">Default <code>${esc(f.def)}</code> <button type="button" class="linkish" data-undo="${esc(f.id)}" data-v="${esc(f.def)}">Reset</button></small>` : ''}</div>${control(f)}</div>`
+  }
+  const groups = {}; for (const f of d.fields) (groups[f.section] ||= []).push(f)
+  const warn = running.has(id) ? '<div class="banner warn">' + ic('alert') + '<div><b>The game is running</b><p>Some games rewrite their configs when they close. Change settings while it is closed.</p></div></div>' : ''
+  $('#cfgPane').innerHTML = `<div class="cfghead"><b>${esc(rel)}</b><small class="muted">${d.fields.length ? `${d.fields.length} settings` : 'Edited as text'}</small></div>${warn}
+    ${d.fields.length ? Object.entries(groups).map(([s, fs]) => `${s ? `<h4>${esc(s)}</h4>` : ''}<div class="setcard">${fs.map(row).join('')}</div>`).join('')
+      : `<textarea id="cfgText" spellcheck="false">${esc(d.text)}</textarea>`}
+    <div class="savebar" id="cfgBar" hidden><span>Unsaved changes</span><button type="button" class="linkish" id="cfgDiscard">Discard</button><button type="button" class="primary" id="cfgSave">Save</button></div>`
+  if (focusId) { const r = $(`#cfgPane [data-row="${CSS.escape(focusId)}"]`); if (r) r.scrollIntoView({ block: 'center' }), r.classList.add('flash') }
+}
+const cfgVal = el => el.type === 'checkbox' ? String(el.checked) : el.value
+$('#list').addEventListener('input', e => {
+  if (tab !== 'configs') return
+  if (e.target.id === 'cfgQ') { cfgQ = e.target.value; clearTimeout(cfgSearchT); cfgSearchT = setTimeout(cfgSearch, 250); return }
+  if (e.target.closest('#cfgPane') && (e.target.dataset.fid || e.target.id === 'cfgText')) $('#cfgBar').hidden = false
+})
+$('#list').addEventListener('change', e => { if (tab === 'configs' && e.target.closest('#cfgPane') && e.target.dataset.fid) $('#cfgBar').hidden = false })
+$('#list').addEventListener('click', async e => {
+  if (tab !== 'configs') return
+  const f = e.target.closest('[data-cfg]'); if (f) return openCfg(f.dataset.cfg, f.dataset.fid)
+  const u = e.target.closest('[data-undo]')
+  if (u) { const el = $(`#cfgPane [data-fid="${CSS.escape(u.dataset.undo)}"]`); if (el.type === 'checkbox') el.checked = /^true$/i.test(u.dataset.v); else el.value = u.dataset.v; $('#cfgBar').hidden = false; return }
+  if (e.target.id === 'cfgDiscard') return openCfg(cfgFile)
+  if (e.target.id === 'cfgSave') {
+    const id = cur.id, changes = {}
+    for (const el of document.querySelectorAll('#cfgPane [data-fid]')) { const was = cfgData.fields.find(x => x.id === el.dataset.fid); if (was && cfgVal(el) !== (was.type === 'bool' ? String(/^true$/i.test(was.value)) : was.value)) changes[el.dataset.fid] = cfgVal(el) }
+    const d = await run(() => api.configSave(id, cfgFile, $('#cfgText') ? { text: $('#cfgText').value } : { changes }))
+    if (d) toast('Config saved'), openCfg(cfgFile), $('.cfgf.on .dot') || api.configs(id).then(fs => { $('#cfgFiles').dataset.files = JSON.stringify(fs); if (!cfgQ) drawCfgFiles(fs) })
+  }
+})
+
 async function showLogs() {
   const files = await run(() => api.logFiles(cur.id)) || []
   $('#list').innerHTML = startupCard() + `<div class="logbar"><select id="logsel"><option value="live">Live game output</option>${files.map(f => `<option value="${esc(f.rel)}">${esc(f.rel)} — ${new Date(f.time).toLocaleString()}</option>`).join('')}</select>

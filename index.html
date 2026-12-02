@@ -67,6 +67,7 @@
         <button data-tab="installed"><svg class="i"><use href="#i-package"/></svg> Installed <em id="count"></em></button>
         <button data-tab="share"><svg class="i"><use href="#i-share"/></svg> Share</button>
         <button data-tab="collections" class="steamOnly"><svg class="i"><use href="#i-package"/></svg> Collections</button>
+        <button data-tab="configs" class="cfgOnly"><svg class="i"><use href="#i-wrench"/></svg> Configs</button>
         <button data-tab="worlds" class="mcOnly"><svg class="i"><use href="#i-globe"/></svg> Worlds</button>
         <button data-tab="logs" class="mcOnly"><svg class="i"><use href="#i-terminal"/></svg> Logs</button>
         <button data-tab="server" class="mcOnly"><svg class="i"><use href="#i-server"/></svg> Server <em id="srvLive"></em></button>
@@ -337,6 +338,9 @@
 <dialog id="histDlg"><button type="button" class="icon close" data-close><svg class="i"><use href="#i-x"/></svg></button>
   <h2>Mod list history</h2><p class="muted center">Snapshots are taken before Update all, syncing and big removals. Restoring re-downloads those exact versions.</p>
   <div id="histList"></div><menu><button type="button" id="snapNow">Save snapshot now</button><button type="button" class="primary" data-close>Close</button></menu></dialog>
+<dialog id="fixDlg"><button type="button" class="icon close" data-close><svg class="i"><use href="#i-x"/></svg></button>
+  <h2>Fix everything</h2><p class="muted center">These steps fix the problems in this profile. Untick any you don't want. History keeps the list as it was, so you can undo.</p>
+  <div id="fixList"></div><menu><button type="button" data-close>Cancel</button><button type="button" class="primary" id="fixGo">Fix</button></menu></dialog>
 <dialog id="skinDlg"><button type="button" class="icon close" data-close><svg class="i"><use href="#i-x"/></svg></button><h2 id="skinTitle">Skin</h2><div id="skinBody"></div></dialog>
 <dialog id="chgDlg"><button type="button" class="icon close" data-close><svg class="i"><use href="#i-x"/></svg></button><h2 id="chgTitle">What's new</h2><div id="chgBody" class="desc"></div></dialog>
 

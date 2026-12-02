@@ -777,3 +777,24 @@ menu { border-radius: 0 0 12px 12px; }
 .seg { border-radius: 8px; } .seg label { border-radius: 6px; }
 .toast { border-radius: 8px; border-left: 0; box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgba(0,0,0,.5); }
 .setcard, .srvcard, .stat { border-radius: 8px; }
+
+/* Configs tab: file list + settings form */
+body:not(.hascfg) .cfgOnly { display: none !important; }
+.cfg { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; align-items: start; }
+.cfgside { position: sticky; top: 0; display: grid; gap: 8px; max-height: calc(100vh - 140px); grid-template-rows: auto minmax(0, 1fr); }
+.cfgfiles { overflow-y: auto; display: grid; gap: 2px; align-content: start; }
+.cfgf { justify-content: space-between; background: none; color: var(--muted); padding: 6px 10px; text-align: left; white-space: normal; font-weight: 500; }
+.cfgf span { display: grid; min-width: 0; overflow-wrap: anywhere; } .cfgf small { font-size: 11px; opacity: .75; font-weight: 400; }
+.cfgf:hover { background: var(--hover); color: var(--text); } .cfgf.on { background: var(--sel); color: var(--head); }
+.cfgpane { display: grid; gap: 10px; min-width: 0; }
+.cfgpane h4 { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-top: 8px; }
+.cfghead { display: flex; align-items: baseline; gap: 10px; } .cfghead b { color: var(--head); font-size: 16px; overflow-wrap: anywhere; }
+.cfgpane .setrow input.cfgtext { width: 260px; flex: none; } .cfgpane .setrow select { width: 220px; }
+.cfgpane .setrow.changed { box-shadow: inset 3px 0 0 var(--accent); padding-left: 10px; margin-left: -10px; }
+.cfgpane small.was code { background: var(--input); border-radius: 4px; padding: 0 4px; }
+.cfgpane .setrow.flash { animation: flash 1.2s ease; } @keyframes flash { 30% { background: color-mix(in srgb, var(--accent) 25%, transparent); } }
+#cfgText { min-height: 420px; font: 12px/1.5 ui-monospace, Consolas, monospace; resize: vertical; }
+.cfgpane .savebar { margin: 0; width: 100%; }
+button.sm { min-height: 26px; padding: 3px 10px; font-size: 13px; }
+#fixList { display: grid; } .fixrow { padding: 10px 0; }
+@media (max-width: 900px) { .cfg { grid-template-columns: 1fr; } .cfgside { position: static; max-height: 240px; } .cfgpane .setrow input.cfgtext, .cfgpane .setrow select { width: 160px; } }

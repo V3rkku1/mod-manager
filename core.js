@@ -54,6 +54,20 @@ async function pingMc(address, timeout = 8000) {
 // Same size and modification time (or the same hard link): treated as the same file, so it isn't copied again.
 const sameFile = (a, b) => { try { const x = fs.statSync(a), y = fs.statSync(b); return x.size === y.size && (x.ino === y.ino || x.mtimeMs === y.mtimeMs) } catch { return false } }
 const writeAtomic = (file, text) => { fs.writeFileSync(file + '.tmp', text); fs.renameSync(file + '.tmp', file) }
+const cfgedit = require('./cfgedit')
+// A zip/jar without its end record was cut off mid-download (or damaged on disk). Cached per file version (size + time).
+const zipSeen = new Map()
+const zipOkCached = file => {
+  let st; try { st = fs.statSync(file) } catch { return false }
+  const k = `${file}|${st.size}|${st.mtimeMs}|${st.ino}`; if (!zipSeen.has(k)) zipSeen.set(k, zipOk(file))
+  return zipSeen.get(k)
+}
+const zipOk = file => {
+  try {
+    const fd = fs.openSync(file, 'r')
+    try { const size = fs.fstatSync(fd).size, n = Math.min(size, 65557), b = Buffer.alloc(n); fs.readSync(fd, b, 0, n, size - n); return b.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6])) >= 0 } finally { fs.closeSync(fd) }
+  } catch { return false }
+}
 // CPU seconds used so far + memory (bytes) of a process, for the server graphs.
 // shortcut: tasklist gives CPU time in whole seconds, so with 10 s samples CPU % is ±10% of one core; use PDH counters if that matters.
 function procSample(pid) {
@@ -323,6 +337,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     for (const f of m.files) if (SHARE.test(f)) try {
       const full = mf(p, m, f), h = crypto.createHash('sha1').update(fs.readFileSync(full)).digest('hex'), s = path.join(store, h)
       fs.mkdirSync(store, { recursive: true })
+      // A store copy damaged on disk (it shares the file with every profile) is replaced by this good one.
+      if (fs.existsSync(s) && (fs.statSync(s).size !== fs.statSync(full).size || (/\.(jar|zip)$/i.test(f) && !zipOk(s)))) fs.rmSync(s)
       if (!fs.existsSync(s)) fs.linkSync(full, s)
       else if (fs.statSync(s).ino !== fs.statSync(full).ino) { const tmp = full + '.mmtmp'; fs.linkSync(s, tmp); fs.renameSync(tmp, full) }
     } catch {} // other drive or no hard links: the file just stays a normal copy
@@ -332,6 +348,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const fromStore = (base, rel, sha1) => {
     const s = /^[0-9a-f]{40}$/.test(sha1 || '') && path.join(store, sha1)
     if (!s || !fs.existsSync(s)) return false
+    if (/\.(jar|zip)$/i.test(rel) && !zipOk(s)) { fs.rmSync(s, { force: true }); return false } // a damaged stored copy is downloaded again
     const to = inside(base, rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.rmSync(to, { force: true })
     try { fs.linkSync(s, to) } catch { fs.copyFileSync(s, to) }
     return true
@@ -1483,11 +1500,23 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   }
   const serialDeploy = (id, o) => serial(deployRaw)(id, o)
   const parallel = ['listProfiles', 'getProfile', 'syncthingStop', 'syncthingState', 'games', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
-    'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'conflicts', 'orphans', 'serverStatus', 'serversState', 'serverDir', 'serverMods', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning',
+    'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'configs', 'configRead', 'configSearch', 'fixPlan', 'conflicts', 'orphans', 'serverStatus', 'serversState', 'serverDir', 'serverMods', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning',
     'serverProps', 'serverPlayers', 'playerAction', 'backups', 'backup', 'pluginSearch', 'shareLog', 'diagnostics', 'sha1Url', 'playitStatus', 'playitLinkStart', 'playitLinkFinish', 'syncStatus', 'snapshots', 'changelog', 'setupStatus', 'playOfficial', 'playPrism', 'watchGame', 'playCustom', 'loadOrder', 'collections', 'collectionMods', 'endorse', 'runTool', 'diskUsage', 'friends', 'presenceTick',
     'githubStatus', 'githubLogin', 'githubLoginFinish', 'githubLogout', 'accounts', 'loginStart', 'loginFinish', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending', 'steamCollections', 'steamCollectionItems', 'steamState', 'diskOverview']
 
-  return Object.fromEntries(Object.entries({
+  // ---- Config editor: the game folder's config files as forms. The original of a file is kept in the profile (config-orig/)
+  // before the app's first edit, so "changed" and Undo work even for settings without a written default.
+  const cfgRoot = p => { const rel = CONFIG_DIR[p.type]; if (!rel || !p.target) throw new Error('This game has no config folder in Mod Manager'); return path.join(p.target, rel) }
+  const cfgOrig = (p, rel) => inside(path.join(dir(p.id), 'config-orig'), rel)
+  const CFG_EDIT = /\.(toml|cfg|properties|conf|ini|json5?|txt|ya?ml|snbt)$/i
+  const cfgRead = (p, rel) => {
+    if (!CFG_EDIT.test(rel)) throw new Error('Not a config file')
+    const text = fs.readFileSync(inside(cfgRoot(p), rel), 'utf8'), { format, fields } = cfgedit.parse(text, rel), o = cfgOrig(p, rel)
+    const was = fs.existsSync(o) && new Map(cfgedit.parse(fs.readFileSync(o, 'utf8'), rel).fields.map(x => [x.section + '\0' + x.key, x.value]))
+    return { rel, format, text: fields.length ? undefined : text, fields: fields.map(x => ({ ...x, orig: was ? was.get(x.section + '\0' + x.key) : undefined })) }
+  }
+
+  const M = {
     // A damaged profile.json is skipped instead of breaking the whole list.
     getProfile: id => load(id),
     listProfiles: () => fs.readdirSync(root).filter(d => fs.existsSync(path.join(root, d, 'profile.json'))).flatMap(d => { try { return [load(d)] } catch { return [] } }),
@@ -1939,10 +1968,77 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
           if (inner.length > 1) out.push({ type: 'bundled', mods: [m.name, ...inner.map(x => x.name)], ids: [m.id, ...inner.map(x => x.id)] })
         }
       }
+      // Damaged or missing mod files (download cut off, antivirus, deleted by hand).
+      for (const m of on.filter(m => !m.steam)) {
+        const f = m.files.find(f => { const full = mf(p, m, f); return !fs.existsSync(full) || (/\.(jar|zip)$/i.test(f) && !zipOkCached(full)) })
+        if (f) out.push({ type: 'broken', mods: [m.name], ids: [m.id], file: path.basename(f), missing: !fs.existsSync(mf(p, m, f)), local: m.src === 'local' })
+      }
       // Problems you chose to ignore (Ignore button) are flagged, so the banner and Play skip them but can show them again.
       const ign = new Set(p.ignored || [])
       for (const x of out) x.key = `${x.type}:${[x.file, x.dep, ...(x.files || []), ...(x.ids || x.mods)].filter(Boolean).join('|')}`, x.ignored = ign.has(x.key) || undefined
       return out
+    },
+
+    // Fix everything: every problem the app can repair, as steps; fixApply runs the ones you keep ticked.
+    // Duplicates keep the modpack's copy, else the one installed last (the one you picked on purpose).
+    fixPlan: async pid => {
+      const p = load(pid), steps = [], seen = new Set(), name = id => p.mods.find(m => m.id === id)?.name || id
+      const add = s => { const key = `${s.kind}:${s.id || s.pair.join('|')}`; if (!seen.has(key)) seen.add(key), steps.push({ ...s, key }) }
+      for (const x of (await M.conflicts(pid)).filter(x => !x.ignored)) {
+        if (x.type === 'missing' && x.disabled) add({ kind: 'enable', id: x.dep, text: `Turn on ${x.depName}`, why: `Needed by ${x.mods.join(', ')}` })
+        else if (x.type === 'missing' && p.type === 'modrinth' && ID.modrinth.test(x.dep)) add({ kind: 'install', id: x.dep, text: `Install ${x.depName}`, why: `Needed by ${x.mods.join(', ')}` })
+        else if (x.type === 'incompatible' && x.pair) add({ kind: 'resolve', pair: x.pair, text: `Install a ${x.mods[0]} version that works with ${x.mods[1]}`, why: `${x.mods.join(' and ')} are incompatible` })
+        else if (x.type === 'duplicate') {
+          const ms = [...new Set(x.ids)].map(id => p.mods.find(m => m.id === id)).filter(Boolean); if (ms.length < 2) continue
+          const keep = ms.find(m => m.pack) || ms.reduce((a, b) => (b.added || 0) >= (a.added || 0) ? b : a)
+          for (const m of ms) if (m !== keep && !m.pack) add({ kind: 'disable', id: m.id, text: `Switch off ${m.name}`, why: `Same mod as ${keep.name} (${x.files.join(' and ')})` })
+        } else if (x.type === 'bundled') for (const id of x.ids.slice(1)) add({ kind: 'disable', id, text: `Switch off ${name(id)}`, why: `${x.mods[0]} already contains it` })
+        else if (x.type === 'broken') add(x.local ? { kind: 'none', id: x.ids[0], text: `Add ${x.mods[0]} again (drag the file in)`, why: `${x.file} is ${x.missing ? 'missing' : 'damaged'}` }
+          : { kind: 'reinstall', id: x.ids[0], text: `Download ${x.mods[0]} again`, why: `${x.file} is ${x.missing ? 'missing' : 'damaged'}` })
+      }
+      return steps
+    },
+    fixApply: async (pid, keys = []) => {
+      const done = [], failed = []
+      for (const s of (await M.fixPlan(pid)).filter(s => keys.includes(s.key) && s.kind !== 'none')) {
+        try {
+          if (s.kind === 'enable' || s.kind === 'disable') M.setDisabled(pid, s.id, s.kind === 'disable')
+          else if (s.kind === 'install') await install(pid, 'modrinth', s.id)
+          else if (s.kind === 'resolve') await M.resolveConflict(pid, ...s.pair)
+          else { const p = load(pid), m = p.mods.find(m => m.id === s.id); await install(pid, srcOf(p, m), m.id, vidOf(m)) }
+          done.push(s.text)
+        } catch (e) { failed.push(`${s.text}: ${e.message}`) }
+      }
+      return { profile: load(pid), done, failed }
+    },
+
+    configs: pid => {
+      const p = load(pid); let d; try { d = cfgRoot(p) } catch { return [] }
+      return walk(d).filter(f => CFG_EDIT.test(f)).map(f => { const st = fs.statSync(path.join(d, f)); return { rel: f, size: st.size, mtime: st.mtimeMs, edited: fs.existsSync(cfgOrig(p, f)) } })
+        .filter(x => x.size < 2e6).sort((a, b) => a.rel.localeCompare(b.rel))
+    },
+    configRead: (pid, rel) => cfgRead(load(pid), String(rel)),
+    // changes: { [field id]: value } for a form, or text: the whole file (files that aren't forms).
+    configSave: (pid, rel, { changes, text } = {}) => {
+      const p = load(pid); rel = String(rel); if (!CFG_EDIT.test(rel)) throw new Error('Not a config file')
+      const f = inside(cfgRoot(p), rel), now = fs.readFileSync(f, 'utf8'), o = cfgOrig(p, rel)
+      const next = text != null ? String(text) : cfgedit.apply(now, rel, changes || {})
+      if (next.length > 2e6) throw new Error('File too big')
+      if (!fs.existsSync(o)) fs.mkdirSync(path.dirname(o), { recursive: true }), fs.writeFileSync(o, now)
+      writeAtomic(f, next)
+      return cfgRead(p, rel)
+    },
+    // Search every config: setting names, sections, descriptions, file names (plain-text files: their lines).
+    configSearch: (pid, q) => {
+      const p = load(pid), needle = String(q).toLowerCase().trim(), out = []
+      if (!needle) return out
+      for (const { rel } of M.configs(pid)) {
+        let r; try { r = cfgRead(p, rel) } catch { continue }
+        for (const x of r.fields) if (`${rel} ${x.section} ${x.key} ${x.desc}`.toLowerCase().includes(needle)) out.push({ rel, id: x.id, key: x.key, section: x.section, value: x.value })
+        if (r.text) r.text.split('\n').forEach((l, i) => l.toLowerCase().includes(needle) && out.push({ rel, line: i + 1, key: l.trim().slice(0, 80) }))
+        if (out.length >= 200) break
+      }
+      return out.slice(0, 200)
     },
 
     // Incompatible pair (a says b is incompatible): install the newest version of a for this game version + loader that
@@ -2737,7 +2833,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       if (!p) throw new Error(`Make a Nexus profile for "${u.hostname}" first`)
       return install(p.id, 'nexus', m[1], m[2], { key: u.searchParams.get('key'), expires: u.searchParams.get('expires') })
     },
-  }).map(([k, fn]) => [k, parallel.includes(k) ? fn : serial(fn)]))
+  }
+  return Object.fromEntries(Object.entries(M).map(([k, fn]) => [k, parallel.includes(k) ? fn : serial(fn)]))
 }
 module.exports.startupSecs = startupSecs
 module.exports.gameAt = gameAt

@@ -14,7 +14,7 @@ global.fetch = async u => {
   if ((m = u.match(/\/v2\/version\/(\w+)/))) return Response.json(ver(Object.values(V).flat().find(v => v.id === m[1])))
   if ((m = u.match(/\/v2\/project\/(\w+)\/version/))) return Response.json(V[m[1]].map(ver))
   if ((m = u.match(/\/v2\/project\/(\w+)/))) return Response.json({ id: m[1], title: m[1].toUpperCase(), project_type: 'mod' })
-  if (u.includes('cdn.modrinth.com')) return new Response(`jar ${u}`)
+  if (u.includes("cdn.modrinth.com")) return new Response(zipSync({ "fabric.mod.json": strToU8(`{"id":"${u.split("/").pop()}"}`) }))
   return Response.json({})
 }
 const Core = require('./core'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ex')), core = Core(path.join(tmp, 'p'))
@@ -55,6 +55,34 @@ const Core = require('./core'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ex'
   assert.match(p.warn[0], /is a forge mod/)
   p = await core.addLocal(p.id, [jar('c.jar', { 'fabric.mod.json': '{"id":"c"}' })])
   assert.equal(p.warn.length, 0)
+
+  // Fix everything: a switched-off dependency, the incompatible pair and a damaged jar, fixed in one go.
+  p = await core.updateMod(p.id, 'aa', { pinned: false })
+  const q = JSON.parse(fs.readFileSync(path.join(tmp, 'p', p.id, 'profile.json')))
+  const aa2 = q.mods.find(m => m.id === 'aa'); aa2.vid = 'aa3'; aa2.incompat = ['bb']; aa2.deps = ['bb']; q.mods.find(m => m.id === 'bb').disabled = true
+  fs.writeFileSync(path.join(tmp, 'p', p.id, 'profile.json'), JSON.stringify(q))
+  fs.writeFileSync(path.join(tmp, 'p', p.id, 'files', aa2.stage || '', aa2.files[0]), 'cut off')
+  const plan = await core.fixPlan(p.id)
+  assert.deepEqual(plan.map(s => s.kind).sort(), ['enable', 'reinstall'], JSON.stringify(plan)) // bb is off, so no incompatible pair yet
+  let fx = await core.fixApply(p.id, plan.map(s => s.key))
+  assert.equal(fx.failed.length, 0, fx.failed.join())
+  const plan2 = await core.fixPlan(p.id); assert.deepEqual(plan2.map(s => s.kind), ['resolve'], JSON.stringify(plan2))
+  fx = await core.fixApply(p.id, (await core.fixPlan(p.id)).map(s => s.key))
+  assert.equal(fx.failed.length, 0, fx.failed.join()); const left = await core.fixPlan(p.id); assert.equal(left.length, 0, JSON.stringify(left))
+
+  // Config editor: form edit keeps comments, remembers the original, text files edit as text.
+  const cdir = path.join(p.target, 'config'); fs.mkdirSync(cdir, { recursive: true })
+  fs.writeFileSync(path.join(cdir, 'map.toml'), '[client]\n\t#Range: 1 ~ 64\n\tzoom = 8\n')
+  fs.writeFileSync(path.join(cdir, 'notes.yml'), 'a: 1\n')
+  assert.deepEqual(core.configs(p.id).map(c => c.rel), ['map.toml', 'notes.yml'])
+  let cf = core.configRead(p.id, 'map.toml'); assert.equal(cf.fields[0].max, 64)
+  cf = await core.configSave(p.id, 'map.toml', { changes: { [cf.fields[0].id]: '16' } })
+  assert.equal(fs.readFileSync(path.join(cdir, 'map.toml'), 'utf8'), '[client]\n\t#Range: 1 ~ 64\n\tzoom = 16\n')
+  assert.equal(cf.fields[0].orig, '8', 'original remembered')
+  await assert.rejects(core.configSave(p.id, 'map.toml', { changes: { [cf.fields[0].id]: '999' } }), /1 to 64/)
+  assert.equal(core.configRead(p.id, 'notes.yml').text, 'a: 1\n')
+  assert.equal(core.configSearch(p.id, 'zoom')[0].key, 'zoom')
+  assert.throws(() => core.configRead(p.id, '../profile.json'))
 
   // Player history saved by a server run shows in Players with play time.
   const sdir = core.serverDir(p.id)
