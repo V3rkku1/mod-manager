@@ -357,21 +357,42 @@ app.whenReady().then(() => {
   const saveBounds = () => { clearTimeout(bt); bt = setTimeout(() => { try { require('fs').writeFileSync(boundsFile, JSON.stringify({ ...win.getNormalBounds(), max: win.isMaximized() })) } catch {} }, 500) }
   win.on('resize', saveBounds); win.on('move', saveBounds)
   // Servers keep running in the tray when the window is closed (like a host app).
+  const toTray = tip => {
+    win.hide()
+    if (!tray) {
+      tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'build/icon.png')).resize({ width: 16, height: 16 }))
+      tray.on('click', () => win.show())
+      tray.setContextMenu(Menu.buildFromTemplate([
+        { label: 'Open Mod Manager', click: () => win.show() },
+        { label: 'Stop servers and quit', click: () => {
+          quitting = true; core.serversRunning().forEach(id => core.serverStop(id))
+          const t = setInterval(() => { if (!core.serversRunning().length) clearInterval(t), app.quit() }, 500)
+          setTimeout(() => app.quit(), 30000)
+        } },
+      ]))
+    }
+    tray.setToolTip(tip)
+  }
+  // Closing the window: servers keep running in the tray (like a host app). Built-in Syncthing: while a friend is still
+  // getting your newest world, the app waits in the tray and quits by itself once it's sent.
+  let closing = false
   win.on('close', e => {
-    if (quitting || !core.serversRunning().length) return
-    e.preventDefault(); win.hide()
-    if (tray) return
-    tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'build/icon.png')).resize({ width: 16, height: 16 }))
-    tray.setToolTip('Mod Manager — server running')
-    tray.on('click', () => win.show())
-    tray.setContextMenu(Menu.buildFromTemplate([
-      { label: 'Open Mod Manager', click: () => win.show() },
-      { label: 'Stop servers and quit', click: () => {
-        quitting = true; core.serversRunning().forEach(id => core.serverStop(id))
-        const t = setInterval(() => { if (!core.serversRunning().length) clearInterval(t), app.quit() }, 500)
-        setTimeout(() => app.quit(), 30000)
-      } },
-    ]))
+    if (quitting) return
+    e.preventDefault()
+    if (core.serversRunning().length) return toTray('Mod Manager — server running')
+    if (closing) return
+    closing = true
+    core.syncthingState().catch(() => null).then(s => {
+      closing = false
+      if (s === 'unsent' && dialog.showMessageBoxSync(win, { type: 'warning', buttons: ['Keep running in the tray', 'Quit anyway'], defaultId: 0, cancelId: 0,
+        message: 'Nobody has your newest world yet', detail: 'No friend is online in Syncthing to receive it. Mod Manager can wait in the tray and send it when a friend comes online.' }) === 0) s = 'sending'
+      if (s !== 'sending') return quitting = true, app.quit()
+      toTray('Mod Manager — sending your world to friends')
+      const t = setInterval(async () => {
+        if (win.isVisible() || core.serversRunning().length) return
+        if (!await core.syncthingState().catch(() => null)) clearInterval(t), quitting = true, app.quit()
+      }, 10e3)
+    })
   })
   win.webContents.once('did-finish-load', () => {
     const l = nxmArg(process.argv); if (l) win.webContents.send('nxm', l)
@@ -384,6 +405,8 @@ app.whenReady().then(() => {
   if (app.isPackaged) setTimeout(() => { updater(); check(); setInterval(check, 3600e3) }, 3000) // not while the window opens
 })
 app.on('window-all-closed', () => app.quit())
+app.on('before-quit', () => { quitting = true }) // an explicit Quit (menu, taskbar, Cmd+Q) closes the window for real
+app.on('will-quit', () => global.mmCore?.syncthingStop()) // the built-in Syncthing runs only with the app
 // Quitting with servers running (e.g. from the taskbar): stop them cleanly so worlds are saved and synced.
 let stopping = false
 app.on('before-quit', e => {

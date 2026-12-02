@@ -592,6 +592,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   }
   const servers = {}
   const pit = require('./playit')(path.join(root, '..'))
+  const st = require('./syncthing')(path.join(root, '..'), { kill: p => killTree(p.pid) })
   const playitSecret = () => { const v = settings().playitSecret; try { return v ? decrypt(v) : null } catch { return null } }
   lib.progress.hook = d => emit('dl', d)
   const diff = (p, d) => {
@@ -816,9 +817,10 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     const s = settings()
     if (!s.githubToken) return false
     // Status off: still keep an (empty) status gist, it is the mailbox for friend requests and invites.
-    if (s.presence === false) { if (!await social.hasMailbox()) await social.setPresence({ v: 1 }); return false }
+    const stId = s.syncthingId ? { st: s.syncthingId } : {} // built-in Syncthing device id: group members add each other with it
+    if (s.presence === false) { if (!await social.hasMailbox() || presenceKey !== 'off' + s.syncthingId) await social.setPresence({ v: 1, ...stId }), presenceKey = 'off' + s.syncthingId; return false }
     const week = Date.now() - 7 * 86400e3, d = { v: 1, playing: Object.keys(running).map(id => { try { return load(id).name } catch { return null } }).filter(Boolean),
-      friends: s.friends || [], invites: (s.sentInvites || []).filter(i => i.t > week) }, key = JSON.stringify(d)
+      friends: s.friends || [], invites: (s.sentInvites || []).filter(i => i.t > week), ...stId }, key = JSON.stringify(d)
     // The app ticks every 30 s; the status gist is rewritten only when it changed or every 2 minutes (online = seen in the last 6).
     if (key !== presenceKey || Date.now() - presenceAt > 110e3) await social.setPresence({ ...d, t: Date.now() }), presenceKey = key, presenceAt = Date.now()
     return true
@@ -1178,9 +1180,33 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   }
   const writeLock = (dir, extra = {}) => fs.writeFileSync(path.join(dir, 'lock.json'), JSON.stringify({ host: me(), since: Date.now(), heartbeat: Date.now(), ...readJson(path.join(dir, 'lock.json')), ...extra, ...(extra.host ? {} : { host: me() }) }))
 
+  // ---- Built-in Syncthing (World sync → Sync with my group) ----
+  // The folder id is the same on every member's PC (mm-<group id>); each member's device id comes from their status gist.
+  const stFolder = p => p.server?.syncthing ? `mm-${p.server.syncthing}` : null
+  const groupDevices = async p => {
+    const mine = String(await social.me()).toLowerCase()
+    const users = Object.entries(p.shared?.state?.members || {}).filter(([u, m]) => !m.del && u.toLowerCase() !== mine).map(([u]) => u)
+    const ps = await Promise.all(users.map(u => social.presence(u).catch(() => null)))
+    return { devices: users.map((u, i) => ({ id: ps[i]?.st, name: u })).filter(d => st.DEVICE.test(d.id || '')), waiting: users.filter((u, i) => !st.DEVICE.test(ps[i]?.st || '')) }
+  }
+  const stShare = async pid => {
+    const p = load(pid), g = await groupDevices(p)
+    await st.share(stFolder(p), `${p.name} (world)`, p.server.syncDir, g.devices)
+    return g
+  }
+  // Keep the shared worlds syncing while the app runs (friends can get your latest world), from a few seconds after start.
+  setTimeout(() => { for (const id of fs.readdirSync(root)) try { if (stFolder(load(id))) stShare(id).catch(() => {}) } catch {} }, 5000).unref()
+
   // Download the newest shared world if it is newer than ours (keeping a backup of ours first), then take the host lock.
   async function syncPull(pid, log) {
-    const p = load(pid), dir = syncDirOf(p)
+    let p = load(pid)
+    if (stFolder(p)) {
+      const g = await stShare(pid).catch(e => (log(`Syncthing: ${e.message}`), null))
+      if (g?.waiting.length) log(`Not in the shared world yet: ${g.waiting.join(', ')} (they need to turn on Sync with my group once)`)
+      if ((await st.waitSynced(stFolder(p), log).catch(e => (log(`Syncthing: ${e.message}`), { offline: true }))).offline) log('No friend is online in Syncthing right now: using the newest world this PC has.')
+      p = load(pid)
+    }
+    const dir = syncDirOf(p)
     if (!dir) return
     const lock = lockInfo(dir)
     if (lock && !lock.mine) throw new Error(`${lock.host.split('@')[0]} is hosting this world right now${lock.address ? ` at ${lock.address}` : ''}. Join them instead.`)
@@ -1241,7 +1267,9 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       writeAtomic(path.join(dir, 'meta.json'), JSON.stringify({ version, format: 2, savedAt: Date.now(), by: me(), mc: p.mc.version, kind }))
       // Objects the previous version used stay one round, in case a friend's cloud app has only the older world.json yet.
       const keep = new Set([...Object.values(files), ...Object.values(prev?.files || {})])
-      for (const o of fs.readdirSync(objs)) if (!keep.has(o)) fs.rmSync(path.join(objs, o), { force: true })
+      // Only our own object names: a cloud or Syncthing app's temporary files there are still being written.
+      for (const o of fs.readdirSync(objs)) if (/^[0-9a-f]{40}(\.tmp)?$/.test(o) && !keep.has(o)) fs.rmSync(path.join(objs, o), { force: true })
+      if (stFolder(p)) st.scan(stFolder(p)).catch(() => {}) // send it now, not after Syncthing's next look at the folder
       save({ ...load(pid), server: { ...load(pid).server, syncVersion: version } })
       log?.(`World uploaded to the shared folder (v${version})`)
       return version
@@ -1376,7 +1404,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     return r
   }
   const serialDeploy = (id, o) => serial(deployRaw)(id, o)
-  const parallel = ['listProfiles', 'getProfile', 'games', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
+  const parallel = ['listProfiles', 'getProfile', 'syncthingStop', 'syncthingState', 'games', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
     'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'conflicts', 'orphans', 'serverStatus', 'serversState', 'serverDir', 'serverMods', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning',
     'serverProps', 'serverPlayers', 'playerAction', 'backups', 'backup', 'pluginSearch', 'shareLog', 'diagnostics', 'sha1Url', 'playitStatus', 'playitLinkStart', 'playitLinkFinish', 'syncStatus', 'snapshots', 'changelog', 'setupStatus', 'playOfficial', 'playPrism', 'watchGame', 'playCustom', 'loadOrder', 'collections', 'collectionMods', 'endorse', 'runTool', 'diskUsage', 'friends', 'presenceTick',
     'githubStatus', 'githubLogin', 'githubLoginFinish', 'githubLogout', 'accounts', 'loginStart', 'loginFinish', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending', 'steamCollections', 'steamCollectionItems', 'steamState', 'diskOverview']
@@ -1916,6 +1944,20 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       s.child.stdin.write('stop\n'); return true
     },
     serversRunning: () => Object.keys(servers),
+    // Quitting: 'sending' while a connected friend is still getting your newest world, 'unsent' when nobody has it and nobody
+    // is online to get it, else null.
+    syncthingState: async () => {
+      if (!st.running()) return null
+      const ids = fs.readdirSync(root).map(id => { try { return stFolder(load(id)) } catch { return null } }).filter(Boolean)
+      let out = null
+      for (const id of ids) {
+        const s = await st.status(id).catch(() => null); if (!s?.peers.length) continue
+        if (s.peers.some(p => p.connected && p.completion < 100)) return 'sending'
+        if (!s.peers.some(p => p.completion >= 100) && !s.peers.some(p => p.connected)) out = 'unsent'
+      }
+      return out
+    },
+    syncthingStop: () => st.stop(),
     // Every running server: online yet, who is on (the rail and Server tab turn green; joins show a notice).
     serversState: () => Object.fromEntries(Object.entries(servers).map(([id, s]) => [id, { online: !!s.online, players: [...(s.players || [])] }])),
     // Server → Mods tab: every mod jar and whether the server loads it; on/off here changes the server only (next start).
@@ -2182,16 +2224,30 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     },
 
     // World sync API
-    syncStatus: pid => {
-      const p = load(pid), dir = syncDirOf(p)
-      return { dir: p.server?.syncDir || null, missing: !!p.server?.syncDir && !dir, meta: dir && readJson(path.join(dir, 'meta.json')), lock: dir && lockInfo(dir), local: p.server?.syncVersion || 0, me: me() }
+    syncStatus: async pid => {
+      const p = load(pid), dir = syncDirOf(p), id = stFolder(p)
+      return { dir: p.server?.syncDir || null, missing: !!p.server?.syncDir && !dir, meta: dir && readJson(path.join(dir, 'meta.json')), lock: dir && lockInfo(dir), local: p.server?.syncVersion || 0, me: me(),
+        syncthing: id ? await st.status(id).catch(e => ({ error: e.message })) : null, shared: !!p.shared }
+    },
+    // World sync through the built-in Syncthing with everyone in this profile's shared group (no cloud folder needed).
+    syncWithGroup: async pid => {
+      if (servers[pid]) throw new Error('Stop the server first')
+      const p = load(pid)
+      if (!p.shared) throw new Error('Make this profile a shared group first: Share tab → Play this pack together')
+      const myId = await st.id()
+      if (settings().syncthingId !== myId) setSettingsRaw({ syncthingId: myId })
+      presenceKey = ''; await presenceTick().catch(() => {}) // publish the device id for the others
+      if (p.server?.syncthing && p.server.syncthing !== p.shared.id) await st.unshare(stFolder(p)).catch(() => {})
+      save({ ...p, server: { ...p.server, syncDir: path.join(dir(pid), 'world-sync'), syncthing: p.shared.id, syncVersion: 0 } })
+      return stShare(pid)
     },
     setSyncDir: (pid, d) => {
       if (servers[pid]) throw new Error('Stop the server first')
       if (d && !(path.isAbsolute(d) && fs.statSync(d).isDirectory())) throw new Error('Pick a folder')
       const p = load(pid)
+      if (stFolder(p)) st.unshare(stFolder(p)).catch(() => {}) // leaving built-in sync: stop sharing that folder
       // Joining an existing shared world: pull on next start (version 0 locally).
-      return save({ ...p, server: { ...p.server, syncDir: d || undefined, syncVersion: d && readJson(path.join(d, 'meta.json')) ? 0 : p.server?.syncVersion } }).server
+      return save({ ...p, server: { ...p.server, syncDir: d || undefined, syncthing: undefined, syncVersion: d && readJson(path.join(d, 'meta.json')) ? 0 : p.server?.syncVersion } }).server
     },
     syncNow: pid => syncPush(pid, line => emit('slog', { pid, line })),
     syncPull: pid => { if (servers[pid]) throw new Error('Stop the server first'); return syncPull(pid, line => emit('slog', { pid, line })).then(() => (releaseLock(pid), true)) },

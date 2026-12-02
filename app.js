@@ -1726,17 +1726,24 @@ async function showServer() {
       <input type="file" id="srvIconFile" accept="image/*" hidden>`
   }
   if (srvTab === 'sync') {
+    const stc = sy.syncthing, pct = x => `${Math.floor(x)}%`
     pane.innerHTML = `<div class="section"><h4>SHARED WORLD FOLDER</h4>
-      ${sy.dir ? `<div class="acct">${ic('folder')}<b class="path">${esc(sy.dir)}</b>${sy.missing ? '<span class="tag upd">Not found</span>' : ''}<button id="syncPick" ${s.running ? 'disabled' : ''}>Change</button><button class="icon" id="syncOff" ${s.running ? 'disabled' : ''} title="Stop syncing">${ic('x')}</button></div>`
-        : `<button id="syncPick" class="primary" ${s.running ? 'disabled' : ''}>${ic('folder')} Choose shared folder</button>`}
+      ${stc ? `<div class="acct">${ic('refresh')}<b>Built-in Syncthing with your group</b>${stc.error ? `<span class="tag upd">${esc(stc.error)}</span>` : `<span class="tag">${stc.needBytes ? `getting ${pct((1 - stc.needBytes / (stc.globalBytes || 1)) * 100)}` : 'up to date'}</span>`}
+          <button id="syncGroup" ${s.running ? 'disabled' : ''} title="Add group members who turned it on since">${ic('refresh')} Update members</button><button class="icon" id="syncOff" ${s.running ? 'disabled' : ''} title="Stop syncing">${ic('x')}</button></div>
+        ${(stc.peers || []).map(p => `<div class="acct"><img src="${avatarOf(p.name)}" alt="" class="av"><b>${esc(p.name)}</b><span class="muted small">${p.connected ? 'online' : 'offline'} · ${p.completion >= 100 ? 'has your latest world' : `has ${pct(p.completion)}`}</span></div>`).join('')
+          || '<p class="muted small">No group member has turned on Sync with my group yet. They do it once in their Server → World sync.</p>'}
+        ${(stc.peers || []).length && !(stc.peers || []).some(p => p.connected) ? `<p class="muted small">${ic('alert', 'i sm')} Nobody is online right now: friends get the world when you and one of them are online at the same time.</p>` : ''}`
+      : sy.dir ? `<div class="acct">${ic('folder')}<b class="path">${esc(sy.dir)}</b>${sy.missing ? '<span class="tag upd">Not found</span>' : ''}<button id="syncPick" ${s.running ? 'disabled' : ''}>Change</button><button class="icon" id="syncOff" ${s.running ? 'disabled' : ''} title="Stop syncing">${ic('x')}</button></div>`
+        : `<div class="row"><button id="syncGroup" class="primary grow0" ${s.running || !sy.shared ? 'disabled' : ''} title="${sy.shared ? 'Syncs the world straight between your group\'s PCs. Nothing to install.' : 'Make this pack a shared group first (Share tab)'}">${ic('user')} Sync with my group</button>
+          <button id="syncPick" class="grow0" ${s.running ? 'disabled' : ''}>${ic('folder')} Use a cloud folder</button></div>
+          ${sy.shared ? '' : '<p class="muted small">Sync with my group needs a shared group: Share tab → Play this pack together.</p>'}`}
       ${sy.dir && !sy.missing ? `<div class="addr">
         <div><small>SHARED VERSION</small><b>${sy.meta ? `v${sy.meta.version} · ${esc(String(sy.meta.by).split('@')[0])} · ${new Date(sy.meta.savedAt).toLocaleString()}` : 'Empty — your world uploads when the server stops'}</b></div>
         <div><small>YOUR COPY</small><b>v${sy.local}</b></div>
         <div><small>HOST</small><b>${sy.lock ? `${esc(sy.lock.host.split('@')[0])}${sy.lock.mine ? ' (you)' : ''}${sy.lock.address ? ` · ${esc(sy.lock.address)}` : ''}` : 'Nobody is hosting'}</b></div>
         <div class="row"><button id="syncUp" ${sy.lock && !sy.lock.mine ? 'disabled' : ''}>${ic('up')} Upload now</button><button id="syncDown" ${s.running || (sy.lock && !sy.lock.mine) ? 'disabled' : ''}>${ic('download')} Download latest</button></div></div>` : ''}</div>
       <div class="section"><h4>HOW IT WORKS</h4><ol class="steps">
-        <li>Make a folder inside Google Drive, OneDrive or Dropbox (their desktop app must be installed) and share it with your friends.</li>
-        <li>Everyone picks that folder here, in a profile with the same mods (send them your invite link).</li>
+        <li><b>Sync with my group</b>: everyone in the shared group presses it once. The world goes straight between your PCs (built-in Syncthing, encrypted); it moves only while two of you are online. Or <b>use a cloud folder</b>: a folder in Google Drive, OneDrive or Dropbox that you share with your friends, picked by everyone here.</li>
         <li>Whoever presses Start downloads the newest world, becomes the host, and the others see "is hosting now" with a Join button.</li>
         <li>When the host stops, the world is uploaded again (also every 30 minutes while running), so the next friend can host.</li></ol>
       <p class="muted small">Only one person can host at a time. Wait until the cloud app shows the folder as synced before starting. Your previous copy is kept in Backups whenever a newer world is downloaded.</p></div>`
@@ -1801,6 +1808,10 @@ $('#list').addEventListener('click', async e => {
     const url = await run(() => api.shareLog(id, 'server')); if (url) navigator.clipboard.writeText(url), toast(`Log link copied: ${url}`), api.openExternal(url); return
   }
   if (t.dataset.joinhost) return run(() => startGame(id, { server: t.dataset.joinhost }))
+  if (t.id === 'syncGroup') { t.disabled = true; t.lastChild.textContent = ' Starting Syncthing…'
+    const r = await run(() => api.syncWithGroup(id))
+    if (r) toast(r.devices.length ? `Syncing with ${r.devices.map(d => d.name).join(', ')}` : 'On. Group members join when they press Sync with my group too')
+    return showServer() }
   if (t.id === 'syncPick') { const d = await api.pickFolder(); if (d && await run(() => api.setSyncDir(id, d))) toast('World sync folder set'); return showServer() }
   if (t.id === 'syncOff' && confirm('Stop syncing this server\'s world? Files in the shared folder stay.')) { await run(() => api.setSyncDir(id, null)); return showServer() }
   if (t.id === 'syncUp') { t.disabled = true; const v = await run(() => api.syncNow(id)); if (v) toast(`Uploaded world v${v}`); return showServer() }

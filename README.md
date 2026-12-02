@@ -112,7 +112,10 @@ Server tab (Minecraft profiles), a self-hosting panel similar to SquidServers:
 
 ## World sync (host when you're not around)
 
-Server > World sync: pick a folder inside Google Drive, OneDrive or Dropbox that you share with your friends. Everyone picks that folder in a profile with the same mods.
+Two ways to share the world:
+
+- **Sync with my group** (built-in, nothing to install): needs a shared group (Share tab → Play this pack together). Everyone in the group presses it once under Server → World sync. Mod Manager runs Syncthing hidden in the background (downloaded once, checksum-pinned), and the world goes straight between your PCs, encrypted. Device ids are exchanged through your status gists. It moves only while two of you are online at the same time; closing the app while a friend is still receiving keeps it in the tray until the world is sent. Syncthing's public discovery and relay servers see device ids and IP addresses, not the world.
+- **A cloud folder**: Server > World sync: pick a folder inside Google Drive, OneDrive or Dropbox that you share with your friends. Everyone picks that folder in a profile with the same mods.
 
 - Start: downloads the newest shared world (your old copy goes to Backups) and takes the host lock.
 - While hosting: friends see "X is hosting this world now" with the address and a Join button. The world is uploaded every 30 minutes.
