@@ -25,6 +25,32 @@ const CONFIG_DIR = { thunderstore: 'BepInEx/config', modrinth: 'config', terrari
 const tmlDir = () => [path.join(os.homedir(), 'Documents'), path.join(os.homedir(), 'OneDrive', 'Documents')]
   .map(d => path.join(d, 'My Games', 'Terraria', 'tModLoader')).find(d => fs.existsSync(d))
 // Write to a temp file then rename, so a crash never leaves half-written JSON.
+// Minecraft "server list ping" through an address: proves friends can reach the server, not only that a tunnel is up.
+// "host" alone uses the SRV record (playit.gg addresses), like the game does.
+async function pingMc(address, timeout = 8000) {
+  let [host, port] = address.split(/:(?=\d+$)/)
+  if (!port) try { const [r] = await require('dns').promises.resolveSrv(`_minecraft._tcp.${host}`); host = r.name; port = r.port } catch { port = 25565 }
+  const varint = n => { const b = []; do { let x = n & 0x7f; n >>>= 7; if (n) x |= 0x80; b.push(x) } while (n); return Buffer.from(b) }
+  const packet = (...parts) => { const d = Buffer.concat(parts); return Buffer.concat([varint(d.length), d]) }
+  const port16 = Buffer.alloc(2); port16.writeUInt16BE(+port)
+  const t = Date.now()
+  return new Promise((ok, fail) => {
+    const c = net.connect(+port, host), chunks = []
+    c.setTimeout(timeout, () => { c.destroy(); fail(new Error('no answer within 8 s')) })
+    c.on('error', e => fail(new Error(e.code === 'ECONNREFUSED' ? 'connection refused' : e.message)))
+    c.on('close', () => fail(new Error(chunks.length ? 'answered, but not like a Minecraft server' : 'closed the connection without answering')))
+    c.on('connect', () => c.write(Buffer.concat([packet(varint(0), varint(47), varint(Buffer.byteLength(host)), Buffer.from(host), port16, varint(1)), packet(varint(0))])))
+    c.on('data', d => {
+      chunks.push(d); const b = Buffer.concat(chunks); let i = 0
+      const rv = () => { let n = 0, s = 0, x; do { if (i >= b.length) throw 0; x = b[i++]; n |= (x & 0x7f) << s; s += 7 } while (x & 0x80); return n }
+      try {
+        const len = rv(); if (b.length < i + len) return // more to come
+        rv(); const sl = rv(), j = JSON.parse(b.toString('utf8', i, i + sl))
+        c.destroy(); ok({ ms: Date.now() - t, online: j.players?.online ?? 0, max: j.players?.max, version: j.version?.name })
+      } catch (e) { if (e !== 0) c.destroy(), fail(new Error('answered, but not like a Minecraft server')) }
+    })
+  })
+}
 // Same size and modification time (or the same hard link): treated as the same file, so it isn't copied again.
 const sameFile = (a, b) => { try { const x = fs.statSync(a), y = fs.statSync(b); return x.size === y.size && (x.ino === y.ino || x.mtimeMs === y.mtimeMs) } catch { return false } }
 const writeAtomic = (file, text) => { fs.writeFileSync(file + '.tmp', text); fs.renameSync(file + '.tmp', file) }
@@ -203,7 +229,8 @@ const startupSecs = log => {
 // Minecraft memory when you didn't set one: by how many mods are on, never more than half the PC's RAM (min 2 GB).
 const autoMem = p => {
   const n = (p.mods || []).filter(m => !m.disabled).length, want = n <= 20 ? 3072 : n <= 80 ? 4096 : n <= 160 ? 6144 : 8192
-  return Math.max(2048, Math.min(want, Math.floor(os.totalmem() / 1048576 / 2 / 512) * 512))
+  // memBoost: added after the game ran out of memory (see play), above the half-of-RAM default but within memFor's cap.
+  return Math.max(2048, Math.min(want, Math.floor(os.totalmem() / 1048576 / 2 / 512) * 512)) + (p.memBoost || 0)
 }
 // The official Minecraft launcher's default Java flags (G1 garbage collector tuned for the game): fewer lag spikes.
 const GC_FLAGS = '-XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M'
@@ -217,6 +244,14 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   // about memory on every launch when the setting nears the PC's total, e.g. 7 GB on an 8 GB PC).
   const memCap = () => Math.max(1024, Math.floor(os.totalmem() / 1048576 * 0.75 / 512) * 512)
   const memFor = p => Math.min(+p.launch?.maxMem || +settings().launch?.maxMem || autoMem(p), memCap())
+  // Out of memory with automatic memory: the next Play gets 2 GB more (once per crash, up to the cap). Your own setting is kept.
+  const memAfterOom = pid => serial(id => {
+    const p = load(id), was = memFor(p)
+    if (+p.launch?.maxMem || +settings().launch?.maxMem) return emit('toast', { error: true, text: `${p.name} ran out of memory (${was} MB). Raise Memory in Options.` })
+    if (was >= memCap()) return emit('toast', { error: true, text: `${p.name} ran out of memory and already uses the most this PC can give (${was} MB). Close other programs or turn off big mods.` })
+    p.memBoost = (p.memBoost || 0) + 2048; save(p)
+    emit('toast', { text: `${p.name} ran out of memory: the next Play gives it ${memFor(p)} MB instead of ${was} MB.` })
+  })(pid)
   const trash = path.join(root, '..', 'trash')
   fs.promises.rm(trash, { recursive: true, force: true }).catch(() => {}) // leftovers of a delete the app was closed during
   const settings = () => { try { return JSON.parse(fs.readFileSync(settingsFile, 'utf8')) } catch { return {} } }
@@ -1245,6 +1280,23 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     }
     return Math.max(0, before - await duAll(data, new Set()))
   }
+  // Once per app start (after a minute): leftovers of failed installs, shared files no profile uses and deleted profiles,
+  // each only when untouched for a week, so an install that is running or an undo is never hit.
+  const autoClean = async (now = Date.now()) => {
+    const old = f => { try { return now - fs.statSync(f).mtimeMs > 7 * 86400e3 } catch { return false } }
+    const before = await duAll(data, new Set())
+    for (const id of fs.readdirSync(root).filter(d => fs.existsSync(path.join(root, d, 'profile.json')))) {
+      const { orphans } = await diskUsage(id).catch(() => ({ orphans: [] }))
+      for (const o of orphans) { const f = inside(path.join(dir(id), 'files'), o); if (old(f)) await fsp.rm(f, { recursive: true, force: true }) }
+    }
+    const store = path.join(data, 'store')
+    for (const f of fs.existsSync(store) ? fs.readdirSync(store) : []) try { const st = fs.statSync(path.join(store, f)); if (st.nlink === 1 && now - st.mtimeMs > 7 * 86400e3) fs.rmSync(path.join(store, f)) } catch {}
+    await fsp.rm(trash, { recursive: true, force: true })
+    const freed = Math.max(0, before - await duAll(data, new Set()))
+    if (freed > 50e6) emit('toast', { text: `Cleaned up ${(freed / 1e9).toFixed(1)} GB of leftovers (Settings → App → Disk space)` })
+    return freed
+  }
+  setTimeout(() => autoClean().catch(() => {}), 60e3).unref()
   // ---- Crash finder: halves the suspects each round (any launcher: you press Play and say whether it crashed). ----
   // A mod switched off takes the mods that need it along (from the jars' metadata and recorded dependencies), so a round
   // never fails on a "missing mod" error. Assumes one mod causes the crash.
@@ -1367,6 +1419,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     bisectStart: pid => bisect.start(pid), bisectResult: (pid, crashed) => bisect.result(pid, !!crashed), bisectStop: pid => bisect.stop(pid), bisectDismiss: pid => bisect.dismiss(pid),
     diskOverview: () => diskOverview(),
     diskClean: what => diskClean(what),
+    autoClean: () => autoClean(),
     // Steam games: where each subscribed mod is in Steam's own download: ready (in Steam's Workshop folder, or for Garry's Mod
     // in its addon cache), downloading (Steam's download folder, with bytes so far), or waiting for Steam to start it.
     steamState: pid => {
@@ -2001,6 +2054,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         check('Tunnel service (bore.pub)', () => tcp('bore.pub', 7835)),
         check('playit.gg', async () => { const t = Date.now(); await pit.ping(); return `${playitSecret() ? 'linked' : 'not linked'} · API ${Date.now() - t} ms` }),
         check(`Port ${port} free`, async () => servers[pid] ? 'used by this server' : (await portFree(port)) ? 'free' : Promise.reject(new Error('used by another program'))),
+        ...(servers[pid]?.address && kindOf(p) !== 'bedrock' ? [check(`Friends can join (${servers[pid].address})`, async () => { const r = await pingMc(servers[pid].address); return `answered in ${r.ms} ms · ${r.online}/${r.max ?? '?'} players` })] : []),
         check('Memory', async () => `${Math.round(os.totalmem() / 1073741824)} GB total, ${Math.round(os.freemem() / 1073741824)} GB free`),
       ])
     },
@@ -2036,6 +2090,9 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       }
       const sd = syncDirOf(load(pid)); if (sd) try { writeLock(sd, { heartbeat: Date.now(), address: s.address }) } catch {}
       emit('sstatus', { pid })
+      // Check from outside, the way a friend's game connects (in the background; a fresh tunnel can need a few seconds).
+      if (kind !== 'bedrock') setTimeout(() => s.address && pingMc(s.address).then(r => log(`Friends can join ${s.address} ✓ (answered in ${r.ms} ms, ${r.online}/${r.max ?? '?'} players)`),
+        e => log(`Warning: ${s.address} did not answer from the internet (${e.message}). Check Server → Diagnostics in a minute.`)), 5000)
       return s.address
     },
     // Snapshots / rollback
@@ -2268,6 +2325,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
           const stopped = running[pid]?.stopped
           delete running[pid]
           addPlaytime(pid, start)
+          if (!stopped && code && (logs[pid] || []).some(l => /OutOfMemoryError|Java heap space/.test(l))) memAfterOom(pid).catch(() => {})
           emit('status', { pid, text: null, exit: stopped ? 0 : code })
         } })
       me.child = child; me.preparing = false
@@ -2487,4 +2545,5 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
 }
 module.exports.startupSecs = startupSecs
 module.exports.gameAt = gameAt
+module.exports.pingMc = pingMc
 module.exports.autoMem = autoMem

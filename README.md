@@ -60,7 +60,7 @@ Settings (gear, or Ctrl+,) has sections: Appearance, Accounts, Minecraft, Mod si
 - Accent color (8 presets or any color), Comfortable / Compact layout, interface size 80–130%, animations on/off, hide mod descriptions.
 - Reopen the last profile and tab on start; the window remembers its size and position.
 - Drag profiles on the left bar to reorder them; dropping next to a grouped profile moves it into that group.
-- Options → Disk space: profile size, and Clean up removes leftovers of failed or cancelled installs.
+- Options → Disk space: profile size, and Clean up removes leftovers of failed or cancelled installs. Leftovers and unused shared files untouched for a week are also removed automatically a minute after start.
 - Shortcuts: Ctrl+K switch profile, Ctrl+F search, Ctrl+1–5 tabs, Ctrl+, settings.
 
 ## Skyrim, Fallout & other Nexus games (Vortex-style)
@@ -79,7 +79,7 @@ Settings (gear, or Ctrl+,) has sections: Appearance, Accounts, Minecraft, Mod si
 ## Sharing with friends
 
 - **Share tab → Copy link**: one link, friends click it and get the same mods (no account). Or they copy it and press Ctrl+V anywhere in the app. Friends click it in Discord and the app imports the profile. (Needs GitHub Pages on this repo: Settings > Pages > deploy from branch, folder `/docs`.)
-- **Live share**: Share > Publish (needs a GitHub token with `gist` scope in Settings). Friends who open the link follow your profile and see "Your friend updated this pack > Sync now" whenever you press Update.
+- **Live share**: Share > Publish (needs a GitHub token with `gist` scope in Settings). Friends who open the link follow your profile and get your update automatically the next time they press Play (or Sync now right away; undo in History).
 - **Pack website**: https://v3rkku1.github.io/mod-manager/ lets anyone look up a GitHub username, see their published packs and mods, install with one click, and keep a friends list (saved in the browser). Browsing needs no account; only publishing needs a GitHub token.
 - **Import preview**: pasting a code shows the pack and lets you sync it into an existing profile, with a list of new / changed / extra mods.
 
@@ -100,6 +100,7 @@ Server tab (Minecraft profiles), a self-hosting panel similar to SquidServers:
 - Bedrock crossplay: Geyser + Floodgate (Fabric/NeoForge), Bedrock address shown (LAN; UDP).
 - Console with commands, Players (online list, op/kick/ban, whitelist), Settings (startup + server.properties editor: game mode, difficulty, PvP, seed, max players, whitelist…), Backups (back up now, back up on stop, restore, delete).
 - Auto-restart after crashes (max 3 in 10 minutes).
+- "Get public address" checks the address from the internet the way a friend's game connects (Minecraft status ping) and says whether friends can join; also under Diagnostics.
 - Server types: this profile (mods), Paper or Purpur (plugins from Modrinth and Hangar), or Bedrock Dedicated Server.
 - Scheduler: backups every N hours, restarts every N hours, commands on start and on stop.
 - Startup problem finder (port in use, missing dependency, client-only mod, wrong Java, out of memory) and one-click log sharing (mclo.gs).
@@ -116,6 +117,7 @@ Server > World sync: pick a folder inside Google Drive, OneDrive or Dropbox that
 - Start: downloads the newest shared world (your old copy goes to Backups) and takes the host lock.
 - While hosting: friends see "X is hosting this world now" with the address and a Join button. The world is uploaded every 30 minutes.
 - Stop: the world (plus server.properties, ops, whitelist, bans, icon) is uploaded as a new version and the lock is released, so the next friend can host.
+- Only changed files are uploaded: each file is stored once by content (`objects/` + `world.json`), so a cloud app sends just the region files that changed. A download builds the new world next to yours and swaps it in at the end, so a failed download never breaks your copy. Folders from older versions (`world.zip`) still load; everyone should update so all of you use the new format.
 - Only one host at a time; a lock older than 3 minutes counts as abandoned.
 
 ## Minecraft launcher
@@ -126,6 +128,8 @@ Minecraft profiles launch the game themselves: Vanilla, Fabric, Quilt, Forge, Ne
 - Import: .mrpack files and Prism/MultiMC, CurseForge, ATLauncher, GDLauncher instance folders.
 - Right-click a profile: duplicate, change icon, group, open folder, delete.
 - Play time is tracked per profile.
+- Out of memory with automatic memory: the next Play gets 2 GB more (up to 75% of RAM).
+- Crash finder → Find it automatically: each round plays by itself; reaching the main menu counts as worked, a crash as crashed.
 
 ### Microsoft login
 
@@ -157,6 +161,6 @@ Terraria profiles use tModLoader mods from the Steam Workshop. The app downloads
 - Thunderstore mods use the BepInEx layout. Games with other loaders aren't handled.
 - CurseForge (non-Minecraft), Nexus and GameBanana mods are unpacked as-is into the target folder: point it at the game's mods folder.
 - Nexus has no dependency info in its API; install requirements yourself.
-- Deploy overwrites same-named files in the target folder.
+- Deploy overwrites same-named files in the target folder; the game's own file is kept in the profile's `originals/` folder and put back when the mod is turned off, removed or purged.
 
 `npm test` runs a live check against both APIs.

@@ -285,7 +285,7 @@ function bisectBox() {
   const b = cur.bisect, d = cur.bisectDone, name = id => cur.mods.find(m => m.id === id)?.name || id
   if (b) return `<div class="banner warn">${ic('alert')}<div><b>Crash finder · round ${b.round} of about ${b.rounds}</b>
     <p>${b.off.length} mod${b.off.length === 1 ? '' : 's'} switched off for this test. Press Play, then tell me what happened. A crash is noticed by itself.</p></div>
-    <button type="button" data-bis="crash">It crashed</button><button type="button" class="primary" data-bis="ok">It worked</button><button type="button" data-bis="stop">Stop</button></div>`
+    ${cur.type === 'modrinth' && autoFind?.pid !== cur.id ? '<button type="button" class="primary" data-bis="auto" title="Plays each round by itself: reaching the main menu counts as worked, a crash as crashed">Run automatically</button>' : ''}<button type="button" data-bis="crash">It crashed</button><button type="button" class="primary" data-bis="ok">It worked</button><button type="button" data-bis="stop">Stop</button></div>`
   if (d?.found) return `<div class="banner">${ic('check')}<div><b>Found it: ${esc(name(d.found))} causes the crash</b><p>It's switched off now; everything else is back on.</p></div>
     <button type="button" class="primary" data-bis="keep">Keep it off</button><button type="button" data-bis="stop">Put everything back</button></div>`
   if (d?.maybe) return `<div class="banner warn">${ic('alert')}<div><b>It's one of these: ${esc(d.maybe.map(name).join(', '))}</b><p>They only work together, so they can't be tested one by one. Everything is back on.</p></div>
@@ -293,6 +293,11 @@ function bisectBox() {
   if (d) return `<div class="banner warn">${ic('alert')}<div><b>No single mod found</b><p>The crash may need two mods together, or not come from a mod. Everything is back on.</p></div><button type="button" data-bis="keep">OK</button></div>`
   return ''
 }
+// Automatic crash finder (Minecraft started by this app): each round plays by itself. Reaching the main menu means it
+// worked (the game is closed again), a crash means it crashed. Closing the game yourself stops the automatic run.
+let autoFind = null // { pid, worked }
+const MENU = /Sound engine started|Created: \d+x\d+x\d+ minecraft:textures\/atlas\/blocks\.png-atlas/
+const autoNext = pid => profiles.find(p => p.id === pid)?.bisect ? startGame(pid) : (autoFind = null)
 async function bisectAnswer(pid, crashed) {
   const p = await run(() => api.bisectResult(pid, crashed)); if (!p) return
   setProfile(p); if (cur?.id === pid && tab === 'installed') showInstalled()
@@ -302,6 +307,8 @@ $('#list').addEventListener('click', async e => {
   const t = tab === 'installed' && e.target.closest('[data-bis]'); if (!t) return
   const id = cur.id, a = t.dataset.bis
   if (a === 'crash' || a === 'ok') return bisectAnswer(id, a === 'crash')
+  if (a === 'auto') { autoFind = { pid: id }; showInstalled(); return running.has(id) ? toast('Close the game; the next round starts by itself') : startGame(id) }
+  if (a === 'stop') autoFind = null
   const p = await run(() => a === 'keep' ? api.bisectDismiss(id) : api.bisectStop(id))
   if (p) setProfile(p), showInstalled(), a === 'stop' && toast('Everything is back as before')
 })
@@ -578,11 +585,15 @@ function choose(title, lines, buttons) {
 // Starts Minecraft for profile `id`, optionally straight into a world or server ({ world } / { server }).
 async function startGame(id, quick = {}) {
   const p = profiles.find(x => x.id === id)
-  // Followed pack: offer the friend's latest mod list first, so everyone joins with the same mods.
+  // Followed pack: the friend's latest mod list is synced first (no question), so everyone joins with the same mods.
+  // Sync keeps a History snapshot, so it can be undone in Installed.
   const f = p.follow && await api.checkFollow(id).catch(() => null)
-  if (f?.changed && confirm(`${f.owner || 'Your friend'} updated this pack (${diffText(f.diff).replace(/&#\d+;/g, '')}). Sync before playing?`)) {
+  if (f?.changed) {
     status[id] = 'Syncing…'; playButton()
-    try { const r = await api.sync(id, `gist:${p.follow.gist}`, { remove: true }); setProfile(r.profile) } finally { delete status[id]; playButton() }
+    try {
+      const r = await run(() => api.sync(id, `gist:${p.follow.gist}`, { remove: true }))
+      if (r) setProfile(r.profile), toast(`Synced ${f.owner || 'your friend'}'s update: ${diffText(f.diff).replace(/&#\d+;/g, '')} (undo in Installed → History)`)
+    } finally { delete status[id]; playButton() }
   }
   // Shared group: get everyone's latest changes first so all members play with the same mods.
   if (p.shared) { status[id] = 'Syncing group…'; playButton(); try { groupResult(await api.groupSync(id).catch(() => null), true) } finally { delete status[id]; playButton() } }
@@ -631,7 +642,7 @@ async function showShare() {
     <section class="card"><div class="chead">${ic('share')}<div><h3>Share ${esc(cur.name)}</h3><p class="muted small">Friends click the link and get the same ${cur.mods.length} mod${cur.mods.length === 1 ? '' : 's'}. No account needed.</p></div></div>
       <div class="bigshare"><input id="shareLink" readonly value="${esc(link)}"><button type="button" class="primary big" data-copy="shareLink">${ic('copy')} Copy link</button></div>
       ${cur.follow ? `<p class="muted small">This pack follows ${esc(cur.follow.owner || 'a friend')}: only they can change it. Friends you send the link follow them too.</p>`
-        : `<label class="check"><input type="checkbox" class="switch" id="liveToggle" ${cur.publish ? 'checked' : ''}> <span title="Press Send update when your changes are ready; friends press Sync to get them. Needs a GitHub token.">Keep friends up to date</span></label>
+        : `<label class="check"><input type="checkbox" class="switch" id="liveToggle" ${cur.publish ? 'checked' : ''}> <span title="Press Send update when your changes are ready; friends get them when they next press Play. Needs a GitHub token.">Keep friends up to date</span></label>
           ${cur.publish ? '<div id="sendBox"></div>' : ''}`}</section>
     ${cur.type === 'steam' ? `<section class="card"><div class="chead">${ic('package')}<div><h3>Steam collection</h3><p class="muted small">For friends without Mod Manager: they subscribe in Steam.</p></div></div>
       <div class="row"><button type="button" class="grow0" id="toColl">${ic('package')} Make or fill a collection</button></div></section>` : ''}
@@ -703,7 +714,7 @@ async function sendBox() {
   const id = cur.id; if (!cur.publish || cur.follow) return
   const pending = await api.sharePending(id).catch(() => false)
   if (cur?.id !== id || !$('#sendBox')) return
-  $('#sendBox').innerHTML = pending ? `<div class="banner warn">${ic('up')}<div><b>Friends don't have your latest changes yet</b><p>Test them, then send. Friends choose when to Sync.</p></div><button type="button" class="primary" id="sendUpd">${ic('up')} Send update</button></div>`
+  $('#sendBox').innerHTML = pending ? `<div class="banner warn">${ic('up')}<div><b>Friends don't have your latest changes yet</b><p>Test them, then send. Friends get them when they next press Play.</p></div><button type="button" class="primary" id="sendUpd">${ic('up')} Send update</button></div>`
     : `<p class="muted small">${ic('check', 'i sm')} Friends have your latest mods.</p>`
 }
 $('#list').addEventListener('change', async e => {
@@ -960,7 +971,11 @@ window.onEvent?.((e, d) => {
   if (e === 'status') {
     if (d.text === null) {
       running.delete(d.pid); delete status[d.pid]
-      if (d.exit) crashHelp(d.pid, d.exit)
+      if (autoFind?.pid === d.pid) {
+        const worked = autoFind.worked; autoFind.worked = false; delete started[d.pid]
+        if (worked || d.exit) bisectAnswer(d.pid, !worked).then(() => autoNext(d.pid))
+        else autoFind = null, toast('Automatic crash finder paused: press It worked / It crashed, or Run automatically again')
+      } else if (d.exit) crashHelp(d.pid, d.exit)
       else if (started[d.pid]) crashCheck(d.pid, started[d.pid]) // official launcher / Prism / own command: no exit code, look for a fresh crash report
       delete started[d.pid]
       api.listProfiles().then(ps => { ps.forEach(setProfile); if (cur?.id === d.pid) $('#pmeta').textContent = meta(cur) })
@@ -977,6 +992,7 @@ window.onEvent?.((e, d) => {
   if (e === 'appUpdate') appUpdateProgress(d)
   if (e === 'sstatus') loadServers()
   if ((e === 'slog' || e === 'sstatus') && cur?.id === d.pid && tab === 'server') e === 'slog' ? appendTo($('#slog'), d.line) : srvTab !== 'settings' && showServer()
+  if (e === 'log' && autoFind?.pid === d.pid && !autoFind.worked && MENU.test(d.line)) autoFind.worked = true, api.stop(d.pid)
   if (e === 'log' && cur?.id === d.pid && tab === 'logs' && $('#logsel')?.value === 'live') appendLog(d.line)
 })
 
@@ -1387,7 +1403,7 @@ async function backgroundUpdates() {
   }))
   if (auto.length) try { new Notification('Mod Manager', { body: `Marketplace updated: ${[...new Set(auto)].join(', ')}`, silent: true }) } catch {}
   const friends = (await Promise.all(profiles.filter(p => p.follow).map(async p => (await api.checkFollow(p.id).catch(() => null))?.changed && p.name))).filter(Boolean)
-  if (friends.length) try { new Notification('Mod Manager', { body: `Your friend updated ${friends.join(', ')}. Open it and press Sync now.`, silent: true }) } catch {}
+  if (friends.length) try { new Notification('Mod Manager', { body: `Your friend updated ${friends.join(', ')}. It syncs by itself when you press Play.`, silent: true }) } catch {}
   // Rail + badges only: a full render() wiped unsaved Options / server forms and typed text.
   renderRail(); if (cur) updateBadges()
   if (total) try { new Notification('Mod Manager', { body: `${total} mod update${total === 1 ? '' : 's'} available`, silent: true }) } catch {}
@@ -1506,13 +1522,16 @@ async function crashHelp(pid, code, r) {
       : '<p>No specific mod found. Check the log, or try "Play without mods" in Options.</p>'}
     ${r.snippet ? `<pre class="snip">${esc(r.snippet)}</pre>` : ''}
     ${p?.type !== 'steam' && p?.mods.filter(m => !m.disabled).length > 1 ? `<p class="small">Not sure which mod? The crash finder switches half of them off each round; you press Play and it finds the one (about ${Math.ceil(Math.log2(p.mods.filter(m => !m.disabled).length))} rounds).</p>` : ''}
-    <menu><button data-crash-logs>Open logs</button>${p?.type !== 'steam' ? '<button data-crash-find>Find the crashing mod</button>' : ''}<button class="primary" data-close-crash>Close</button></menu>`
+    <menu><button data-crash-logs>Open logs</button>${p?.type !== 'steam' ? '<button data-crash-find>Find the crashing mod</button>' : ''}${p?.type === 'modrinth' ? '<button data-crash-find="auto">Find it automatically</button>' : ''}<button class="primary" data-close-crash>Close</button></menu>`
   $('#crashDlg').dataset.pid = pid; $('#crashDlg').showModal()
 }
 $('#crashDlg').addEventListener('click', async e => {
   const pid = $('#crashDlg').dataset.pid
   if (e.target.closest('[data-close-crash]')) return $('#crashDlg').close()
-  if (e.target.closest('[data-crash-find]')) { $('#crashDlg').close(); const np = await run(() => api.bisectStart(pid)); if (np) setProfile(np), cur = np, tab = 'installed', render(), toast('Crash finder started: press Play'); return }
+  const cf = e.target.closest('[data-crash-find]')
+  if (cf) { $('#crashDlg').close(); const np = await run(() => api.bisectStart(pid)); if (!np) return; setProfile(np), cur = np, tab = 'installed'
+    if (cf.dataset.crashFind === 'auto') return autoFind = { pid }, render(), toast('Crash finder: playing each round by itself'), startGame(pid)
+    render(), toast('Crash finder started: press Play'); return }
   if (e.target.closest('[data-crash-logs]')) { $('#crashDlg').close(); cur = profiles.find(p => p.id === pid); tab = 'logs'; return render() }
   const off = e.target.closest('[data-crash-off]')?.dataset.crashOff
   if (!off) return
