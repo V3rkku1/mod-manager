@@ -1391,10 +1391,11 @@ async function showPlayit() {
 $('#pitBox').addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return
   if (t.id === 'pitUnlink' && confirm('Unlink playit.gg? Servers fall back to bore.pub.')) { await run(() => api.playitUnlink()); return showPlayit() }
+  if (t.id === 'pitCancel') return showPlayit() // the wait ends by itself (10 min); a late approval still links
   if (t.id === 'pitLink') run(async () => {
     t.disabled = true
     const c = await api.playitLinkStart()
-    $('#pitWait').innerHTML = `Approve Mod Manager on the playit.gg page that opened (<a data-href="${esc(c.url)}">${esc(c.url)}</a>). Waiting…`
+    $('#pitWait').innerHTML = `Approve Mod Manager on the playit.gg page that opened (<a data-href="${esc(c.url)}">${esc(c.url)}</a>). Waiting… <button type="button" class="linkish" id="pitCancel">Cancel</button>`
     api.openExternal(c.url)
     try { await api.playitLinkFinish(c.code); toast('playit.gg linked') } finally { showPlayit() }
   })
