@@ -721,3 +721,59 @@ dialog.ask { width: min(480px, 94vw); } dialog.ask ul { margin: 0; padding-left:
 .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; margin-bottom: 8px; }
 .shot { padding: 0; background: var(--card); overflow: hidden; aspect-ratio: 16 / 9; }
 .shot img { width: 100%; height: 100%; object-fit: cover; }
+
+/* ---- Modern refresh (Discord 2025 look): framed app, squircle rail, flat rows, ghost toolbar, smaller radii ---- */
+:root { --radius: 8px; }
+button { border-radius: 8px; padding: 6px 14px; min-height: 32px; font-size: 14px; }
+button.big { min-height: 40px; }
+button.icon { min-height: 0; border-radius: 6px; }
+input, select, textarea { border-radius: 8px; border: 1px solid var(--line-d); }
+input:focus, select:focus, textarea:focus { box-shadow: none; border-color: var(--accent); }
+.switch, input[type=checkbox], input[type=radio], input[type=range], input[type=color] { border: 0; }
+.tag { border-radius: 4px; padding: 1px 5px; }
+.chip { border-radius: 8px !important; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-thumb { background: var(--btn); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--btn-h); }
+
+/* App framed like Discord: rounded corner + hairline border where it meets the rail and titlebar */
+#app { border-top-left-radius: 12px; border: 1px solid var(--line); border-right: 0; border-bottom: 0; }
+#side { border-right: 1px solid var(--line-d); }
+
+/* Rail: rounded squares that tighten on hover / when picked */
+.pfp { border-radius: 16px; width: 44px; height: 44px; }
+.pfp:hover, .pfp.on { border-radius: 12px; }
+.pfp::before { left: -14px; width: 4px; }
+#rail { gap: 10px; padding-top: 6px; }
+
+/* Sidebar */
+#banner { margin: 8px 8px 0; border-radius: 10px; height: 120px; overflow: hidden; }
+#tabs { padding: 10px 8px; }
+#tabs button { padding: 7px 10px; border-radius: 6px; font-size: 15px; font-weight: 500; min-height: 36px; }
+#tabs button.on { background: var(--sel); color: var(--head); }
+#tabs button:hover:not(.on) { padding-left: 10px; }
+#tabs em { border-radius: 8px; }
+/* Bottom panel: a floating card like Discord's user panel */
+#foot { margin: auto 8px 8px; border-radius: 10px; padding: 10px; background: var(--foot); border: 1px solid var(--line-d); }
+
+/* Header: ghost buttons, light divider */
+main > header { height: 52px; border-bottom: 1px solid var(--line); }
+main > header button:not(.primary):not(.upd) { background: none; color: var(--text); }
+main > header button:not(.primary):not(.upd):hover { background: var(--hover); color: var(--head); }
+
+/* Lists: flat rows that light up on hover, like Discord's member list */
+#list { gap: 2px; padding: 12px 16px; }
+.mod { background: none; border: 1px solid transparent; border-radius: 8px; padding: 10px 12px; }
+.mod:hover { background: var(--hover); border-color: transparent; transform: none; box-shadow: none; }
+.mod.sel { background: color-mix(in srgb, var(--accent) 14%, transparent); border-color: transparent; }
+.mod img, .mod .noicon { width: 44px; height: 44px; border-radius: 12px; }
+.mod .actions .icon { opacity: .7; } .mod:hover .actions .icon { opacity: 1; }
+.banner { border-radius: 8px; }
+
+/* Dialogs and toasts */
+dialog { border-radius: 12px; box-shadow: 0 0 0 1px var(--line), 0 24px 64px rgba(0,0,0,.55); }
+dialog::backdrop { background: rgba(0,0,0,.7); backdrop-filter: blur(2px); }
+menu { border-radius: 0 0 12px 12px; }
+.seg { border-radius: 8px; } .seg label { border-radius: 6px; }
+.toast { border-radius: 8px; border-left: 0; box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgba(0,0,0,.5); }
+.setcard, .srvcard, .stat { border-radius: 8px; }
