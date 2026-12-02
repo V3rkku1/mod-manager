@@ -1728,7 +1728,7 @@ function dlUpdate(d) {
 
 // ---- Minecraft server ----
 const appendTo = (v, line) => { if (!v) return; const stick = v.scrollTop + v.clientHeight >= v.scrollHeight - 30; const d = document.createElement('div'); d.textContent = line; d.className = logClass(line); v.append(d); if (v.childElementCount > 5000) v.firstChild.remove(); if (stick) v.scrollTop = v.scrollHeight }
-let plugTimer, srvTab = 'console', plugSrc = 'modrinth', selPlayers = new Set(), pfilter = 'all', smodFilter = 'all', smodQ = ''
+let plugTimer, srvSaveT, srvTab = 'console', plugSrc = 'modrinth', selPlayers = new Set(), pfilter = 'all', smodFilter = 'all', smodQ = ''
 const filterSmods = () => document.querySelectorAll('.smods .prow').forEach(r => r.hidden = !!smodQ && !r.dataset.q.includes(smodQ.toLowerCase()))
 $('#list').addEventListener('input', e => { if (e.target.id === 'smodQ') smodQ = e.target.value, filterSmods() })
 $('#list').addEventListener('change', async e => {
@@ -1747,7 +1747,7 @@ const motdHtml = s => { const br = t => esc(t).replace(/\\n/g, '<br>'); return S
 async function showServer() {
   const id = cur.id, s = await api.serverStatus(id)
   if (cur.id !== id || tab !== 'server') return
-  const o = { maxMem: 2048, port: s.kind === 'bedrock' ? 19132 : 25565, online: true, ...s.opts }, kind = s.kind
+  const o = { maxMem: recMem(s.ram), port: s.kind === 'bedrock' ? 19132 : 25565, online: true, ...s.opts }, kind = s.kind
   const state = !s.running ? 'Stopped' : s.online ? 'Online' : 'Starting…'
   const plugins = kind === 'paper' || kind === 'purpur'
   const tabs = ['console', 'players', ...(kind === 'profile' && cur.mc.loader !== 'vanilla' ? ['mods'] : []), ...(plugins ? ['plugins'] : []), 'settings', 'sync', 'backups', 'help'].map(t => `<button data-stab="${t}" class="${srvTab === t ? 'on' : ''}">${t === 'sync' ? 'World sync' : t[0].toUpperCase() + t.slice(1)}</button>`).join('')
@@ -1775,6 +1775,23 @@ async function showServer() {
     ${s.running ? `<div id="sstats" class="sstats" data-max="${+o.maxMem || 2048}">${statsHtml(s.stats, +o.maxMem || 2048)}</div>` : ''}
     <div class="dtabs stabs">${tabs}</div><div id="spane"></div></div>`
   const pane = $('#spane')
+  // First time: one setup screen (type, memory, who can join, EULA) instead of tabs, so Start works on the first click.
+  if (!o.eula && !s.running) {
+    $('.stabs').hidden = true
+    const kinds = { profile: [`Your mods`, `${cur.mods.filter(m => !m.disabled).length} mods · ${esc(cur.mc.loader)} ${esc(cur.mc.version)}`], paper: ['Paper', 'Plugins, fastest for plain Minecraft'], purpur: ['Purpur', 'Paper with more options'], bedrock: ['Bedrock', 'Phones, consoles, Windows edition'] }
+    pane.innerHTML = `<form id="srvForm" class="srvopts srvsetup"><div class="hero"><h3>Host ${esc(cur.name)} for your friends</h3><p class="muted">Runs on this PC. After it starts, press <b>Get public address</b> and send it to friends: no router setup needed.</p></div>
+      <h4>1 · What to run</h4><div class="kinds">${Object.entries(kinds).filter(([k]) => cur.mc.loader !== 'vanilla' || k !== 'profile').map(([k, [t, d]]) => `<label class="kindcard"><input type="radio" name="kind" value="${k}" ${kind === k ? 'checked' : ''}><b>${t}</b><small>${d}</small></label>`).join('')}</div>
+      <h4>2 · Settings</h4><div class="setcard">
+        ${kind === 'bedrock' ? '' : `<div class="setrow"><div><b>Memory <span id="memOut" class="muted">${(o.maxMem / 1024).toFixed(1)} GB</span></b><small id="memHint">${memHint(o.maxMem, s.ram)}</small></div><input name="maxMem" type="range" min="1024" max="${Math.max(2048, s.ram - 1024)}" step="512" value="${+o.maxMem}" id="memRange" data-ram="${s.ram}"></div>`}
+        <label class="setrow"><div><b>Only real Minecraft accounts</b><small>Recommended. Turn off only for offline / cracked players</small></div><input type="checkbox" class="switch" name="online" ${o.online ? 'checked' : ''}></label>
+        ${kind === 'bedrock' ? '' : `<label class="setrow"><div><b>Bedrock players too</b><small>Friends on phones and consoles can join</small></div><input type="checkbox" class="switch" name="geyser" ${o.geyser ? 'checked' : ''}></label>`}
+        <label class="setrow"><div><b>Restart after a crash</b></div><input type="checkbox" class="switch" name="autoRestart" ${o.autoRestart !== false ? 'checked' : ''}></label>
+      </div>
+      <h4>3 · Agree and start</h4><div class="setcard"><label class="setrow" id="eulaRow"><div><b>I agree to the Minecraft EULA</b><small>Mojang's rules for running a server. <a data-href="${kind === 'bedrock' ? 'https://minecraft.net/terms' : 'https://aka.ms/MinecraftEULA'}">Read it</a></small></div><input type="checkbox" class="switch" name="eula"></label></div>
+      <button type="button" class="primary big" id="srvStart">${ic('play')} Start server</button>
+      <p class="muted small">The first start downloads Java and the server files (a few minutes). More options: Settings tab after the first start.</p></form>`
+    return
+  }
   if (srvTab === 'console') {
     pane.innerHTML = `<div id="slog" class="console">${s.log.map(l => `<div class="${logClass(l)}">${esc(l)}</div>`).join('')}</div>
       <div class="row"><input id="scmd" placeholder="Server command, Enter to send (↑ ↓ for earlier ones)" ${s.running ? '' : 'disabled'}><button id="srvShareLog" class="grow0">${ic('share')} Share log</button></div>
@@ -1830,44 +1847,56 @@ async function showServer() {
     pluginSearch()
   }
   if (srvTab === 'settings') {
-    const pr = await api.serverProps(id), v = (k, d) => esc(pr[k] ?? d), sel = (k, opts, d) => `<select name="${k}">${opts.map(x => `<option ${String(pr[k] ?? d) === x ? 'selected' : ''}>${x}</option>`).join('')}</select>`
-    const tog = (k, label, d) => `<label class="check"><input type="checkbox" class="switch" data-prop="${k}" ${String(pr[k] ?? d) === 'true' ? 'checked' : ''}> ${label}</label>`
+    const pr = await api.serverProps(id), v = (k, d) => esc(pr[k] ?? d)
+    const sel = (k, opts, d) => `<select name="${k}">${opts.map(x => `<option ${String(pr[k] ?? d) === x ? 'selected' : ''}>${x}</option>`).join('')}</select>`
+    const row = (title, desc, control, col) => `<div class="setrow${col ? ' col' : ''}"><div><b>${title}</b>${desc ? `<small>${desc}</small>` : ''}</div>${control}</div>`
+    const sw = (name, on) => `<input type="checkbox" class="switch" name="${name}" ${on ? 'checked' : ''}>`
+    const tog = (k, title, desc, d) => `<label class="setrow"><div><b>${title}</b>${desc ? `<small>${desc}</small>` : ''}</div><input type="checkbox" class="switch" data-prop="${k}" ${String(pr[k] ?? d) === 'true' ? 'checked' : ''}></label>`
     const bedrock = kind === 'bedrock', ram = s.ram
-    pane.innerHTML = `<form class="opts" id="srvForm"><h4 class="muted">STARTUP</h4>
-        <label>SERVER TYPE<select name="kind" id="srvKind" ${s.running ? 'disabled' : ''}>${Object.entries(KINDS).map(([k, l]) => `<option value="${k}" ${kind === k ? 'selected' : ''}>${l}${k === 'profile' ? ` — ${esc(cur.mc.loader)} ${esc(cur.mc.version)}` : ''}</option>`).join('')}</select></label>
-        ${bedrock ? '' : `<label>MEMORY <span id="memOut">${(o.maxMem / 1024).toFixed(1)} GB</span><input name="maxMem" type="range" min="1024" max="${Math.max(2048, ram - 1024)}" step="512" value="${+o.maxMem}" id="memRange" data-ram="${ram}"></label><small id="memHint" class="muted">${memHint(o.maxMem, ram)}</small>`}
-        <div class="row"><label>PORT<input name="port" type="number" min="1024" max="65535" value="${+o.port}"></label>
-          <label>BACKUP EVERY<select name="backupEvery">${[0, 1, 3, 6, 12, 24].map(h => `<option value="${h}" ${+o.backupEvery === h ? 'selected' : ''}>${h ? `${h} hour${h > 1 ? 's' : ''}` : 'Never'}</option>`).join('')}</select></label>
-          <label>RESTART EVERY<select name="restartEvery">${[0, 6, 12, 24].map(h => `<option value="${h}" ${+o.restartEvery === h ? 'selected' : ''}>${h ? `${h} hours` : 'Never'}</option>`).join('')}</select></label></div>
-        <label class="check"><input type="checkbox" name="online" class="switch" ${o.online ? 'checked' : ''}> Only real Minecraft accounts (online mode)</label>
-        ${bedrock ? '' : `<label class="check"><input type="checkbox" name="geyser" class="switch" ${o.geyser ? 'checked' : ''}> Let Bedrock players join (Geyser + Floodgate)</label>`}
-        <label class="check"><input type="checkbox" name="autoRestart" class="switch" ${o.autoRestart ? 'checked' : ''}> Restart automatically if it crashes</label>
-        <label class="check"><input type="checkbox" name="backupOnStop" class="switch" ${o.backupOnStop ? 'checked' : ''}> Back up the world every time it stops</label>
-        <details class="more" ${o.onStart || o.onStop ? 'open' : ''}><summary>Commands on start / stop</summary>
-          <label>ON START <span class="muted small">(one per line)</span><textarea name="onStart" rows="2" placeholder="say Server is up!">${esc(o.onStart || '')}</textarea></label>
-          <label>ON STOP<textarea name="onStop" rows="2" placeholder="say Server restarting">${esc(o.onStop || '')}</textarea></label></details>
-        <label class="check"><input type="checkbox" name="eula" class="switch" ${o.eula ? 'checked' : ''}> I agree to the <a data-href="${bedrock ? 'https://minecraft.net/terms' : 'https://aka.ms/MinecraftEULA'}">Minecraft EULA</a>${bedrock ? ' and <a data-href="https://go.microsoft.com/fwlink/?LinkId=521839">Privacy Policy</a>' : ''}</label>
-        ${kind === 'profile' && cur.mc.loader !== 'vanilla' ? `<div class="row"><button type="button" id="srvLoader">${ic('up')} Update ${esc(cur.mc.loader)} loader${cur.mods.some(m => m.id === 'P7dR8mSH') ? ' + Fabric API' : ''}</button></div>` : ''}
+    pane.innerHTML = `<form id="srvForm" class="srvopts">
+        <h4>Startup</h4><div class="setcard">
+          ${row('Server type', 'What runs: your mods, plugins, or Bedrock', `<select name="kind" id="srvKind" ${s.running ? 'disabled' : ''}>${Object.entries(KINDS).map(([k, l]) => `<option value="${k}" ${kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}
+          ${bedrock ? '' : row(`Memory <span id="memOut" class="muted">${(o.maxMem / 1024).toFixed(1)} GB</span>`, `<span id="memHint">${memHint(o.maxMem, ram)}</span>`, `<input name="maxMem" type="range" min="1024" max="${Math.max(2048, ram - 1024)}" step="512" value="${+o.maxMem}" id="memRange" data-ram="${ram}">`)}
+          ${row('Port', 'Change it only if another program uses this one', `<input name="port" type="number" class="num" min="1024" max="65535" value="${+o.port}">`)}
+          ${kind === 'profile' && cur.mc.loader !== 'vanilla' ? row(`${esc(cur.mc.loader)} loader`, 'Newest loader for this Minecraft version', `<button type="button" id="srvLoader">${ic('up')} Update${cur.mods.some(m => m.id === 'P7dR8mSH') ? ' + Fabric API' : ''}</button>`) : ''}
+        </div>
+        <h4>Who can join</h4><div class="setcard">
+          <label class="setrow"><div><b>Only real Minecraft accounts</b><small>Online mode: blocks cracked / offline accounts</small></div>${sw('online', o.online)}</label>
+          ${bedrock ? '' : `<label class="setrow"><div><b>Bedrock players too</b><small>Phones, consoles and Windows edition join through Geyser + Floodgate</small></div>${sw('geyser', o.geyser)}</label>`}
+        </div>
+        <h4>Automatic</h4><div class="setcard">
+          <label class="setrow"><div><b>Restart after a crash</b><small>At most 3 times in 10 minutes</small></div>${sw('autoRestart', o.autoRestart)}</label>
+          <label class="setrow"><div><b>Back up when it stops</b><small>The world is saved to Backups every time</small></div>${sw('backupOnStop', o.backupOnStop)}</label>
+          ${row('Back up every', '', `<select name="backupEvery">${[0, 1, 3, 6, 12, 24].map(h => `<option value="${h}" ${+o.backupEvery === h ? 'selected' : ''}>${h ? `${h} hour${h > 1 ? 's' : ''}` : 'Never'}</option>`).join('')}</select>`)}
+          ${row('Restart every', 'Keeps big modpacks smooth', `<select name="restartEvery">${[0, 6, 12, 24].map(h => `<option value="${h}" ${+o.restartEvery === h ? 'selected' : ''}>${h ? `${h} hours` : 'Never'}</option>`).join('')}</select>`)}
+          ${row('Commands on start', 'One per line, e.g. <code>say Server is up!</code>', `<textarea name="onStart" rows="2">${esc(o.onStart || '')}</textarea>`, true)}
+          ${row('Commands on stop', '', `<textarea name="onStop" rows="2">${esc(o.onStop || '')}</textarea>`, true)}
+        </div>
+        <div class="setcard"><label class="setrow"><div><b>Minecraft EULA</b><small>I agree to the <a data-href="${bedrock ? 'https://minecraft.net/terms' : 'https://aka.ms/MinecraftEULA'}">Minecraft EULA</a>${bedrock ? ' and <a data-href="https://go.microsoft.com/fwlink/?LinkId=521839">Privacy Policy</a>' : ''}</small></div>${sw('eula', o.eula)}</label></div>
       </form>
-      <form class="opts" id="propsForm"><h4 class="muted">WORLD & RULES ${s.running ? '<span class="small">(applies after restart)</span>' : ''}</h4>
-        ${bedrock ? `<label>SERVER NAME<input name="server-name" value="${v('server-name', cur.name)}"></label>` : `
-        <div class="row"><label>MESSAGE OF THE DAY <span class="muted small">(§ or & color codes)</span><input name="motd" id="motd" value="${v('motd', cur.name)}"></label>
-          <label class="grow0">SERVER ICON<button type="button" id="srvIconBtn">${s.icon ? `<img class="sicon" src="${s.icon}" alt="">` : ic('file')} Change</button></label></div>
-        <div class="motdprev" id="motdPrev">${motdHtml(pr.motd ?? cur.name)}</div>`}
-        <div class="row"><label>GAME MODE${sel('gamemode', ['survival', 'creative', 'adventure', ...(bedrock ? [] : ['spectator'])], 'survival')}</label>
-          <label>DIFFICULTY${sel('difficulty', ['peaceful', 'easy', 'normal', 'hard'], 'easy')}</label></div>
-        <div class="row"><label>MAX PLAYERS<input name="max-players" type="number" min="1" max="200" value="${v('max-players', 10)}"></label>
-          <label>VIEW DISTANCE<input name="view-distance" type="number" min="3" max="32" value="${v('view-distance', 10)}"></label></div>
-        <div class="row"><label>WORLD SEED<input name="level-seed" value="${v('level-seed', '')}" placeholder="Random"></label>
-          ${bedrock ? '' : `<label>SPAWN PROTECTION<input name="spawn-protection" type="number" min="0" value="${v('spawn-protection', 16)}"></label>`}</div>
-        ${bedrock ? tog('allow-cheats', 'Cheats', 'false') + tog('allow-list', 'Allowlist only', 'false') : `
-        ${tog('force-gamemode', 'Force game mode on join', 'false')}${tog('pvp', 'PvP', 'true')}${tog('white-list', 'Whitelist only', 'false')}${tog('allow-flight', 'Allow flight (needed by some mods)', 'false')}
-        ${tog('hardcore', 'Hardcore', 'false')}${tog('allow-nether', 'Nether', 'true')}${tog('enable-command-block', 'Command blocks', 'false')}
-        <h4 class="muted">RESOURCE PACK</h4>
-        <label>PACK URL <span class="muted small">(https link players download, e.g. from Modrinth or Dropbox)</span><input name="resource-pack" id="rpUrl" value="${v('resource-pack', '')}"></label>
-        <div class="row"><label>SHA1<input name="resource-pack-sha1" id="rpSha" value="${v('resource-pack-sha1', '')}"></label><button type="button" id="rpHash" class="grow0">Calculate</button></div>
-        ${tog('require-resource-pack', 'Require the pack', 'false')}`}
-        <button class="primary">${ic('check')} Save world settings</button></form>
+      <form id="propsForm" class="srvopts">
+        <h4>World & rules ${s.running ? '<span class="muted small">· applies after a restart</span>' : ''}</h4>
+        <div class="setcard">
+          ${bedrock ? row('Server name', '', `<input name="server-name" value="${v('server-name', cur.name)}">`) : `
+          ${row('Message of the day', 'Shown in the server list. § or & color codes', `<input name="motd" id="motd" value="${v('motd', cur.name)}"><div class="motdprev" id="motdPrev">${motdHtml(pr.motd ?? cur.name)}</div>`, true)}
+          ${row('Server icon', 'Any picture, made 64 × 64', `<button type="button" id="srvIconBtn">${s.icon ? `<img class="sicon" src="${s.icon}" alt="">` : ic('file')} Change</button>`)}`}
+          ${row('Game mode', '', sel('gamemode', ['survival', 'creative', 'adventure', ...(bedrock ? [] : ['spectator'])], 'survival'))}
+          ${row('Difficulty', '', sel('difficulty', ['peaceful', 'easy', 'normal', 'hard'], 'easy'))}
+          ${row('Max players', '', `<input name="max-players" type="number" class="num" min="1" max="200" value="${v('max-players', 10)}">`)}
+          ${row('View distance', 'Chunks; lower is faster', `<input name="view-distance" type="number" class="num" min="3" max="32" value="${v('view-distance', 10)}">`)}
+          ${row('World seed', 'Only used when a new world is made', `<input name="level-seed" value="${v('level-seed', '')}" placeholder="Random">`)}
+          ${bedrock ? '' : row('Spawn protection', 'Blocks around spawn only ops can change', `<input name="spawn-protection" type="number" class="num" min="0" value="${v('spawn-protection', 16)}">`)}
+        </div>
+        <div class="setcard">${bedrock ? tog('allow-cheats', 'Cheats', '', 'false') + tog('allow-list', 'Allowlist only', 'Only players on the allowlist can join', 'false') : `
+          ${tog('pvp', 'PvP', 'Players can hurt each other', 'true')}${tog('white-list', 'Whitelist only', 'Only whitelisted players can join', 'false')}
+          ${tog('force-gamemode', 'Force game mode', 'Everyone gets the game mode above when joining', 'false')}${tog('allow-flight', 'Allow flight', 'Needed by some mods (jetpacks, wings)', 'false')}
+          ${tog('hardcore', 'Hardcore', 'One life', 'false')}${tog('allow-nether', 'Nether', '', 'true')}${tog('enable-command-block', 'Command blocks', '', 'false')}`}</div>
+        ${bedrock ? '' : `<h4>Resource pack</h4><div class="setcard">
+          ${row('Pack link', 'An https link players download (Modrinth, Dropbox…)', `<input name="resource-pack" id="rpUrl" value="${v('resource-pack', '')}">`, true)}
+          ${row('SHA1', 'Lets players skip downloading it again', `<span class="row"><input name="resource-pack-sha1" id="rpSha" value="${v('resource-pack-sha1', '')}"><button type="button" id="rpHash" class="grow0">Calculate</button></span>`, true)}
+          ${tog('require-resource-pack', 'Require the pack', 'Players who decline are kicked', 'false')}</div>`}
+        <div class="savebar" id="propsBar" hidden><span>Unsaved world settings</span><button type="button" class="linkish" id="propsReset">Discard</button><button class="primary">Save</button></div>
+      </form>
       <input type="file" id="srvIconFile" accept="image/*" hidden>`
   }
   if (srvTab === 'sync') {
@@ -1917,18 +1946,25 @@ async function pluginSearch() {
     <div class="body"><div class="top"><b>${esc(m.title)}</b><small>by ${esc(m.author)}</small><small>${ic('download', 'i sm')} ${fmt(m.downloads)}</small></div><p>${esc(m.desc)}</p></div>
     <div class="actions"><button class="act ${have.has(m.id) ? 'done' : ''}" data-pinst="${esc(m.id)}">${have.has(m.id) ? installedBtn : `${ic('download')} Install`}</button></div></div>`).join('') || '<p class="muted">No plugins found.</p>'
 }
+// Memory for a new server: more mods, more memory; at most half the PC's RAM.
+const recMem = ram => { const n = cur.mods.filter(m => !m.disabled).length, want = n <= 20 ? 2048 : n <= 80 ? 4096 : n <= 160 ? 6144 : 8192; return Math.max(1024, Math.min(want, Math.floor(ram / 2 / 512) * 512)) }
+// Fields on the form win; anything the form doesn't show (first-run setup) keeps its saved value.
 function serverOpts() {
   const f = $('#srvForm'), saved = profiles.find(p => p.id === cur.id)?.server || {}
   if (!f) return saved
-  const val = n => f.elements[n]
-  return { kind: val('kind').value, maxMem: val('maxMem')?.value || saved.maxMem, port: val('port').value, online: val('online').checked, geyser: !!val('geyser')?.checked,
-    autoRestart: val('autoRestart').checked, backupOnStop: val('backupOnStop').checked, eula: val('eula').checked,
-    backupEvery: val('backupEvery').value, restartEvery: val('restartEvery').value, onStart: val('onStart').value, onStop: val('onStop').value }
+  const el = n => f.elements[n], on = (n, d) => el(n) ? el(n).checked : saved[n] ?? d, val = (n, d) => el(n)?.value ?? saved[n] ?? d
+  return { ...saved, kind: val('kind'), maxMem: val('maxMem', saved.maxMem), port: val('port'), online: on('online', true), geyser: on('geyser', false),
+    autoRestart: on('autoRestart', false), backupOnStop: on('backupOnStop', false), eula: on('eula', false),
+    backupEvery: val('backupEvery', 0), restartEvery: val('restartEvery', 0), onStart: val('onStart', ''), onStop: val('onStop', '') }
 }
 async function serverStart(btn) {
   const o = serverOpts(), st = await api.serverStatus(cur.id)
   o.kind ||= st.kind
-  if (!o.eula) { srvTab = 'settings'; await showServer(); return toast('Accept the Minecraft EULA in Settings first', true) }
+  if (!o.eula) {
+    const r = $('#eulaRow') || $('#srvForm [name=eula]')?.closest('.setrow')
+    if (r) { r.scrollIntoView({ block: 'center' }); r.classList.remove('flash'); void r.offsetWidth; r.classList.add('flash') } else { srvTab = 'settings'; await showServer() }
+    return toast('Tick "I agree to the Minecraft EULA" first', true)
+  }
   // Asked once per memory setting (not on every start); the Settings slider shows the same hint live.
   const okKey = `ramOk:${cur.id}`, okd = (() => { try { return localStorage.getItem(okKey) } catch {} })()
   if (o.kind !== 'bedrock' && +o.maxMem > st.ram * 0.75 && okd !== String(o.maxMem)) {
@@ -1948,6 +1984,7 @@ $('#list').addEventListener('click', async e => {
   if (t.dataset.stab) return srvTab = t.dataset.stab, showServer()
   if (t.id === 'srvRestart') return run(() => api.serverRestart(id))
   if (t.id === 'srvDiag') return showServer()
+  if (t.id === 'propsReset') return showServer()
   if (t.id === 'srvShareLog') {
     if (!confirm('Upload the server log to mclo.gs (public link)? Logs can contain player names and IP addresses.')) return
     const url = await run(() => api.shareLog(id, 'server')); if (url) navigator.clipboard.writeText(url), toast(`Log link copied: ${url}`), api.openExternal(url); return
@@ -1988,7 +2025,12 @@ $('#list').addEventListener('click', async e => {
 $('#list').addEventListener('change', async e => {
   if (tab !== 'server') return
   if (e.target.dataset.psel) { e.target.checked ? selPlayers.add(e.target.dataset.psel) : selPlayers.delete(e.target.dataset.psel); return showServer() }
-  if (e.target.id === 'srvKind') { const sv = await run(() => api.setServerKind(cur.id, e.target.value)); if (sv) setProfile({ ...cur, server: sv }); return showServer() }
+  if (e.target.id === 'srvKind' || (e.target.name === 'kind' && e.target.closest('.kinds'))) { const sv = await run(() => api.setServerKind(cur.id, e.target.value)); if (sv) setProfile({ ...cur, server: sv }); return showServer() }
+  // Server settings save as you change them (before, they waited for Start and were lost on leaving the tab).
+  if (e.target.closest('#srvForm') && e.target.name && e.target.name !== 'kind' && !e.target.closest('.srvsetup')) {
+    clearTimeout(srvSaveT); srvSaveT = setTimeout(async () => { const sv = await run(() => api.setServerOpts(cur.id, serverOpts())); if (sv) setProfile({ ...cur, server: sv }) }, 300)
+  }
+  if (e.target.closest('#propsForm')) $('#propsBar').hidden = false
   if (e.target.id === 'plugSrc') { plugSrc = e.target.value; return pluginSearch() }
   if (e.target.id === 'srvIconFile') {
     const file = e.target.files[0]; if (!file) return
@@ -1999,6 +2041,7 @@ $('#list').addEventListener('change', async e => {
 })
 $('#list').addEventListener('input', e => {
   if (e.target.id === 'motd') $('#motdPrev').innerHTML = motdHtml(e.target.value)
+  if (tab === 'server' && e.target.closest('#propsForm')) $('#propsBar').hidden = false
   if (e.target.id === 'memRange') $('#memOut').textContent = (e.target.value / 1024).toFixed(1) + ' GB', $('#memHint').innerHTML = memHint(+e.target.value, +e.target.dataset.ram)
   if (e.target.id === 'plugQ') { clearTimeout(plugTimer); plugTimer = setTimeout(pluginSearch, 350) }
 })
@@ -2007,7 +2050,7 @@ $('#list').addEventListener('submit', async e => {
   e.preventDefault()
   const f = Object.fromEntries(new FormData(e.target))
   e.target.querySelectorAll('[data-prop]').forEach(c => f[c.dataset.prop] = c.checked)
-  if (await run(() => api.setServerProps(cur.id, f))) toast('World settings saved')
+  if (await run(() => api.setServerProps(cur.id, f))) toast('World settings saved'), $('#propsBar').hidden = true
 })
 // Console: Enter sends, ↑ / ↓ walk through earlier commands (last 50 kept for this session).
 const cmdHist = []; let cmdAt = 0

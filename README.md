@@ -100,6 +100,8 @@ Needs a GitHub token with `gist` scope (Settings → Mod sites). Everything is s
 
 Server tab (Minecraft profiles), a self-hosting panel similar to SquidServers:
 
+- First time: one setup screen (what to run, memory picked for your mod count, who can join, EULA) and Start. Settings save as you change them.
+
 - Start / Stop / Restart on this PC: Vanilla, Fabric, Forge or NeoForge, Java installed automatically.
 - Modpacks: the server gets the profile's mods minus client-only ones. Every jar is checked on Modrinth by SHA1, so this works for modpacks, CurseForge and local files too.
 - No port forwarding: "Get public address" uses playit.gg when you link a free account (Settings > Accounts; stable address, also Bedrock/Geyser and Simple Voice Chat over UDP), otherwise a free bore.pub tunnel (Java only). "Copy invite link" sends friends the mods + server address.

@@ -1129,6 +1129,14 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     return { name: slug, version: v.name, url: d.downloadUrl, file: d.fileInfo?.name || `${slug}-${v.name}.jar`, icon: `https://hangar.papermc.io/api/internal/projects/project/${q(owner)}/${q(slug)}/icon` }
   }
 
+  // Server options as stored on the profile (from the Settings form or Start).
+  const srvOpts = o => Object.fromEntries(Object.entries({
+    kind: ['profile', 'paper', 'purpur', 'bedrock'].includes(o.kind) ? o.kind : undefined, maxMem: +o.maxMem >= 512 ? Math.round(+o.maxMem) : undefined,
+    port: +o.port >= 1024 && +o.port <= 65535 ? +o.port : undefined, online: 'online' in o ? !!o.online : undefined, geyser: 'geyser' in o ? !!o.geyser : undefined,
+    autoRestart: 'autoRestart' in o ? !!o.autoRestart : undefined, backupOnStop: 'backupOnStop' in o ? !!o.backupOnStop : undefined,
+    backupEvery: 'backupEvery' in o ? +o.backupEvery || 0 : undefined, restartEvery: 'restartEvery' in o ? +o.restartEvery || 0 : undefined,
+    onStart: 'onStart' in o ? String(o.onStart).slice(0, 2000) : undefined, onStop: 'onStop' in o ? String(o.onStop).slice(0, 2000) : undefined, eula: o.eula ? true : undefined,
+  }).filter(([, v]) => v !== undefined))
   async function startServer(pid, opts = {}) {
     const { eula, maxMem = 2048, port, online = true, geyser = false, autoRestart = false, backupOnStop = false, kind = 'profile',
       backupEvery = 0, restartEvery = 0, onStart = '', onStop = '' } = opts
@@ -1137,13 +1145,13 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     let p = load(pid)
     if (p.type !== 'modrinth') throw new Error('Servers are for Minecraft profiles')
     const sport = +port || (kind === 'bedrock' ? 19132 : 25565)
-    p = save({ ...p, server: { ...p.server, kind, maxMem: +maxMem, port: sport, online: !!online, geyser: !!geyser, autoRestart: !!autoRestart, backupOnStop: !!backupOnStop,
-      backupEvery: +backupEvery || 0, restartEvery: +restartEvery || 0, onStart: String(onStart).slice(0, 2000), onStop: String(onStop).slice(0, 2000), eula: true } })
+    p = save({ ...p, server: { ...p.server, ...srvOpts({ ...opts, kind, port: sport }), eula: true } })
     if (kind !== 'bedrock' && !await portFree(sport)) throw new Error(`Port ${sport} is used by another program. Pick another port in Settings.`)
     const sdir = sdirOf(pid, kind), s = servers[pid] = { log: [], online: false, players: new Set(), timers: [] }
     const log = line => { s.log.push(line); if (s.log.length > 3000) s.log.shift(); emit('slog', { pid, line }) }
     const status = () => emit('sstatus', { pid })
     delete lastIssues[pid]
+    status() // the window switches to "Starting…" and the console now, not after the files are ready (first start downloads Java)
     try {
       await syncPull(pid, log)
       log('Preparing server files…')
@@ -2163,6 +2171,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const s = servers[pid]; if (!s?.child) throw new Error('Server is not running')
       s.restart = true; s.stopping = true; s.child.stdin.write('stop\n'); return true
     },
+    setServerOpts: (pid, o = {}) => { const p = load(pid); return save({ ...p, server: { ...p.server, ...srvOpts(o) } }).server },
     setServerKind: (pid, kind) => {
       if (!['profile', 'paper', 'purpur', 'bedrock'].includes(kind)) throw new Error('Unknown server type')
       if (servers[pid]) throw new Error('Stop the server first')

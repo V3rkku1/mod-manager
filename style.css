@@ -798,3 +798,23 @@ body:not(.hascfg) .cfgOnly { display: none !important; }
 button.sm { min-height: 26px; padding: 3px 10px; font-size: 13px; }
 #fixList { display: grid; } .fixrow { padding: 10px 0; }
 @media (max-width: 900px) { .cfg { grid-template-columns: 1fr; } .cfgside { position: static; max-height: 240px; } .cfgpane .setrow input.cfgtext, .cfgpane .setrow select { width: 160px; } }
+
+/* Server: settings as cards, first-run setup */
+.srvopts { display: grid; gap: 10px; max-width: 760px; }
+.srvopts h4 { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-top: 10px; }
+.srvopts .setrow select { width: 220px; flex: none; } .srvopts .setrow .num { width: 110px; flex: none; }
+.srvopts .setrow input[type=range] { width: 260px; flex: none; }
+.srvopts .setrow.col textarea, .srvopts .setrow.col input { width: 100%; }
+.srvopts .setrow.col { display: grid; gap: 8px; justify-content: stretch; }
+.srvopts .setrow:not(.col) > input:not([type=checkbox]):not([type=range]):not(.num) { width: 260px; flex: none; }
+.srvopts .setrow .row { gap: 8px; }
+.srvopts .motdprev { margin-top: 2px; }
+.srvopts .savebar { margin: 4px 0 0; width: 100%; }
+.setrow.flash { animation: flash 1.2s ease; }
+.srvsetup .hero h3 { font-size: 20px; color: var(--head); margin-bottom: 4px; }
+.kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
+.kindcard { display: grid !important; gap: 2px; padding: 12px 14px; border-radius: 10px; background: var(--card); border: 2px solid transparent; cursor: pointer; letter-spacing: 0 !important; }
+.kindcard input { display: none; }
+.kindcard b { color: var(--head); font-size: 15px; } .kindcard small { color: var(--muted); font-size: 12.5px; font-weight: 400; }
+.kindcard:hover { background: var(--hover); } .kindcard:has(:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--card)); }
+.srvsetup > button.big { justify-self: start; padding: 10px 28px; font-size: 15px; }
