@@ -178,13 +178,17 @@ module.exports = base => {
       index = await json(v.assetIndex.url)
       fs.mkdirSync(path.dirname(idxFile), { recursive: true }); fs.writeFileSync(idxFile, JSON.stringify(index))
     }
-    for (const { hash, size } of Object.values(index.objects))
+    // Repeat launch: assets were all checked last time (thousands of files), so only libraries and the jar are looked at.
+    // Repair (force) checks everything again.
+    const ready = path.join(dirs.ver, inst.id, '.mm-ready'), assetsOk = !force && fs.existsSync(ready) && fs.readFileSync(ready, 'utf8') === v.assetIndex.id
+    if (!assetsOk) for (const { hash, size } of Object.values(index.objects))
       jobs.push([`https://resources.download.minecraft.net/${hash.slice(0, 2)}/${hash}`, path.join(dirs.assets, 'objects', hash.slice(0, 2), hash), hash, size])
     let done = 0
     await pool(jobs.filter(j => j[0]), 24, async ([url, file, hash, size]) => {
       if (cancelled?.()) throw new Error('Stopped')
       await download(url, file, hash, force, size); if (++done % 50 === 0) progress?.(`Game files ${done}/${jobs.length}`)
     })
+    if (!assetsOk) fs.mkdirSync(path.dirname(ready), { recursive: true }), fs.writeFileSync(ready, v.assetIndex.id)
     // Forge expects versions/<id>/<id>.jar to be the client jar.
     const jar = path.join(dirs.ver, inst.id, `${inst.id}.jar`)
     if (!fs.existsSync(jar)) fs.copyFileSync(vanillaJar, jar)

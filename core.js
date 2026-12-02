@@ -1106,13 +1106,32 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     if (lock && !lock.mine) throw new Error(`${lock.host.split('@')[0]} is hosting this world right now${lock.address ? ` at ${lock.address}` : ''}. Join them instead.`)
     const meta = readJson(path.join(dir, 'meta.json')), mine = p.server?.syncVersion || 0
     if (meta && meta.version > mine) {
-      const kind = kindOf(p), sdir = sdirOf(pid, kind), zipFile = path.join(dir, 'world.zip')
-      if (!fs.existsSync(zipFile)) throw new Error('The shared folder has meta.json but no world.zip yet — wait for your cloud app to finish syncing')
+      const kind = kindOf(p), sdir = sdirOf(pid, kind), zipFile = path.join(dir, 'world.zip'), man = meta.format === 2 && readJson(path.join(dir, 'world.json'))
+      if (man && !Object.values(man.files || {}).every(h => /^[0-9a-f]{40}$/.test(h))) throw new Error('The shared world list is damaged')
+      const missing = man ? man.version !== meta.version ? 1 : Object.values(man.files).filter(h => !fs.existsSync(path.join(dir, 'objects', h))).length : +!fs.existsSync(zipFile)
+      if (missing) throw new Error('The shared folder is still syncing (some world files are missing) — wait for your cloud app to finish, then start again')
       if (fs.existsSync(path.join(sdir, worldDirs(pid, kind)[0]))) await backupWorld(pid).then(n => log(`Backed up your old copy: ${n}`))
       log(`Downloading shared world v${meta.version} (saved by ${String(meta.by).split('@')[0]} ${new Date(meta.savedAt).toLocaleString()})…`)
-      const zip = unzipSync(fs.readFileSync(zipFile))
-      for (const d of worldDirs(pid, kind)) fs.rmSync(inside(sdir, d), { recursive: true, force: true })
-      for (const [f, data] of Object.entries(zip)) if (!f.endsWith('/')) write(sdir, f, data)
+      // The new world is built next to the old one and swapped in at the end: a crash or full disk midway keeps the old world.
+      const dirs = worldDirs(pid, kind), top = rel => dirs.find(d => rel.startsWith(d + '/'))
+      const dest = rel => { const t = top(rel); return inside(sdir, t ? `${t}.mm-new/${rel.slice(t.length + 1)}` : rel) }
+      for (const d of dirs) fs.rmSync(inside(sdir, `${d}.mm-new`), { recursive: true, force: true })
+      if (man) {
+        let reused = 0
+        for (const [rel, h] of Object.entries(man.files)) {
+          const to = dest(rel), here = inside(sdir, rel), same = fs.existsSync(here) && fileSha(here) === h
+          if (same && to === here) continue
+          fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(same ? here : path.join(dir, 'objects', h), to); reused += same
+        }
+        log(`${Object.keys(man.files).length - reused} changed files from the shared folder, ${reused} already here`)
+      } else for (const [f, data] of Object.entries(unzipSync(fs.readFileSync(zipFile)))) if (!f.endsWith('/')) write(path.dirname(dest(f)), path.basename(f), data)
+      for (const d of dirs) {
+        const cur = inside(sdir, d), fresh = `${cur}.mm-new`, old = `${cur}.mm-old`
+        fs.rmSync(old, { recursive: true, force: true })
+        if (fs.existsSync(cur)) fs.renameSync(cur, old)
+        if (fs.existsSync(fresh)) fs.renameSync(fresh, cur)
+        fs.rmSync(old, { recursive: true, force: true })
+      }
       save({ ...load(pid), server: { ...load(pid).server, syncVersion: meta.version } })
     } else log(meta ? `Shared world is up to date (v${meta.version})` : 'Shared folder is empty — your world will be uploaded when the server stops')
     writeLock(dir, { host: me(), since: Date.now(), heartbeat: Date.now(), address: null })
@@ -1128,18 +1147,31 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     if (lock && !lock.mine) throw new Error(`Not uploading: ${lock.host.split('@')[0]} is hosting now`)
     if (s?.online) { s.child.stdin.write(kind === 'bedrock' ? 'save hold\n' : 'save-off\nsave-all flush\n'); await new Promise(r => setTimeout(r, 3000)) }
     try {
-      const zip = {}
-      for (const d of worldDirs(pid, kind)) for (const f of walk(path.join(sdir, d))) if (!f.endsWith('session.lock')) zip[`${d}/${f}`] = fs.readFileSync(path.join(sdir, d, f))
-      for (const f of SYNC_FILES) if (fs.existsSync(path.join(sdir, f))) zip[f] = fs.readFileSync(path.join(sdir, f))
+      // Files are stored once by content (objects/<sha1>), so the cloud app uploads only the region files that changed.
+      const files = {}, objs = path.join(dir, 'objects'), prev = readJson(path.join(dir, 'world.json'))
+      const add = (rel, full) => {
+        const h = files[rel] = fileSha(full), o = path.join(objs, h)
+        if (!fs.existsSync(o)) fs.mkdirSync(objs, { recursive: true }), fs.copyFileSync(full, o + '.tmp'), fs.renameSync(o + '.tmp', o)
+      }
+      for (const d of worldDirs(pid, kind)) for (const f of walk(path.join(sdir, d))) if (!f.endsWith('session.lock')) add(`${d}/${f}`, path.join(sdir, d, f))
+      for (const f of SYNC_FILES) if (fs.existsSync(path.join(sdir, f))) add(f, path.join(sdir, f))
       const version = Math.max(p.server?.syncVersion || 0, readJson(path.join(dir, 'meta.json'))?.version || 0) + 1
-      fs.writeFileSync(path.join(dir, 'world.zip.tmp'), zipSync(zip, { level: 1 }))
-      fs.renameSync(path.join(dir, 'world.zip.tmp'), path.join(dir, 'world.zip'))
-      fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ version, savedAt: Date.now(), by: me(), mc: p.mc.version, kind }))
+      writeAtomic(path.join(dir, 'world.json'), JSON.stringify({ version, files }))
+      fs.rmSync(path.join(dir, 'world.zip'), { force: true }) // an older app must not load a stale zip under the new version number
+      writeAtomic(path.join(dir, 'meta.json'), JSON.stringify({ version, format: 2, savedAt: Date.now(), by: me(), mc: p.mc.version, kind }))
+      // Objects the previous version used stay one round, in case a friend's cloud app has only the older world.json yet.
+      const keep = new Set([...Object.values(files), ...Object.values(prev?.files || {})])
+      for (const o of fs.readdirSync(objs)) if (!keep.has(o)) fs.rmSync(path.join(objs, o), { force: true })
       save({ ...load(pid), server: { ...load(pid).server, syncVersion: version } })
       log?.(`World uploaded to the shared folder (v${version})`)
       return version
     } finally { if (s?.online) s.child.stdin.write(kind === 'bedrock' ? 'save resume\n' : 'save-on\n') }
   }
+  // SHA1 of a world file; unchanged files (same size + time) aren't read again on the next upload.
+  const shaCache = new Map()
+  const fileSha = f => { const st = fs.statSync(f), k = `${f}|${st.size}|${st.mtimeMs}`
+    if (!shaCache.has(k)) { if (shaCache.size > 50000) shaCache.clear(); shaCache.set(k, crypto.createHash('sha1').update(fs.readFileSync(f)).digest('hex')) }
+    return shaCache.get(k) }
   const releaseLock = pid => { const dir = syncDirOf(load(pid)); if (dir && lockInfo(dir)?.mine) fs.rmSync(path.join(dir, 'lock.json'), { force: true }) }
 
   const lanIp = () => Object.values(os.networkInterfaces()).flat().find(i => i.family === 'IPv4' && !i.internal)?.address || 'localhost'
@@ -2177,14 +2209,18 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       if (p.type !== 'modrinth') throw new Error('Only Minecraft profiles launch from here')
       const me = running[pid] = { preparing: true } // claims the profile now so a second Play click can't start a second game
       try {
-      const acct = await activeAccount()
+      if (!readAccounts().length) throw new Error('Add a Microsoft account in Settings to play') // before any download
+      const acctP = activeAccount(); acctP.catch(() => {}) // the token refresh runs while game files are checked
       const status = text => emit('status', { pid, text })
       const log = line => { (logs[pid] ||= []).push(line); if (logs[pid].length > 5000) logs[pid].shift(); emit('log', { pid, line }) }
       logs[pid] = []
       status('Preparing…')
-      const plan = await mcl.prepare({ mc: p.mc.version, loader: p.mc.loader, loaderVersion: p.mc.loaderVersion, log, progress: status, cancelled: () => me.stopped })
+      // Game files and mods are prepared at the same time; a failed prepare leaves only an up-to-date mods folder behind.
+      const [plan, deployed] = await Promise.all([mcl.prepare({ mc: p.mc.version, loader: p.mc.loader, loaderVersion: p.mc.loaderVersion, log, progress: status, cancelled: () => me.stopped }),
+        serialDeploy(pid, { vanilla })])
       if (me.stopped) throw new Error('Stopped')
-      p = await serialDeploy(pid, { vanilla })
+      p = deployed
+      const acct = await acctP
       if (plan.loaderVersion && plan.loaderVersion !== p.mc.loaderVersion) p.mc.loaderVersion = plan.loaderVersion, save(p)
       const opts = { ...settings().launch, ...p.launch, maxMem: memFor(p) }
       if (!/-XX:\+Use\w+GC/.test(opts.jvmArgs || '')) opts.jvmArgs = `${GC_FLAGS} ${opts.jvmArgs || ''}` // your own GC choice wins
