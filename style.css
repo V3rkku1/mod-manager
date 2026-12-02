@@ -667,3 +667,22 @@ dialog.ask { width: min(480px, 94vw); } dialog.ask ul { margin: 0; padding-left:
 .warnc { color: var(--warn); }
 #friendsBody .friend .acts.on { opacity: 1; }
 .acct > img.av { width: 24px; height: 24px; border-radius: 50%; flex: none; }
+/* Server graphs */
+.sstats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.sstats .stat { background: var(--card); border-radius: var(--radius); padding: 8px 10px; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; }
+.sstats .stat small { color: var(--muted); }
+.sstats .stat svg { grid-column: 1 / -1; width: 100%; height: 28px; }
+.sstats polyline { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.sstats .bad b { color: var(--warn); }
+.sstats .bad polyline { stroke: var(--warn); }
+.chan { align-items: center; gap: 8px; margin-bottom: 10px; color: var(--muted); }
+/* Skin & cape */
+.skinrow { display: flex; gap: 16px; align-items: center; margin-bottom: 14px; }
+.skin { width: 128px; height: 128px; image-rendering: pixelated; background: var(--input); border-radius: var(--radius); flex: none; }
+.capes { display: flex; flex-wrap: wrap; gap: 8px; }
+.capes button.on { outline: 2px solid var(--accent); }
+.capes img { width: 40px; height: 20px; image-rendering: pixelated; object-fit: cover; object-position: 0 0; }
+/* Screenshots */
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.shot { padding: 0; background: var(--card); overflow: hidden; aspect-ratio: 16 / 9; }
+.shot img { width: 100%; height: 100%; object-fit: cover; }

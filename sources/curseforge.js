@@ -17,7 +17,9 @@ module.exports = ({ files, settings }) => {
   const isMc = p => p.type === 'modrinth'
   const gameId = p => isMc(p) ? MC : p.game
   const fileFilter = p => isMc(p) ? `&gameVersion=${q(p.mc.version)}&modLoaderType=${LOADER[p.mc.loader] || 0}` : ''
-  const latestFile = async (p, id, classId) => (await api(`/mods/${q(id)}/files?pageSize=1${classId === 6 ? fileFilter(p) : isMc(p) ? `&gameVersion=${q(p.mc.version)}` : ''}`))[0]
+  // ch: update channel (releaseType 1 release, 2 beta, 3 alpha); none = newest file.
+  const RANK = { release: 1, beta: 2, alpha: 3 }
+  const latestFile = async (p, id, classId, ch) => (await api(`/mods/${q(id)}/files?pageSize=${ch ? 30 : 1}${classId === 6 ? fileFilter(p) : isMc(p) ? `&gameVersion=${q(p.mc.version)}` : ''}`)).find(f => !ch || f.releaseType <= RANK[ch])
 
   return {
     games: async () => {
@@ -61,7 +63,7 @@ module.exports = ({ files, settings }) => {
     },
 
     latest: async (p, mod) => {
-      const m = await api(`/mods/${q(mod.id)}`), f = await latestFile(p, mod.id, m.classId)
+      const m = await api(`/mods/${q(mod.id)}`), f = await latestFile(p, mod.id, m.classId, mod.channel)
       return f && { version: f.displayName, vid: String(f.id) }
     },
 
@@ -71,7 +73,7 @@ module.exports = ({ files, settings }) => {
       return {
         title: m.name, author: m.authors?.[0]?.name, icon: m.logo?.thumbnailUrl, summary: m.summary, body, format: 'html',
         gallery: (m.screenshots || []).map(s => s.url), website: m.links?.websiteUrl,
-        versions: list.map(f => ({ vid: String(f.id), name: f.displayName, date: f.fileDate, downloads: f.downloadCount })),
+        versions: list.map(f => ({ vid: String(f.id), name: f.displayName, date: f.fileDate, downloads: f.downloadCount, tag: { 2: 'beta', 3: 'alpha' }[f.releaseType] })),
       }
     },
 

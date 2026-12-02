@@ -50,6 +50,10 @@ Build locally: `npm run dist` (installer needs Windows or Wine; `npx electron-bu
 - Failed updates keep the old version; removing a mod shows Undo.
 - "What's new" changelog before updating (Modrinth, Thunderstore, CurseForge), also per version in mod details.
 - Favorites (star on any mod, star button next to search).
+- Update channel per mod (Modrinth, CurseForge): mod details → Versions → Updates: newest of any kind, releases and betas, or releases only.
+- Incompatible mods: **Fix** in the problem banner installs the newest version that works with the other mod and pins it.
+- Hover "Needed by" to see why a dependency is installed (Create → Flywheel → Ponder).
+- Adding a local jar warns when it's made for another loader or Minecraft version.
 - Background update check every 6 hours with badges on the profile icons and a desktop notification.
 
 ## Customize
@@ -100,6 +104,9 @@ Server tab (Minecraft profiles), a self-hosting panel similar to SquidServers:
 - Bedrock crossplay: Geyser + Floodgate (Fabric/NeoForge), Bedrock address shown (LAN; UDP).
 - Console with commands, Players (online list, op/kick/ban, whitelist), Settings (startup + server.properties editor: game mode, difficulty, PvP, seed, max players, whitelist…), Backups (back up now, back up on stop, restore, delete).
 - Auto-restart after crashes (max 3 in 10 minutes).
+- Live graphs while running: memory, CPU and TPS (TPS on Paper/Purpur, Forge, NeoForge and 1.20.3+), last 10 minutes.
+- Players: play time, joins and last seen per player.
+- **Pregenerate world** (Console): adds Chunky to the server and generates the area around spawn, so exploring doesn't lag.
 - "Get public address" checks the address from the internet the way a friend's game connects (Minecraft status ping) and says whether friends can join; also under Diagnostics.
 - Server types: this profile (mods), Paper or Purpur (plugins from Modrinth and Hangar), or Bedrock Dedicated Server.
 - Scheduler: backups every N hours, restarts every N hours, commands on start and on stop.
@@ -131,6 +138,8 @@ Minecraft profiles launch the game themselves: Vanilla, Fabric, Quilt, Forge, Ne
 - Import: .mrpack files and Prism/MultiMC, CurseForge, ATLauncher, GDLauncher instance folders.
 - Right-click a profile: duplicate, change icon, group, open folder, delete.
 - Play time is tracked per profile.
+- Worlds tab shows your screenshots; click one to open it.
+- Settings → Accounts → **Skin & cape**: upload a skin (classic / slim), reset it, pick a cape.
 - Out of memory with automatic memory: the next Play gets 2 GB more (up to 75% of RAM).
 - Crash finder → Find it automatically: each round plays by itself; reaching the main menu counts as worked, a crash as crashed.
 

@@ -149,13 +149,16 @@ async function steamWatch() {
 const row = (m, needs) => {
   const up = updates[cur.id]?.[m.id], src = srcOf(m)
   const parents = needs[m.id] || []
+  // Why it's installed: every chain from a mod you picked down to this one.
+  const roots = (id, seen) => cur.mods.filter(x => x.deps?.includes(id) && !seen.has(x.id)).flatMap(x => { seen.add(x.id); const up = x.auto ? roots(x.id, seen) : []; return up.length ? up.map(c => [...c, x.name]) : [[x.name]] })
+  const why = parents.length ? roots(m.id, new Set([m.id])).map(c => [...c, m.name].join(' → ')).join('\n') : ''
   return `<div class="mod ${m.disabled ? 'off' : ''} ${selected.has(m.id) ? 'sel' : ''}" ${instSort === 'order' ? 'draggable="true"' : ''} data-id="${esc(m.id)}" data-src="${src}">
   <input type="checkbox" class="pick" data-act="select" ${selected.has(m.id) ? 'checked' : ''} title="Select">
   ${m.icon ? `<img src="${esc(m.icon)}" alt="" loading="lazy" decoding="async">` : '<div class="noicon"></div>'}
   <div class="body"><div class="top"><b>${esc(m.name)}</b><span class="tag">${esc(m.version)}</span>
   ${src === 'local' ? '<span class="tag">Local file</span>' : cur.type === 'modrinth' ? `<span class="tag src ${src}">${SRC[src]}</span>` : ''}${m.pack ? '<span class="tag pack">Modpack</span>' : ''}
   ${up ? `<span class="tag upd">→ ${esc(up.version ?? up)}</span>` : ''}${steamTag(m)}${m.pinned ? `<span class="tag">${ic('key', 'i sm')} Pinned</span>` : ''}${((by) => by && social.me && by !== social.me ? `<span class="tag" title="Last changed by ${esc(by)}">${ic('user', 'i sm')} ${esc(by)}</span>` : '')(cur.shared?.state?.mods?.[m.id]?.by)}</div>
-  <p>${m.note ? `📝 ${esc(m.note)} · ` : ''}${parents.length ? `Needed by ${esc(parents.join(', '))} · ` : m.deps?.length ? `Uses ${m.deps.length} dependenc${m.deps.length === 1 ? 'y' : 'ies'} · ` : ''}${m.steam ? (m.size ? gb(m.size) : 'Steam Workshop') : `${m.files.length} file${m.files.length === 1 ? '' : 's'}`}</p></div>
+  <p>${m.note ? `📝 ${esc(m.note)} · ` : ''}${parents.length ? `<span title="${esc(why)}">Needed by ${esc(parents.join(', '))}</span> · ` : m.deps?.length ? `Uses ${m.deps.length} dependenc${m.deps.length === 1 ? 'y' : 'ies'} · ` : ''}${m.steam ? (m.size ? gb(m.size) : 'Steam Workshop') : `${m.files.length} file${m.files.length === 1 ? '' : 's'}`}</p></div>
   <div class="actions">
     ${up ? `<button class="icon" data-act="changes" title="What's new">${ic('file')}</button><button class="upd" data-act="update">${ic('up')} Update</button>` : ''}
     ${m.pack ? `<button class="icon" data-act="split" title="Show the mods in this pack separately">${ic('package')}</button>` : ''}
@@ -333,7 +336,7 @@ async function banners() {
   $('#banners').innerHTML = bisectBox() + (c.length && !cur.bisect ? `<div class="banner warn">${ic('alert')}<div><b>${c.length} problem${c.length > 1 ? 's' : ''}</b> <button class="linkish" data-ignall>Ignore all</button>${c.map((x, i) => `${i === 4 ? `<details><summary>${c.length - 4} more</summary>` : ''}<p>${x.type === 'file' ? `${esc(x.mods.join(' + '))} both write <code>${esc(x.file)}</code> — <b>${esc(x.winner)}</b> wins ${x.ids.slice(0, -1).map((id, i) => `<button class="linkish" data-win="${esc(id)}" data-after="${esc(x.ids.at(-1))}">Use ${esc(x.mods[i])}</button>`).join(' ')}` : x.type === 'missing' ? `${esc(x.mods.join(', '))} need${x.mods.length > 1 ? '' : 's'} <b>${esc(x.depName)}</b> ${x.disabled ? `(switched off) <button class="linkish" data-depon="${esc(x.dep)}">Turn on</button>` : `<button class="linkish" data-depadd="${esc(x.dep)}">Install it</button>`}`
       : x.type === 'duplicate' ? `${esc(x.files.join(' and '))} look like the same mod twice — switch one off`
       : x.type === 'bundled' ? `<b>${esc(x.mods[0])}</b> already contains ${esc(x.mods.slice(1).join(', '))} — switch those off`
-      : `${esc(x.mods.join(' and '))} are incompatible`} <button class="linkish muted" data-ign="${esc(x.key)}">Ignore</button></p>`).join('')}${c.length > 4 ? '</details>' : ''}${c.some(x => x.type === 'file') ? '<small class="muted">Lower in the list wins. Change order with these buttons, then Deploy.</small>' : ''}${unhide}</div></div>` : unhide ? `<p class="ignored">${unhide}</p>` : '')
+      : `${esc(x.mods.join(' and '))} are incompatible${x.pair ? ` <button class="linkish" data-fixinc="${esc(x.pair.join('|'))}" title="Install the newest ${esc(x.mods[0])} that works with ${esc(x.mods[1])}">Fix</button>` : ''}`} <button class="linkish muted" data-ign="${esc(x.key)}">Ignore</button></p>`).join('')}${c.length > 4 ? '</details>' : ''}${c.some(x => x.type === 'file') ? '<small class="muted">Lower in the list wins. Change order with these buttons, then Deploy.</small>' : ''}${unhide}</div></div>` : unhide ? `<p class="ignored">${unhide}</p>` : '')
     + (n ? `<div class="banner${f.changed ? '' : ' warn'}">${ic('refresh')}<div><b>${f.changed ? `${esc(f.owner || 'Your friend')} updated this pack` : `You changed ${esc(f.owner || 'your friend')}'s pack`}</b>
       <p>${diffText(d)}</p>${f.changed ? '' : '<p>Only the owner can change the shared list. Sync puts it back, or unfollow to keep your changes.</p>'}</div>
       ${f.changed ? '' : '<button id="unfollow">Unfollow</button>'}<button class="primary" id="syncFollow">Sync now</button></div>` : '')
@@ -434,6 +437,8 @@ $('#list').onclick = async e => {
   if (bk) return bulkAction(bk)
   const dp = e.target.closest('[data-depon], [data-depadd]')
   if (dp) { dp.disabled = true; const p = await run(() => dp.dataset.depon ? api.setDisabled(cur.id, dp.dataset.depon, false) : api.install(cur.id, 'modrinth', dp.dataset.depadd)); if (p) setProfile(p.profile || p), showInstalled(); return }
+  const fx = e.target.closest('[data-fixinc]')
+  if (fx) { fx.disabled = true; const r = await run(() => api.resolveConflict(cur.id, ...fx.dataset.fixinc.split('|'))); if (r) setProfile(r.profile), showInstalled(), toast(r.text); else fx.disabled = false; return }
   const w = e.target.closest('[data-win]'); if (w) { const p = await run(() => api.moveMod(cur.id, w.dataset.win, w.dataset.after)); if (p) setProfile(p), showInstalled(), toast('Order changed — Deploy to apply'); return }
   if (e.target.id === 'unfollow') return confirm('Stop following? The pack stays, with your changes, and no longer gets your friend\'s updates.') && run(async () => { setProfile(await api.unfollow(cur.id)); render(); toast('Unfollowed — this pack is yours now') })
   if (e.target.id === 'syncFollow') return run(async () => { e.target.disabled = true; const r = await api.sync(cur.id, `gist:${cur.follow.gist}`, { remove: true }); setProfile(r.profile); render(); toast(r.failed.length ? `Synced, ${r.failed.length} failed` : 'Synced with your friend', !!r.failed.length) })
@@ -542,8 +547,14 @@ function renderDetails(pane) {
     <button data-pane="vers" class="${pane === 'vers' ? 'on' : ''}">Versions (${d.versions.length})</button></div>
     <div class="dbody">${pane === 'desc'
       ? (d.gallery.length ? `<div class="gallery">${d.gallery.map(g => `<img src="${esc(g)}" alt="" loading="lazy">`).join('')}</div>` : '') + `<div class="desc">${toHtml(d)}</div>`
-      : `<div class="vers">${d.versions.map(v => `<div class="ver"><div><b>${esc(v.name)}</b><small>${v.date ? new Date(v.date).toLocaleDateString() : ''}${v.tag ? ' · ' + esc(v.tag) : ''}${v.downloads != null ? ` · ${fmt(v.downloads)} downloads` : ''}</small></div>
+      : (inst && ['modrinth', 'curseforge'].includes(d.src) ? `<label class="row chan">Updates <select id="detChan">${[['', 'Newest of any kind'], ['beta', 'Releases and betas'], ['release', 'Releases only']].map(([v, l]) => `<option value="${v}" ${(inst.channel || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : '')
+      + `<div class="vers">${d.versions.map(v => `<div class="ver"><div><b>${esc(v.name)}</b><small>${v.date ? new Date(v.date).toLocaleDateString() : ''}${v.tag ? ' · ' + esc(v.tag) : ''}${v.downloads != null ? ` · ${fmt(v.downloads)} downloads` : ''}</small></div>
         ${inst && String(inst.vid ?? inst.version) === String(v.vid) ? `<span class="tag">Installed</span>` : `<button data-ver="${esc(v.vid)}">${ic('download')} Install</button>`}<button class="icon" data-chg="${esc(v.vid)}" data-chgname="${esc(v.name)}" title="What changed">${ic('file')}</button></div>`).join('') || '<p class="muted">No versions for this game version / loader.</p>'}</div>`}</div>`
+}
+$('#detail').onchange = async e => {
+  if (e.target.id !== 'detChan') return
+  const p = await run(() => api.updateMod(cur.id, detail.id, { channel: e.target.value }))
+  if (p) setProfile(p), delete updates[cur.id], toast('Update channel saved')
 }
 $('#detail').onclick = async e => {
   const chg = e.target.closest('[data-chg]'); if (chg) return showChanges(detail.src, detail.id, detail.title, chg.dataset.chg, chg.dataset.chgname)
@@ -1018,6 +1029,7 @@ window.onEvent?.((e, d) => {
   if (e === 'profile') { setProfile(d); if (cur?.id === d.id && tab === 'installed') render() } // the Workshop window's button shows progress
   if (e === 'appUpdate') appUpdateProgress(d)
   if (e === 'sstatus') loadServers()
+  if (e === 'sstats' && cur?.id === d.pid && tab === 'server' && $('#sstats')) $('#sstats').innerHTML = statsHtml(d.stats, +$('#sstats').dataset.max)
   if ((e === 'slog' || e === 'sstatus') && cur?.id === d.pid && tab === 'server') e === 'slog' ? appendTo($('#slog'), d.line) : srvTab !== 'settings' && showServer()
   if (e === 'log' && autoFind?.pid === d.pid && !autoFind.worked && MENU.test(d.line)) autoFind.worked = true, api.stop(d.pid)
   if (e === 'log' && cur?.id === d.pid && tab === 'logs' && $('#logsel')?.value === 'live') appendLog(d.line)
@@ -1077,6 +1089,11 @@ async function showWorlds() {
       <button data-server="${esc(x.ip)}" title="Join">${ic('play')}</button><button class="icon" data-rmserver="${esc(x.ip)}" title="Remove">${ic('trash')}</button></div>`).join('') || '<p class="muted">No servers saved.</p>'}</div>
     <details class="more"><summary>Add server</summary><div class="row addsrv"><input name="sip" placeholder="Server address, e.g. play.example.com" maxlength="120"><input name="sname" placeholder="Name (optional)" maxlength="40"><button id="addServer">${ic('plus')} Add</button></div></details></div>
     <button id="savesdir">${ic('folder')} Open saves folder</button>`
+  // Screenshots load after the rest: thumbnails take a moment.
+  const shots = await api.screenshots(id).catch(() => [])
+  if (cur.id !== id || tab !== 'worlds' || !shots.length) return
+  $('#list .section').insertAdjacentHTML('afterend', `<div class="section"><h4>SCREENSHOTS</h4><div class="shots">${shots.map(s => `<button type="button" class="shot" data-shot="${esc(s.name)}" title="${esc(s.name)} · ${new Date(s.time).toLocaleString()}"><img src="${s.thumb}" alt=""></button>`).join('')}</div>
+    <button id="shotdir">${ic('folder')} Open screenshots folder</button></div>`)
 }
 
 // Options save as you change them (no Save button). Rare launch settings sit under Advanced.
@@ -1133,6 +1150,8 @@ $('#list').addEventListener('click', async e => {
     return
   }
   if (t.id === 'savesdir') api.openProfileFolder(id, 'saves')
+  if (t.id === 'shotdir') api.openProfileFolder(id, 'screenshots')
+  if (t.dataset.shot) api.openScreenshot(id, t.dataset.shot)
   if (t.id === 'optRepair') { t.disabled = true; await run(() => api.repair(id)) && toast('Game files repaired'); t.disabled = false }
   if (t.id === 'optExport') { const f = await api.saveFile(`${cur.name.replace(/[^\w -]/g, '')}.mrpack`, 'mrpack'); if (f) { const n = await run(() => api.exportMrpack(id, f)); if (n != null) toast(`Exported (${n} Modrinth downloads, rest bundled)`) } }
   if (t.id === 'optDup') { const p = await run(() => api.duplicate(id)); if (p) await refresh(p.id), toast('Duplicated') }
@@ -1160,7 +1179,7 @@ $('#list').addEventListener('input', e => { if (e.target.name === 'maxMem' && e.
 
 
 // Local files: button + drag and drop
-const addPaths = paths => paths.length && run(async () => { let p; for (const f of paths) p = await fm(await api.addLocal(cur.id, [f])); setProfile(p); tab = 'installed'; render(); toast(paths.some(f => /\.mrpack$/i.test(f)) ? packMsg(p.packUpdate) : `Added ${paths.length} file(s)`) })
+const addPaths = paths => paths.length && run(async () => { let p; for (const f of paths) p = await fm(await api.addLocal(cur.id, [f])), warn(p); setProfile(p); tab = 'installed'; render(); toast(paths.some(f => /\.mrpack$/i.test(f)) ? packMsg(p.packUpdate) : `Added ${paths.length} file(s)`) })
 const packMsg = u => `${u.name} ${u.version || ''}: ${[[u.added, 'new'], [u.updated, 'updated'], [u.removed, 'removed']].map(([l, w]) => `${l.length} ${w}`).join(', ')}, ${u.kept} unchanged`
   + (u.newer.length ? ` · kept your newer ${u.newer.join(', ')}` : '') + (u.updated.length ? ` · ${u.updated.slice(0, 3).join('; ')}${u.updated.length > 3 ? '…' : ''}` : '')
 // Paste a list: Modrinth / Thunderstore links become IDs; anything else is tried as an ID, then as a search (top result).
@@ -1272,14 +1291,39 @@ $('#iconInput').onchange = async e => {
 async function showAccounts() {
   const list = await api.accounts()
   $('#accts').innerHTML = list.map(a => `<div class="acct ${a.active ? 'on' : ''}"><img src="https://mc-heads.net/avatar/${esc(a.uuid)}/32" alt=""><b>${esc(a.name)}</b>
+    <button type="button" data-skin="${esc(a.uuid)}" data-name="${esc(a.name)}">Skin & cape</button>
     ${a.active ? '<span class="tag">Active</span>' : `<button type="button" data-use="${esc(a.uuid)}">Use</button>`}
     <button type="button" class="icon" data-rm="${esc(a.uuid)}" title="Remove">${ic('trash')}</button></div>`).join('') || '<p class="muted small">No accounts yet.</p>'
 }
 $('#accts').onclick = async e => {
   const u = e.target.closest('[data-use]')?.dataset.use, r = e.target.closest('[data-rm]')?.dataset.rm
+  const sk = e.target.closest('[data-skin]'); if (sk) return openSkin(sk.dataset.skin, sk.dataset.name)
   if (u) await api.setActiveAccount(u)
   if (r && confirm('Remove this account?')) await api.removeAccount(r)
   showAccounts()
+}
+// Skin & cape of one account (changes it on Minecraft's side, for every launcher).
+let skinFor
+async function openSkin(uuid, name) {
+  skinFor = uuid; $('#skinTitle').textContent = `${name}: skin & cape`; $('#skinBody').innerHTML = '<div class="skel"></div>'; $('#skinDlg').showModal()
+  drawSkin(await run(() => api.skinGet(uuid)))
+}
+function drawSkin(s) {
+  if (!s) return $('#skinDlg').close()
+  $('#skinBody').innerHTML = `<div class="skinrow">${s.skin ? `<img class="skin" src="${esc(s.skin)}" alt="Skin">` : '<div class="skin"></div>'}
+    <div><label>MODEL<select id="skinVar"><option value="classic">Classic (wide arms)</option><option value="slim" ${s.variant === 'slim' ? 'selected' : ''}>Slim (thin arms)</option></select></label>
+      <div class="row"><button type="button" class="primary" id="skinPick">${ic('download')} Upload skin (PNG)</button><input type="file" id="skinFile" accept="image/png" hidden><button type="button" id="skinReset">Reset</button></div></div></div>
+    <h4>CAPE</h4><div class="capes"><button type="button" data-cape="" class="${s.capes.some(c => c.active) ? '' : 'on'}">None</button>${s.capes.map(c => `<button type="button" data-cape="${esc(c.id)}" class="${c.active ? 'on' : ''}"><img src="${esc(c.url)}" alt="">${esc(c.name)}</button>`).join('')}</div>
+    ${s.capes.length ? '' : '<p class="muted small">This account has no capes.</p>'}`
+}
+$('#skinBody').onchange = async e => {
+  const f = e.target.id === 'skinFile' && e.target.files[0]
+  if (e.target.id === 'skinVar' || f) { const s = await run(() => api.skinSet(skinFor, f ? filePath(f) : null, $('#skinVar').value)); if (s) drawSkin(s), toast('Skin changed'), showAccounts() }
+}
+$('#skinBody').onclick = async e => {
+  if (e.target.closest('#skinPick')) return $('#skinFile').click()
+  const c = e.target.closest('[data-cape]')
+  if (c || e.target.id === 'skinReset') { if (!c && !confirm('Go back to the default skin?')) return; const s = await run(() => c ? api.capeSet(skinFor, c.dataset.cape) : api.skinReset(skinFor)); if (s) drawSkin(s), toast(c ? 'Cape changed' : 'Skin reset') }
 }
 $('#addAcct').onclick = () => run(async () => {
   const f = $('#settingsForm')
@@ -1629,12 +1673,14 @@ async function showServer() {
         ${s.address ? `<button id="srvInvite" class="primary">${ic('share')} Copy invite link</button>` : ''}</div>
       ${kind === 'bedrock' && !s.playit && !s.address ? `<p class="muted small">Bedrock online play: link playit.gg in Settings → Accounts, or forward UDP port ${esc(o.port)} on your router.</p>` : ''}
       ${s.voice ? '<p class="muted small">Voice chat: set the Voice chat address as voice_host in config/voicechat/voicechat-server.properties.</p>' : ''}` : ''}
+    ${s.running ? `<div id="sstats" class="sstats" data-max="${+o.maxMem || 2048}">${statsHtml(s.stats, +o.maxMem || 2048)}</div>` : ''}
     <div class="dtabs stabs">${tabs}</div><div id="spane"></div></div>`
   const pane = $('#spane')
   if (srvTab === 'console') {
     pane.innerHTML = `<div id="slog" class="console">${s.log.map(l => `<div class="${logClass(l)}">${esc(l)}</div>`).join('')}</div>
       <div class="row"><input id="scmd" placeholder="Server command, Enter to send (↑ ↓ for earlier ones)" ${s.running ? '' : 'disabled'}><button id="srvShareLog" class="grow0">${ic('share')} Share log</button></div>
-      ${s.online ? `<div class="qcmd">${QUICK.filter(([, , b]) => kind !== 'bedrock' || b).map(([l, c]) => `<button type="button" data-qcmd="${esc(c)}">${l}</button>`).join('')}</div>` : ''}`
+      ${s.online ? `<div class="qcmd">${QUICK.filter(([, , b]) => kind !== 'bedrock' || b).map(([l, c]) => `<button type="button" data-qcmd="${esc(c)}">${l}</button>`).join('')}
+        ${kind !== 'bedrock' ? '<button type="button" id="srvPregen" title="Generate the world around spawn now (Chunky), so exploring later doesn\'t lag">Pregenerate world</button>' : ''}</div>` : ''}`
     $('#slog').scrollTop = $('#slog').scrollHeight
   }
   if (srvTab === 'players') {
@@ -1645,7 +1691,7 @@ async function showServer() {
     const tag = (on, label, cls = '') => on ? `<span class="tag ${cls}">${label}</span>` : ''
     const act = (a, n, label, cls = '') => `<button type="button" data-pact="${a}" data-name="${esc(n)}" class="${cls}" ${dis}>${label}</button>`
     const row = n => `<div class="prow ${has(pl.online, n) ? 'on' : ''}"><input type="checkbox" data-psel="${esc(n)}" ${selPlayers.has(n) ? 'checked' : ''} title="Select">
-      <img src="https://mc-heads.net/avatar/${esc(n)}/32" alt="" loading="lazy"><div class="pname"><b>${esc(n)}</b><span>${tag(has(pl.online, n), 'Online', 'ok')}${tag(has(pl.ops, n), 'Operator')}${tag(has(pl.whitelist, n), bed ? 'Allowlist' : 'Whitelist')}${tag(has(pl.banned, n), 'Banned', 'bad')}</span></div>
+      <img src="https://mc-heads.net/avatar/${esc(n)}/32" alt="" loading="lazy"><div class="pname"><b>${esc(n)}</b><span>${playedTag(pl.history?.[n], has(pl.online, n))}${tag(has(pl.online, n), 'Online', 'ok')}${tag(has(pl.ops, n), 'Operator')}${tag(has(pl.whitelist, n), bed ? 'Allowlist' : 'Whitelist')}${tag(has(pl.banned, n), 'Banned', 'bad')}</span></div>
       <div class="pacts">${has(pl.online, n) ? act('kick', n, 'Kick') : ''}${bed ? '' : has(pl.ops, n) ? act('deop', n, 'Remove op') : act('op', n, 'Make op')}
         ${has(pl.whitelist, n) ? act('disallow', n, bed ? 'Remove from allowlist' : 'Remove from whitelist') : act('allow', n, bed ? 'Allowlist' : 'Whitelist')}
         ${bed ? '' : has(pl.banned, n) ? act('pardon', n, 'Unban') : act('ban', n, 'Ban', 'danger')}
@@ -1873,12 +1919,32 @@ $('#list').addEventListener('keydown', e => {
   const c = e.target.value.trim(); api.serverCmd(cur.id, c); e.target.value = ''
   if (cmdHist.at(-1) !== c) cmdHist.push(c); cmdHist.splice(0, cmdHist.length - 50); cmdAt = cmdHist.length
 })
+// Server graphs (memory, CPU, TPS): the last 10 minutes, one point every 10 seconds.
+const spark = (vals, max) => vals.length > 1 ? `<svg viewBox="0 0 100 24" preserveAspectRatio="none"><polyline points="${vals.map((v, i) => `${(i / (vals.length - 1) * 100).toFixed(1)},${(23 - Math.min(v / max, 1) * 22).toFixed(1)}`).join(' ')}"/></svg>` : ''
+function statsHtml(st, maxMem) {
+  const l = st.at(-1); if (!l) return '<small class="muted">Memory, CPU and TPS graphs show up after 20 seconds online.</small>'
+  const tps = st.map(x => x.tps).filter(x => x != null)
+  return [['Memory', `${(l.mem / 1024).toFixed(1)} / ${(maxMem / 1024).toFixed(1)} GB`, st.map(x => x.mem), maxMem, l.mem > maxMem * 0.9],
+    ['CPU', `${l.cpu}%`, st.map(x => x.cpu), 100, l.cpu > 90],
+    ...(tps.length ? [['TPS', tps.at(-1).toFixed(1), tps, 20, tps.at(-1) < 15]] : [])]
+    .map(([n, v, vals, max, bad]) => `<div class="stat ${bad ? 'bad' : ''}"><small>${n}</small><b>${v}</b>${spark(vals, max)}</div>`).join('')
+}
+// Players tab: play time and last seen (counted while Mod Manager runs the server).
+const dur = s => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min` : `${Math.max(1, Math.round(s / 60))} min`
+const playedTag = (h, online) => h ? `<span class="tag" title="First seen ${new Date(h.first).toLocaleDateString()} · ${h.joins} join${h.joins === 1 ? '' : 's'}">Played ${dur(h.secs)}${online ? '' : ` · seen ${ago(h.last)}`}</span>` : ''
 const QUICK = [['Day', 'time set day', true], ['Night', 'time set night', true], ['Clear weather', 'weather clear', true], ['Save world', 'save-all'], ['Players', 'list', true]]
 $('#list').addEventListener('click', e => {
   if (tab !== 'server') return
   const q = e.target.closest('[data-qcmd]')?.dataset.qcmd; if (q) return api.serverCmd(cur.id, q), toast(`Sent: ${q}`)
   const d = e.target.closest('[data-srvdir]')?.dataset.srvdir; if (d) api.openProfileFolder(cur.id, d)
+  if (e.target.id === 'srvPregen') pregen()
 })
+async function pregen() {
+  const r = await ask('Pregenerate: radius in blocks around spawn (2000 = a 4000 × 4000 area)', '2000'); if (r === null) return
+  const res = await run(() => api.serverPregen(cur.id, r)); if (!res) return
+  toast(res === 'started' ? 'Pregenerating: progress shows in the console. Send "chunky pause" to stop, "chunky continue" to go on.'
+    : res === 'restart' ? 'Chunky added to the server: restart it, then press Pregenerate world again' : 'Chunky added: start the server, then press Pregenerate world again')
+}
 // Running servers: green Server tab + rail dot, and "joined" / "left" / "online" notices wherever you are in the app.
 async function loadServers() {
   const was = srvState; srvState = await api.serversState().catch(() => ({}))

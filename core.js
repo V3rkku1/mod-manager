@@ -54,6 +54,28 @@ async function pingMc(address, timeout = 8000) {
 // Same size and modification time (or the same hard link): treated as the same file, so it isn't copied again.
 const sameFile = (a, b) => { try { const x = fs.statSync(a), y = fs.statSync(b); return x.size === y.size && (x.ino === y.ino || x.mtimeMs === y.mtimeMs) } catch { return false } }
 const writeAtomic = (file, text) => { fs.writeFileSync(file + '.tmp', text); fs.renameSync(file + '.tmp', file) }
+// CPU seconds used so far + memory (bytes) of a process, for the server graphs.
+// shortcut: tasklist gives CPU time in whole seconds, so with 10 s samples CPU % is ±10% of one core; use PDH counters if that matters.
+function procSample(pid) {
+  if (process.platform === 'win32') return new Promise(res => execFile('tasklist', ['/v', '/fo', 'csv', '/nh', '/fi', `PID eq ${pid}`], { windowsHide: true }, (e, out) => {
+    const c = String(out).match(/"[^"]*"/g)?.map(x => x.slice(1, -1)); if (e || !c || c.length < 8) return res(null)
+    const [h, m, s] = c[7].split(':').map(Number); res({ cpu: h * 3600 + m * 60 + s, mem: parseInt(c[4].replace(/\D/g, ''), 10) * 1024 })
+  }))
+  try {
+    const st = fs.readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1].split(' '), rss = fs.readFileSync(`/proc/${pid}/status`, 'utf8').match(/VmRSS:\s+(\d+)/)
+    return Promise.resolve({ cpu: (+st[11] + +st[12]) / 100, mem: +rss[1] * 1024 })
+  } catch { return Promise.resolve(null) }
+}
+// TPS from the answer to the server's tps command: Paper "tps", Forge "forge tps", NeoForge "neoforge tps", vanilla 1.20.3+ "tick query".
+const TPS_LINE = /TPS from last|Mean tick time|Mean TPS|\bTPS \(|Target tick rate|Average time per tick|Percentiles: P50|The game is (running|sprinting|frozen)/
+const tpsOf = l => {
+  let m
+  if ((m = l.match(/TPS from last[^:]*:\s*\D*([\d.]+)/))) return Math.min(20, +m[1])
+  if ((m = l.match(/Overall.*?Mean TPS: ([\d.]+)|Overall: ([\d.]+) TPS/))) return Math.min(20, +(m[1] || m[2]))
+  if ((m = l.match(/Average time per tick: ([\d.]+) ?ms/))) return Math.min(20, 1000 / Math.max(+m[1], 0.001))
+  return null
+}
+const verGe = (v, w) => { const a = v.split('.').map(Number), b = w.split('.').map(Number); for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0); return true }
 const url = s => typeof s === 'string' && (s.startsWith('https://') || (/^data:image\/(png|jpeg|webp);base64,/.test(s) && s.length < 400e3)) ? s : undefined
 const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '')
 
@@ -467,6 +489,21 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     }
     return { ...p, fomod: { stage: pf.stage, name: pf.mod.name, xml: xml.replace(/^\uFEFF/, ''), images } }
   }
+  // Local jar made for another loader or Minecraft version: Modrinth knows the jar by sha1 (loaders + game versions);
+  // otherwise its metadata only tells the loader.
+  async function jarCompat(p, full, data, name) {
+    const { loader, version } = p.mc, fits = l => l.includes(loader) || (loader === 'quilt' && l.includes('fabric'))
+    if (loader === 'vanilla') return `${name}: vanilla profiles don't load mods. Make a Fabric, Forge or NeoForge profile.`
+    const v = await json(`${MR}/version_file/${crypto.createHash('sha1').update(data).digest('hex')}?algorithm=sha1`).catch(() => null)
+    if (v?.loaders && v.game_versions) return fits(v.loaders) && v.game_versions.includes(version) ? null
+      : `${name} is made for ${v.loaders.join('/')} ${v.game_versions.slice(-3).join(', ')}, not ${loader} ${version}. It may crash the game.`
+    const z = zipEntries(full, n => /^(fabric\.mod\.json|quilt\.mod\.json|META-INF\/(neoforge\.)?mods\.toml)$/.test(n))
+    const l = [...(z['fabric.mod.json'] ? ['fabric'] : []), ...(z['quilt.mod.json'] ? ['quilt'] : []), ...(z['META-INF/mods.toml'] ? ['forge', 'neoforge'] : []), ...(z['META-INF/neoforge.mods.toml'] ? ['neoforge'] : [])]
+    return l.length && !fits(l) ? `${name} is a ${l[0]} mod, but this profile uses ${loader}. It won't load.` : null
+  }
+  // Kept on a mod across updates. channel: its update channel, so Update picks the newest version of that channel.
+  const KEEP = ['disabled', 'pinned', 'note', 'auto', 'channel']
+  const chanVid = async (p, m) => m.channel ? (await S[srcOf(p, m)].latest(p, m))?.vid ?? null : null
   // Replacing a mod keeps the old files aside until the new version is in, so a failed download never loses the mod.
   const install = async (pid, src, id, vid, nxm, deps = true) => {
     const old = load(pid).mods.find(m => m.id === id)
@@ -481,7 +518,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     try {
       const p = load(pid), warn = await installMod(p, src, id, vid, deps, nxm)
       const m = p.mods.find(m => m.id === id)
-      if (m) for (const k of ['disabled', 'pinned', 'note', 'auto']) if (old[k] !== undefined) m[k] = old[k]
+      if (m) for (const k of KEEP) if (old[k] !== undefined) m[k] = old[k]
       if (p.pendingFomod) {
         const keep = path.join(dir(pid), 'files', `.old-${p.pendingFomod.stage}`)
         fs.rmSync(keep, { recursive: true, force: true }); if (fs.existsSync(stash)) fs.renameSync(stash, keep)
@@ -503,14 +540,14 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const updateMany = async (pid, ids) => {
     const p0 = load(pid), olds = p0.mods.filter(m => ids.includes(m.id)), failed = [], warn = [], failedIds = []
     if (p0.type === 'nexus') {
-      for (const o of olds) await install(pid, srcOf(load(pid), o), o.id, null).then(r => warn.push(...r.warn || []), e => (failed.push(`${o.name}: ${e.message}`), failedIds.push(o.id)))
+      for (const o of olds) await install(pid, srcOf(load(pid), o), o.id, await chanVid(load(pid), o)).then(r => warn.push(...r.warn || []), e => (failed.push(`${o.name}: ${e.message}`), failedIds.push(o.id)))
       return { profile: load(pid), failed, failedIds, warn }
     }
     const stash = path.join(dir(pid), '.stash-many'), moved = {}, key = o => stageKey('u', o.id)
     fs.rmSync(stash, { recursive: true, force: true })
     for (const o of olds) moved[o.id] = o.files.filter(f => fs.existsSync(mf(p0, o, f))).map(f => (move(mf(p0, o, f), inside(stash, `${key(o)}/${f}`)), f))
     const p = save({ ...p0, mods: p0.mods.filter(m => !ids.includes(m.id)) })
-    await pool(olds, 6, o => installMod(p, srcOf(p0, o), o.id, null).then(w => warn.push(...w), e => {
+    await pool(olds, 6, o => chanVid(p, o).then(vid => installMod(p, srcOf(p0, o), o.id, vid)).then(w => warn.push(...w), e => {
       failed.push(`${o.name}: ${e.message}`); failedIds.push(o.id)
       for (const f of moved[o.id]) move(inside(stash, `${key(o)}/${f}`), mf(p, o, f))
       p.mods.push(o)
@@ -518,7 +555,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     const order = new Map(p0.mods.map((m, i) => [m.id, i]))
     for (const o of olds) {
       const m = p.mods.find(m => m.id === o.id); if (!m || m === o) continue
-      for (const k of ['disabled', 'pinned', 'note', 'auto']) if (o[k] !== undefined) m[k] = o[k]
+      for (const k of KEEP) if (o[k] !== undefined) m[k] = o[k]
       if (!o.stage) for (const f of moved[o.id]) if (!m.files.includes(f)) try { remove(files(p), f) } catch {} // tidy folders left by an old unstaged version
     }
     p.mods.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9)) // new dependencies go last
@@ -581,14 +618,28 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const clientId = () => settings().msClientId || (() => { throw new Error('Add your Microsoft (Azure) client ID in Settings first') })()
   let pending = null
   const running = {}, logs = {}
-  async function activeAccount() {
-    const list = readAccounts(), a = list.find(a => a.uuid === settings().activeAccount) || list[0]
+  async function activeAccount(uuid = settings().activeAccount) {
+    const list = readAccounts(), a = list.find(a => a.uuid === uuid) || list[0]
     if (!a) throw new Error('Add a Microsoft account in Settings to play')
     if (a.expires > Date.now() + 5 * 60e3) return a
     const ms = await auth.refresh(clientId(), a.refresh), mc = await auth.minecraft(ms.access_token)
     const fresh = { ...a, ...mc, refresh: ms.refresh_token || a.refresh }
     writeAccounts(list.map(x => x.uuid === a.uuid ? fresh : x))
     return fresh
+  }
+  // Skin + capes of one account (Minecraft services API). A change is followed by a fresh read of the profile.
+  async function skinApi(uuid, method, sub, body) {
+    const a = await activeAccount(uuid); if (a.uuid !== uuid) throw new Error('Account not found')
+    const call = async (m = 'GET', s = '', b) => {
+      const form = b instanceof FormData, r = await fetch(`https://api.minecraftservices.com/minecraft/profile${s}`, { method: m,
+        headers: { authorization: `Bearer ${a.token}`, ...(b && !form ? { 'content-type': 'application/json' } : {}) }, body: form ? b : b && JSON.stringify(b) })
+      if (!r.ok) throw new Error(r.status === 429 ? 'Too many skin changes. Wait a minute.' : r.status === 400 ? 'Minecraft refused this skin (64×64 or 64×32 PNG only)' : `Minecraft services answered ${r.status}`)
+      return m === 'GET' ? r.json() : null
+    }
+    if (method) await call(method, sub, body)
+    const prof = await call(), https = u => u?.replace(/^http:/, 'https:'), on = prof.skins?.find(s => s.state === 'ACTIVE')
+    writeAccounts(readAccounts().map(x => x.uuid === uuid ? { ...x, skin: https(on?.url) } : x))
+    return { skin: https(on?.url), variant: on?.variant?.toLowerCase() || 'classic', capes: (prof.capes || []).map(c => ({ id: c.id, name: c.alias, url: https(c.url), active: c.state === 'ACTIVE' })) }
   }
   const servers = {}
   const pit = require('./playit')(path.join(root, '..'))
@@ -1087,7 +1138,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         const plan = await serverPlan(p)
         // Only changed jars are copied; jars no longer wanted are removed (Geyser's own jars stay while crossplay is on).
         const want = new Set(plan.files.map(([f]) => f))
-        for (const f of walk(path.join(sdir, 'mods'))) if (!want.has(`mods/${f}`) && !(geyser && /^(geyser|floodgate)/i.test(path.basename(f)))) fs.rmSync(path.join(sdir, 'mods', f), { force: true })
+        for (const f of walk(path.join(sdir, 'mods'))) if (!want.has(`mods/${f}`) && !(geyser && /^(geyser|floodgate)/i.test(path.basename(f))) && !/^chunky/i.test(path.basename(f))) fs.rmSync(path.join(sdir, 'mods', f), { force: true })
         await pool(plan.files, 8, async ([f, from]) => { const to = inside(sdir, f); if (sameFile(from, to)) return
           await fsp.mkdir(path.dirname(to), { recursive: true }); await fsp.copyFile(from, to); const st = await fsp.stat(from); await fsp.utimes(to, st.atimeMs / 1000, st.mtimeMs / 1000) })
         const skipped = plan.rows.filter(r => !r.on && !r.disabled)
@@ -1124,7 +1175,18 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const args = kind === 'bedrock' ? [] : [`-Xmx${+maxMem}M`, '-Dlog4j2.formatMsgNoLookups=true', ...plan.args]
       const child = s.child = spawn(plan.java, args, { cwd: sdir, env: { ...process.env, ...plan.env } })
       const run = text => String(text).split(/\r?\n/).map(l => l.trim()).filter(Boolean).forEach(c => child.stdin.write(c + '\n'))
+      // Player history (first / last seen, joins, play time) in the server folder; play time counts on leave and on stop.
+      const histFile = path.join(sdir, 'mm-players.json')
+      s.hist = readJson(histFile) || {}; s.joined = {}
+      const seen = (n, on) => {
+        const h = s.hist[n] ||= { first: Date.now(), secs: 0, joins: 0 }; h.last = Date.now()
+        if (on) h.joins++, s.joined[n] = Date.now()
+        else if (s.joined[n]) h.secs += Math.round((Date.now() - s.joined[n]) / 1000), delete s.joined[n]
+        try { writeAtomic(histFile, JSON.stringify(s.hist)) } catch {}
+      }
       const out = d => String(d).split(/\r?\n/).filter(Boolean).forEach(l => {
+        // Answers to the stats probe below stay out of the console.
+        if (s.probeAt && Date.now() - s.probeAt < 3000 && TPS_LINE.test(l)) { const t = tpsOf(l); if (t != null) s.tps = +t.toFixed(1); return }
         log(l)
         if (!s.online && /Done \(|Server started\./.test(l)) {
           s.online = true; s.since = Date.now(); status(); run(onStart)
@@ -1133,13 +1195,14 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
           if (+restartEvery) s.timers.push(setInterval(() => { run(onStop); s.restart = true; s.stopping = true; run('stop') }, restartEvery * 3600e3))
         }
         const j = l.match(/: (\w{1,16}) joined the game|Player connected: ([^,]+),/), left = l.match(/: (\w{1,16}) left the game|Player disconnected: ([^,]+),/)
-        if (j) s.players.add(j[1] || j[2]), status()
-        if (left) s.players.delete(left[1] || left[2]), status()
+        if (j) s.players.add(j[1] || j[2]), seen(j[1] || j[2], true), status()
+        if (left) s.players.delete(left[1] || left[2]), seen(left[1] || left[2], false), status()
       })
       child.stdout.on('data', out); child.stderr.on('data', out)
       child.on('error', e => log(`Could not start: ${e.message}`))
       child.on('exit', async code => {
         s.timers.forEach(clearInterval); s.tunnel?.close(); log(`Server stopped (code ${code})`)
+        for (const n of Object.keys(s.joined)) seen(n, false)
         if (s.playit && !Object.values(servers).some(x => x !== s && x.playit)) pit.stopAgent()
         lastLogs[pid] = s.log; delete servers[pid]
         if (!s.stopping) lastIssues[pid] = analyzeServer(s.log)
@@ -1156,6 +1219,21 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         }
       })
       s.stopCmds = onStop
+      // Graphs: memory, CPU and TPS every 10 seconds, the last 10 minutes kept.
+      const tpsCmd = kind === 'paper' || kind === 'purpur' ? 'tps' : kind === 'bedrock' ? null
+        : loader === 'forge' ? 'forge tps' : loader === 'neoforge' ? 'neoforge tps' : verGe(p.mc.version, '1.20.3') ? 'tick query' : null
+      s.stats = []
+      s.timers.push(setInterval(async () => {
+        if (!s.online) return
+        if (tpsCmd) s.probeAt = Date.now(), child.stdin.write(tpsCmd + '\n')
+        const r = await procSample(child.pid), t = Date.now()
+        if (r && s.lastSample) {
+          s.stats.push({ t, mem: Math.round(r.mem / 1048576), cpu: Math.round(Math.max(0, (r.cpu - s.lastSample.cpu) / ((t - s.lastSample.t) / 1000)) / os.cpus().length * 100), tps: tpsCmd ? s.tps ?? null : null })
+          if (s.stats.length > 60) s.stats.shift()
+          emit('sstats', { pid, stats: s.stats })
+        }
+        if (r) s.lastSample = { t, cpu: r.cpu }
+      }, 10e3))
       // Heartbeat keeps the host lock fresh; periodic upload protects against a crash losing the shared world.
       if (syncDirOf(p)) {
         s.timers.push(setInterval(() => { try { writeLock(syncDirOf(load(pid)), { heartbeat: Date.now(), address: s.address || null }) } catch {} }, 30e3))
@@ -1550,7 +1628,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const batch = {}
       if (p.type === 'modrinth' && p.mc.loader !== 'vanilla') {
         const hashOf = {}
-        for (const m of p.mods) if (srcOf(p, m) === 'modrinth' && !m.pinned && !m.pack && m.files.length === 1 && m.files[0].startsWith('mods/'))
+        for (const m of p.mods) if (srcOf(p, m) === 'modrinth' && !m.pinned && !m.channel && !m.pack && m.files.length === 1 && m.files[0].startsWith('mods/')) // channel: the batch can't filter by release type
           try { hashOf[fileSha(mf(p, m, m.files[0]))] = m.id } catch {} // unchanged jars aren't read again
         if (Object.keys(hashOf).length) {
           const r = await json(`${MR}/version_files/update`, { 'content-type': 'application/json' },
@@ -1566,7 +1644,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     update: async (pid, id) => {
       const was = load(pid).mods.find(m => m.id === id)
       if (!was) throw new Error('Mod not installed')
-      return install(pid, srcOf(load(pid), was), id, null)
+      return install(pid, srcOf(load(pid), was), id, await chanVid(load(pid), was))
     },
 
     // Copy enabled mods + shared configs into the target folder; removes what the previous deploy put there first.
@@ -1816,6 +1894,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const p = load(pid), m = p.mods.find(m => m.id === id)
       if (m && 'pinned' in patch) m.pinned = !!patch.pinned || undefined
       if (m && 'note' in patch) m.note = String(patch.note || '').slice(0, 300) || undefined
+      if (m && 'channel' in patch) m.channel = ['release', 'beta'].includes(patch.channel) ? patch.channel : undefined
       return save(p)
     },
     // Dependencies installed automatically that nothing needs any more.
@@ -1828,7 +1907,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const p = load(pid), on = p.mods.filter(m => !m.disabled), owner = {}, out = []
       for (const m of on) for (const f of m.files) (owner[f] ||= []).push(m)
       for (const [file, ms] of Object.entries(owner)) if (ms.length > 1 && !/\/config\//i.test(`/${file}`)) out.push({ type: 'file', file, mods: ms.map(m => m.name), ids: ms.map(m => m.id), winner: ms.at(-1).name })
-      for (const m of on) for (const bad of m.incompat || []) { const o = on.find(x => x.id === bad); if (o) out.push({ type: 'incompatible', mods: [m.name, o.name] }) }
+      for (const m of on) for (const bad of m.incompat || []) { const o = on.find(x => x.id === bad); if (o) out.push({ type: 'incompatible', mods: [m.name, o.name], pair: srcOf(p, m) === 'modrinth' && !m.pack ? [m.id, o.id] : undefined }) }
       // Required mods that are missing or switched off (deps recorded at install).
       const missing = [...new Set(on.flatMap(m => (m.deps || []).filter(d => !on.some(x => x.id === d))))]
       const unknown = missing.filter(d => !depNames[d] && !p.mods.some(x => x.id === d) && ID.modrinth.test(d))
@@ -1864,6 +1943,20 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const ign = new Set(p.ignored || [])
       for (const x of out) x.key = `${x.type}:${[x.file, x.dep, ...(x.files || []), ...(x.ids || x.mods)].filter(Boolean).join('|')}`, x.ignored = ign.has(x.key) || undefined
       return out
+    },
+
+    // Incompatible pair (a says b is incompatible): install the newest version of a for this game version + loader that
+    // doesn't say so, and pin it so Update all doesn't bring the conflict back.
+    resolveConflict: async (pid, a, b) => {
+      const p = load(pid), m = p.mods.find(m => m.id === a), o = p.mods.find(m => m.id === b)
+      if (!m || !o || !ID.modrinth.test(a)) throw new Error('Mod not installed')
+      const loaders = p.mc.loader === 'vanilla' ? '' : `loaders=${q([p.mc.loader])}&`
+      const v = (await json(`${MR}/project/${q(a)}/version?${loaders}game_versions=${q([p.mc.version])}`))
+        .find(v => v.id !== m.vid && !v.dependencies.some(d => d.dependency_type === 'incompatible' && d.project_id === b))
+      if (!v) throw new Error(`No version of ${m.name} for ${p.mc.loader} ${p.mc.version} works with ${o.name}. Switch one of them off.`)
+      await install(pid, 'modrinth', a, v.id)
+      const q2 = load(pid); q2.mods.find(x => x.id === a).pinned = true
+      return { profile: save(q2), text: `${m.name} ${v.version_number} works with ${o.name} (pinned)` }
     },
 
     // Preview what a share code / followed profile would change. With pid: diff against that profile.
@@ -1932,7 +2025,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     serverStatus: pid => {
       const s = servers[pid], p = load(pid), icon = path.join(sdirOf(pid), 'server-icon.png')
       return { running: !!s, online: !!s?.online, address: s?.address, lan: s?.lan, bedrock: s?.bedrock, bedrockPublic: s?.bedrockPublic, voice: s?.voice, playit: !!playitSecret() && settings().tunnel !== 'bore', players: s ? [...s.players] : [],
-        since: s?.since, log: s?.log || lastLogs[pid] || [], issues: s ? [] : lastIssues[pid] || [], opts: p.server || {}, kind: kindOf(p),
+        since: s?.since, stats: s?.stats || [], log: s?.log || lastLogs[pid] || [], issues: s ? [] : lastIssues[pid] || [], opts: p.server || {}, kind: kindOf(p),
         icon: fs.existsSync(icon) ? 'data:image/png;base64,' + fs.readFileSync(icon).toString('base64') : null, ram: Math.round(os.totalmem() / 1048576) }
     },
     serverCmd: (pid, cmd) => { servers[pid]?.child?.stdin.write(String(cmd).replace(/\n/g, ' ') + '\n'); return true },
@@ -2003,9 +2096,34 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     serverPlayers: pid => {
       const kind = kindOf(load(pid)), sdir = sdirOf(pid, kind)
       const names = f => { try { return JSON.parse(fs.readFileSync(path.join(sdir, f), 'utf8')).map(x => x.name).filter(Boolean) } catch { return [] } }
+      // Play time includes the current session of players online now.
+      const s = servers[pid], live = s?.joined || {}
+      const history = Object.fromEntries(Object.entries(s?.hist || readJson(path.join(sdir, 'mm-players.json')) || {})
+        .map(([n, h]) => [n, { ...h, secs: h.secs + (live[n] ? Math.round((Date.now() - live[n]) / 1000) : 0) }]))
       return kind === 'bedrock'
-        ? { online: [...(servers[pid]?.players || [])], ops: [], whitelist: names('allowlist.json'), banned: [], known: [], bedrock: true }
-        : { online: [...(servers[pid]?.players || [])], ops: names('ops.json'), whitelist: names('whitelist.json'), banned: names('banned-players.json'), known: names('usercache.json') }
+        ? { online: [...(s?.players || [])], ops: [], whitelist: names('allowlist.json'), banned: [], known: [], bedrock: true, history }
+        : { online: [...(s?.players || [])], ops: names('ops.json'), whitelist: names('whitelist.json'), banned: names('banned-players.json'), known: names('usercache.json'), history }
+    },
+    // World pregeneration with Chunky (added to this server only, not the profile): fewer lag spikes while players explore.
+    // Returns 'started', or 'installed' / 'restart' when Chunky was just added or the server isn't up.
+    serverPregen: async (pid, radius) => {
+      const p = load(pid), kind = kindOf(p), sdir = sdirOf(pid, kind), s = servers[pid], r = Math.round(+radius)
+      if (!(r >= 100 && r <= 100000)) throw new Error('Radius: 100 to 100000 blocks')
+      const loader = kind === 'profile' ? p.mc.loader : kind
+      if (kind === 'bedrock' || loader === 'vanilla') throw new Error('Pregeneration needs a Fabric, Quilt, Forge, NeoForge, Paper or Purpur server')
+      const folder = kind === 'profile' ? 'mods' : 'plugins'
+      let have = false; try { have = fs.readdirSync(path.join(sdir, folder)).some(f => /^chunky.*\.jar$/i.test(f)) } catch {}
+      if (!have) {
+        const loaders = kind === 'profile' ? [loader === 'quilt' ? 'fabric' : loader] : PLUGIN_LOADERS
+        const v = (await json(`${MR}/project/chunky/version?loaders=${q(loaders)}&game_versions=${q([p.mc.version])}`))[0]
+        if (!v) throw new Error(`Chunky has no build for ${loader} ${p.mc.version}`)
+        const f = v.files.find(f => f.primary) || v.files[0]
+        write(sdir, `${folder}/${path.basename(f.filename)}`, await lib.bytes(f.url))
+        return s ? 'restart' : 'installed'
+      }
+      if (!s?.online) return 'installed'
+      for (const c of [`chunky radius ${r}`, 'chunky start', 'chunky confirm']) s.child.stdin.write(c + '\n')
+      return 'started'
     },
     playerAction: (pid, action, name) => {
       const bedrock = kindOf(load(pid)) === 'bedrock'
@@ -2280,6 +2398,18 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       return { uuid: mc.uuid, name: mc.name }
     },
     setActiveAccount: uuid => (setSettingsRaw({ activeAccount: uuid }), true),
+    skinGet: uuid => skinApi(String(uuid)),
+    // file: a PNG on this PC (64×64 or 64×32), or none to change only the model (classic / slim) of the current skin.
+    skinSet: async (uuid, file, variant) => {
+      variant = variant === 'slim' ? 'slim' : 'classic'
+      if (!file) { const cur = await skinApi(String(uuid)); if (!cur.skin) throw new Error('Pick a skin file first'); return skinApi(String(uuid), 'POST', '/skins', { variant, url: cur.skin }) }
+      const d = fs.readFileSync(String(file))
+      if (d.length > 1e6 || d.readUInt32BE(0) !== 0x89504e47 || d.readUInt32BE(16) !== 64 || ![32, 64].includes(d.readUInt32BE(20))) throw new Error('A skin is a 64×64 (or 64×32) PNG file')
+      const fd = new FormData(); fd.append('variant', variant); fd.append('file', new Blob([d], { type: 'image/png' }), 'skin.png')
+      return skinApi(String(uuid), 'POST', '/skins', fd)
+    },
+    skinReset: uuid => skinApi(String(uuid), 'DELETE', '/skins/active'),
+    capeSet: (uuid, id) => id ? skinApi(String(uuid), 'PUT', '/capes/active', { capeId: String(id) }) : skinApi(String(uuid), 'DELETE', '/capes/active'),
     removeAccount: uuid => (writeAccounts(readAccounts().filter(a => a.uuid !== uuid)), true),
 
     mcVersions: async all => (await mcl.versions()).filter(v => all || v.type === 'release').map(v => v.id),
@@ -2454,7 +2584,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       return save(p)
     },
     addLocal: async (pid, paths) => {
-      const p = load(pid)
+      const p = load(pid), warn = []
       for (const file of paths) {
         const name = path.basename(file), data = fs.readFileSync(file), out = [], stage = stageKey('local', name)
         if (p.type === 'modrinth' && /\.mrpack$/i.test(name)) { await applyPack(p, unzipSync(data), name); continue }
@@ -2464,6 +2594,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         if (p.type === 'modrinth') {
           rel = /\.jar$/i.test(name) ? `mods/${name}` : (await isShaderPack(data)) ? `shaderpacks/${name}` : `resourcepacks/${name}`
           write(files(p), rel, data); out.push(rel)
+          if (rel.startsWith('mods/')) { const w = await jarCompat(p, path.join(files(p), rel), data, name); if (w) warn.push(w) }
         } else if (p.type === 'terraria' && /\.tmod$/i.test(name)) {
           rel = `Mods/${name}`; write(files(p), rel, data); out.push(rel)
         } else if (p.type === 'thunderstore' && /\.dll$/i.test(name)) {
@@ -2480,7 +2611,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         p.mods.push({ id: `local:${name}`, src: 'local', name, version: 'local', files: out, stage })
       }
       for (const m of p.mods) shareMod(p, m)
-      return save(p)
+      return { ...save(p), warn }
     },
 
     // Export as a Modrinth .mrpack: Modrinth mods as downloads, everything else (and configs) as overrides.
@@ -2612,3 +2743,6 @@ module.exports.startupSecs = startupSecs
 module.exports.gameAt = gameAt
 module.exports.pingMc = pingMc
 module.exports.autoMem = autoMem
+module.exports.tpsOf = tpsOf
+module.exports.procSample = procSample
+module.exports.verGe = verGe

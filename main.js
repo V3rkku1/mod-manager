@@ -305,11 +305,23 @@ app.whenReady().then(() => {
   ipcMain.handle('saveFile', async (_, name, ext = 'mmpack') => (await dialog.showSaveDialog({ defaultPath: name, filters: [{ name: FILTERS[ext], extensions: [ext] }] })).filePath)
   ipcMain.handle('openFile', async (_, exts = ['mmpack']) => (await dialog.showOpenDialog({ filters: [{ name: 'Profile or modpack', extensions: exts }] })).filePaths[0])
   // Only these folders: openPath on any renderer-given path would run executables.
-  ipcMain.handle('openProfileFolder', async (_, id, sub = '') => { const p = ['', 'files', 'logs', 'saves', 'server', 'server-backups'].includes(sub) && (await core.listProfiles()).find(p => p.id === id)
+  ipcMain.handle('openProfileFolder', async (_, id, sub = '') => { const p = ['', 'files', 'logs', 'saves', 'screenshots', 'server', 'server-backups'].includes(sub) && (await core.listProfiles()).find(p => p.id === id)
     if (p && sub === 'server') return shell.openPath(core.serverDir(id))
     if (p && sub === 'server-backups') { const d = path.join(app.getPath('userData'), 'profiles', id, 'server-backups'); require('fs').mkdirSync(d, { recursive: true }); return shell.openPath(d) }
     return p && (sub === 'files' || p.target) && shell.openPath(path.join(sub === 'files' ? path.join(app.getPath('userData'), 'profiles', id, 'files') : p.target, sub === 'files' ? '' : sub)) })
   ipcMain.handle('openExternal', (_, u) => /^https:\/\//.test(u) && shell.openExternal(u))
+  // Screenshots of a Minecraft profile: the newest 60 as small JPEG thumbnails (the page can't show file:// pictures).
+  const shotDir = id => { try { const p = core.getProfile(id); return p.type === 'modrinth' && p.target && path.join(p.target, 'screenshots') } catch { return null } }
+  ipcMain.handle('screenshots', async (_, id) => {
+    const d = shotDir(id), fs = require('fs'); if (!d) return []
+    const list = (await fs.promises.readdir(d).catch(() => [])).filter(f => /\.png$/i.test(f)).map(name => ({ name, time: fs.statSync(path.join(d, name)).mtimeMs })).sort((a, b) => b.time - a.time).slice(0, 60)
+    for (const s of list) { // createThumbnailFromPath: Windows/macOS only
+      const f = path.join(d, s.name), img = await (nativeImage.createThumbnailFromPath?.(f, { width: 320, height: 180 }) ?? Promise.reject()).catch(() => nativeImage.createFromPath(f).resize({ width: 320 }))
+      s.thumb = 'data:image/jpeg;base64,' + img.toJPEG(75).toString('base64')
+    }
+    return list
+  })
+  ipcMain.handle('openScreenshot', (_, id, name) => { const d = shotDir(id); return d && /^[^\\/:]+\.png$/i.test(name) && shell.openPath(path.join(d, name)) })
   // Title bar buttons follow the app theme.
   ipcMain.handle('titlebar', (_, color, symbolColor) => /^#[0-9a-f]{3,6}$/i.test(color) && /^#[0-9a-f]{3,6}$/i.test(symbolColor) && process.platform !== 'darwin' && win?.setTitleBarOverlay({ color, symbolColor }))
   // Silent (no installer wizard) and start the app again afterwards.

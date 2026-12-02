@@ -16,7 +16,9 @@ const PACK_FILE = /^(mods|resourcepacks|shaderpacks)\/[^/]+\.(jar|zip)$/i
 const filter = (p, type) => `game_versions=${q([p.mc.version])}` + ((type === 'mod' || type === 'modpack') && p.mc.loader !== 'vanilla' ? `&loaders=${q([p.mc.loader])}` : '')
 
 module.exports = ({ files, settings, fromStore = () => false }) => {
-  const latest = (p, id, type) => json(`${MR}/project/${q(id)}/version?${filter(p, type)}`).then(r => r[0])
+  // Update channel (per mod): 'release' skips betas and alphas, 'beta' skips alphas; none = newest of any kind.
+  const RANK = { release: 1, beta: 2, alpha: 3 }
+  const latest = (p, id, type, ch) => json(`${MR}/project/${q(id)}/version?${filter(p, type)}`).then(r => r.find(v => !ch || RANK[v.version_type] <= RANK[ch]))
 
   async function installPack(p, proj, v) {
     const f = v.files.find(f => f.primary) || v.files[0]
@@ -98,7 +100,7 @@ module.exports = ({ files, settings, fromStore = () => false }) => {
 
     latest: async (p, m) => {
       const type = m.pack ? 'modpack' : Object.keys(DIRS).find(k => m.files[0].startsWith(DIRS[k] + '/')) || 'mod'
-      const v = await latest(p, m.id, type)
+      const v = await latest(p, m.id, type, m.channel)
       return v && { version: v.version_number, vid: v.id }
     },
 
@@ -108,7 +110,7 @@ module.exports = ({ files, settings, fromStore = () => false }) => {
       return {
         title: proj.title, author: '', icon: proj.icon_url, summary: proj.description, body: proj.body, format: 'md',
         gallery: proj.gallery.map(g => g.url), website: proj.source_url || proj.wiki_url,
-        versions: versions.map(v => ({ vid: v.id, name: v.version_number, date: v.date_published, downloads: v.downloads })),
+        versions: versions.map(v => ({ vid: v.id, name: v.version_number, date: v.date_published, downloads: v.downloads, tag: v.version_type !== 'release' ? v.version_type : undefined })),
       }
     },
 
