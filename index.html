@@ -45,6 +45,7 @@
     <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
     <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></symbol>
     <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 0 0 0 20c.9 0 1.7-.8 1.7-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.7 1.7-1.7h2a5.6 5.6 0 0 0 5.6-5.5C22 6 17.5 2 12 2z"/></symbol>
     <symbol id="i-server" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><path d="M6 6h.01M6 18h.01"/></symbol>
   </defs>
 </svg>
@@ -181,31 +182,62 @@
 <dialog id="settingsDlg">
   <form id="settingsForm">
     <nav class="setnav">
-      <b>Settings</b>
+      <div class="setgroup">App</div>
       <button type="button" data-sec="setup"><svg class="i"><use href="#i-check"/></svg> Setup <em id="setupLeft"></em></button>
       <button type="button" data-sec="general" class="on"><svg class="i"><use href="#i-sliders"/></svg> General</button>
+      <button type="button" data-sec="appearance"><svg class="i"><use href="#i-palette"/></svg> Appearance</button>
+      <div class="setgroup">Connections</div>
       <button type="button" data-sec="accounts"><svg class="i"><use href="#i-user"/></svg> Accounts</button>
-      <button type="button" data-sec="minecraft"><svg class="i"><use href="#i-grass"/></svg> Minecraft</button>
       <button type="button" data-sec="sites"><svg class="i"><use href="#i-key"/></svg> Mod sites</button>
+      <div class="setgroup">Games</div>
+      <button type="button" data-sec="minecraft"><svg class="i"><use href="#i-grass"/></svg> Minecraft</button>
+      <div class="setgroup">Data</div>
       <button type="button" data-sec="storage"><svg class="i"><use href="#i-folder"/></svg> Storage</button>
+      <span id="appVer" class="setver"></span>
     </nav>
     <div class="setbody">
-      <button type="button" class="icon close" data-close><svg class="i"><use href="#i-x"/></svg></button>
+      <button type="button" class="setclose" data-close title="Close (Esc)"><svg class="i"><use href="#i-x"/></svg><small>ESC</small></button>
+      <div class="setpage">
       <section data-sec="setup" hidden>
         <h2>Setup</h2>
         <p class="muted">What the app needs. Required items first; the rest are optional extras.</p>
         <div id="setupList"></div>
-        <button type="button" id="setupRecheck">Check again</button>
+        <div class="row"><button type="button" id="setupRecheck" class="grow0"><svg class="i"><use href="#i-refresh"/></svg> Check again</button></div>
       </section>
+
       <section data-sec="general">
         <h2>General</h2>
-        <h3>LOOK</h3>
+        <h3>Startup</h3>
+        <div class="setcard">
+          <label class="setrow"><div><b>Open where I left off</b><small>Reopen the last profile and tab when the app starts</small></div><input type="checkbox" name="rememberLast" class="switch"></label>
+          <label class="setrow"><div><b>Start with Windows</b><small>Keeps servers and friends' status ready after you sign in</small></div><input type="checkbox" name="autoStart" class="switch"></label>
+        </div>
+        <h3>Updates</h3>
+        <div class="setcard">
+          <label class="setrow"><div><b>App updates</b><small>New versions come from GitHub Releases</small></div>
+            <select name="updateMode"><option value="auto">Update automatically</option><option value="ask">Ask me first</option><option value="manual">Only when I check</option></select></label>
+          <div class="setrow"><div><b>Check now</b><small>Looks for a newer version right away</small></div><button type="button" id="checkUpd2"><svg class="i"><use href="#i-refresh"/></svg> Check for updates</button></div>
+        </div>
+        <h3>Keyboard shortcuts</h3>
+        <div class="setcard keys">
+          <div class="setrow"><span>Switch profile</span><span><kbd>Ctrl</kbd> <kbd>K</kbd></span></div>
+          <div class="setrow"><span>Search mods</span><span><kbd>Ctrl</kbd> <kbd>F</kbd></span></div>
+          <div class="setrow"><span>Tabs</span><span><kbd>Ctrl</kbd> <kbd>1–5</kbd></span></div>
+          <div class="setrow"><span>Settings</span><span><kbd>Ctrl</kbd> <kbd>,</kbd></span></div>
+          <div class="setrow"><span>Close a window</span><span><kbd>Esc</kbd></span></div>
+        </div>
+      </section>
+
+      <section data-sec="appearance" hidden>
+        <h2>Appearance</h2>
+        <h3>Theme</h3>
         <div class="themes">
           <label class="theme t-midnight"><input type="radio" name="theme" value="midnight"><i></i>Midnight</label>
           <label class="theme t-amoled"><input type="radio" name="theme" value="amoled"><i></i>Black</label>
           <label class="theme t-dark"><input type="radio" name="theme" value="dark"><i></i>Dark</label>
           <label class="theme t-light"><input type="radio" name="theme" value="light"><i></i>Light</label>
         </div>
+        <h3>Accent color</h3>
         <div class="swatches">
           <label><input type="radio" name="accent" value="#5865f2"><i></i></label>
           <label><input type="radio" name="accent" value="#3ba55c"><i></i></label>
@@ -217,72 +249,87 @@
           <label><input type="radio" name="accent" value="#1abc9c"><i></i></label>
           <label class="custom" title="Custom color"><input type="color" id="accentPick"></label>
         </div>
-        <label>SIZE <span id="scaleOut" class="muted">100%</span><input type="range" name="scale" min="80" max="130" step="5"></label>
-        <h3>APP</h3>
-        <label class="check"><input type="checkbox" name="rememberLast" class="switch"> Open where I left off</label>
-        <label class="check"><input type="checkbox" name="autoStart" class="switch"> Start with Windows</label>
-        <label>UPDATES<select name="updateMode"><option value="auto">Update automatically</option><option value="ask">Ask me first</option><option value="manual">Only when I check</option></select></label>
-        <div class="row appver"><span id="appVer" class="muted small"></span><button type="button" id="checkUpd2">Check for updates</button></div>
-        <details class="adv"><summary>Advanced</summary>
-          <div class="seg seg2"><label><input type="radio" name="density" value="comfy">Comfortable</label><label><input type="radio" name="density" value="compact">Compact</label></div>
-          <label class="check"><input type="checkbox" name="motion" class="switch"> Animations</label>
-          <label class="check"><input type="checkbox" name="descs" class="switch"> Show mod descriptions in lists</label>
-          <div class="keys"><kbd>Ctrl</kbd>+<kbd>K</kbd> Switch profile · <kbd>Ctrl</kbd>+<kbd>F</kbd> Search mods · <kbd>Ctrl</kbd>+<kbd>1–5</kbd> Tabs · <kbd>Ctrl</kbd>+<kbd>,</kbd> Settings · <kbd>Esc</kbd> Close</div>
-        </details>
+        <h3>Layout</h3>
+        <div class="setcard">
+          <div class="setrow"><div><b>Interface size</b><small>Bigger or smaller text and buttons</small></div>
+            <span class="scale"><input type="range" name="scale" min="80" max="130" step="5"><span id="scaleOut">100%</span></span></div>
+          <div class="setrow"><div><b>Density</b><small>Compact fits more mods on screen</small></div>
+            <div class="seg seg2"><label><input type="radio" name="density" value="comfy">Comfortable</label><label><input type="radio" name="density" value="compact">Compact</label></div></div>
+          <label class="setrow"><div><b>Animations</b><small>Turn off for a calmer, faster feel</small></div><input type="checkbox" name="motion" class="switch"></label>
+          <label class="setrow"><div><b>Mod descriptions</b><small>Show the one-line summary under each mod in lists</small></div><input type="checkbox" name="descs" class="switch"></label>
+        </div>
       </section>
+
       <section data-sec="accounts" hidden>
         <h2>Accounts</h2>
-        <h3>STEAM</h3>
-        <div id="steamBox"></div>
-        <p class="muted small">Steam games install mods by subscribing on this account; Steam downloads them.</p>
-        <h3>MINECRAFT (MICROSOFT)</h3>
-        <div id="accts"></div>
-        <div id="login" hidden><p>Go to <a id="loginUrl" data-href=""></a> and enter</p><div class="codebox"><input id="loginCode" readonly><button type="button" class="primary" data-copy-login><svg class="i"><use href="#i-copy"/></svg> Copy</button></div><p class="muted small">Waiting for you to sign in…</p></div>
-        <button type="button" id="addAcct"><svg class="i"><use href="#i-user"/></svg> Add Microsoft account</button>
-        <p class="muted small">Not needed if you play with Prism Launcher or the official launcher (Minecraft section).</p>
-        <h3>GITHUB (FRIENDS, GROUPS, SHORT LINKS)</h3>
-        <div id="ghBox"></div>
-        <h3>SERVER ADDRESS (PLAYIT.GG)</h3>
-        <div id="pitBox"></div>
-        <p class="muted small">Optional: a stable address for your servers, plus Bedrock and voice chat.</p>
+        <div class="setcard acard">
+          <div class="ahead"><span class="alogo"><svg class="i"><use href="#i-grass"/></svg></span><div><b>Minecraft</b><small>Microsoft account. Not needed with Prism Launcher or the official launcher.</small></div></div>
+          <div id="accts"></div>
+          <div id="login" hidden><p>Go to <a id="loginUrl" data-href=""></a> and enter</p><div class="codebox"><input id="loginCode" readonly><button type="button" class="primary" data-copy-login><svg class="i"><use href="#i-copy"/></svg> Copy</button></div><p class="muted small">Waiting for you to sign in…</p></div>
+          <div class="row"><button type="button" id="addAcct" class="grow0"><svg class="i"><use href="#i-plus"/></svg> Add Microsoft account</button></div>
+        </div>
+        <div class="setcard acard">
+          <div class="ahead"><span class="alogo"><svg class="i"><use href="#i-gamepad"/></svg></span><div><b>Steam</b><small>Steam games install mods by subscribing on this account; Steam downloads them.</small></div></div>
+          <div id="steamBox"></div>
+        </div>
+        <div class="setcard acard">
+          <div class="ahead"><span class="alogo"><svg class="i"><use href="#i-user"/></svg></span><div><b>GitHub</b><small>Friends, shared groups and short share links.</small></div></div>
+          <div id="ghBox"></div>
+        </div>
+        <div class="setcard acard">
+          <div class="ahead"><span class="alogo"><svg class="i"><use href="#i-globe"/></svg></span><div><b>playit.gg</b><small>Optional: a stable server address, plus Bedrock and voice chat.</small></div></div>
+          <div id="pitBox"></div>
+        </div>
         <details class="adv"><summary>Advanced</summary>
-        <label>GITHUB TOKEN <span class="muted">(instead of signing in)</span><input name="githubToken" type="password" autocomplete="off" placeholder="Token with gist access"><a class="muted small" data-href="https://github.com/settings/tokens/new?scopes=gist&description=Mod%20Manager">Create one</a></label>
-          <label>MICROSOFT CLIENT ID<input name="msClientId" autocomplete="off" placeholder="Azure app ID approved for Minecraft">
-            <a class="muted small" data-href="https://help.minecraft.net/hc/en-us/articles/16254801392141">How to get one</a></label>
+          <div class="setcard">
+            <label class="setrow col"><div><b>GitHub token</b><small>Instead of signing in. <a data-href="https://github.com/settings/tokens/new?scopes=gist&description=Mod%20Manager">Create one</a> with gist access</small></div><input name="githubToken" type="password" autocomplete="off" placeholder="ghp_…"></label>
+            <label class="setrow col"><div><b>Microsoft client ID</b><small>Azure app ID approved for Minecraft. <a data-href="https://help.minecraft.net/hc/en-us/articles/16254801392141">How to get one</a></small></div><input name="msClientId" autocomplete="off" placeholder="00000000-0000-0000-0000-000000000000"></label>
+          </div>
         </details>
       </section>
-      <section data-sec="minecraft" hidden>
-        <h2>Minecraft</h2>
-        <label>PLAY WITH<select name="launcher">
-          <option value="official">Official Minecraft Launcher</option><option value="prism">Prism Launcher</option><option value="multimc">MultiMC</option><option value="custom">My own launcher</option></select></label>
-        <div class="row"><button type="button" id="getPrism">Get Prism Launcher (one click)</button></div>
-        <label>MEMORY (MB)<input name="maxMem" type="number" min="512" step="512" placeholder="Auto: more mods, more memory (up to half your RAM)"></label>
-        <label class="check"><input type="checkbox" name="syncOptions" class="switch"> Same game settings in every profile (keys, mouse, video, sound)</label>
-        <details class="adv"><summary>Advanced</summary>
-          <label>LAUNCHER PATH<input name="prismPath" autocomplete="off" placeholder="Path to prismlauncher.exe or MultiMC.exe (found automatically)"></label>
-          <label>MY OWN LAUNCHER COMMAND<input name="customCmd" autocomplete="off" placeholder='"C:\Games\MyLauncher.exe" --dir "{gameDir}" --version {version} --loader {loader}'>
-            <span class="muted small">Filled in on Play: {gameDir} {version} {loader} {loaderVersion} {name} {memory} {server} {world}</span></label>
-        </details>
-      </section>
+
       <section data-sec="sites" hidden>
         <h2>Mod sites</h2>
-        <p class="muted small">Only needed for the sites you use. Keys stay on this computer.</p>
-        <label>CURSEFORGE KEY<input name="curseforgeKey" type="password" autocomplete="off" placeholder="Free key"><a class="muted small" data-href="https://console.curseforge.com/">Get one at console.curseforge.com</a></label>
-        <label>NEXUS MODS KEY<input name="nexusKey" type="password" autocomplete="off" placeholder="Your key"><a class="muted small" data-href="https://www.nexusmods.com/users/myaccount?tab=api">Account → API access</a></label>
-        <label>MOD.IO KEY<input name="modioKey" type="password" autocomplete="off" placeholder="Free key"><a class="muted small" data-href="https://mod.io/me/access">Get one at mod.io/me/access</a></label>
+        <p class="muted">Only needed for the sites you use. Keys stay on this computer.</p>
+        <div class="setcard">
+          <label class="setrow col"><div><b>CurseForge</b><small>Free key from <a data-href="https://console.curseforge.com/">console.curseforge.com</a></small></div><input name="curseforgeKey" type="password" autocomplete="off" placeholder="API key"></label>
+          <label class="setrow col"><div><b>Nexus Mods</b><small>Your key from <a data-href="https://www.nexusmods.com/users/myaccount?tab=api">Account → API access</a></small></div><input name="nexusKey" type="password" autocomplete="off" placeholder="API key"></label>
+          <label class="setrow col"><div><b>mod.io</b><small>Free key from <a data-href="https://mod.io/me/access">mod.io/me/access</a></small></div><input name="modioKey" type="password" autocomplete="off" placeholder="API key"></label>
+        </div>
         <details class="adv"><summary>Advanced</summary>
-          <label>MODRINTH TOKEN <span class="muted">(for Following)</span><input name="modrinthToken" type="password" autocomplete="off" placeholder="Personal access token"><a class="muted small" data-href="https://modrinth.com/settings/pats">modrinth.com/settings/pats</a></label>
-          <label class="check"><input type="checkbox" name="nxmHandler" class="switch"> Open Nexus "Mod Manager Download" buttons here</label>
+          <div class="setcard">
+            <label class="setrow col"><div><b>Modrinth token</b><small>For the Following list. <a data-href="https://modrinth.com/settings/pats">modrinth.com/settings/pats</a></small></div><input name="modrinthToken" type="password" autocomplete="off" placeholder="Personal access token"></label>
+            <label class="setrow"><div><b>Nexus download buttons</b><small>Open "Mod Manager Download" buttons on nexusmods.com in this app</small></div><input type="checkbox" name="nxmHandler" class="switch"></label>
+          </div>
         </details>
       </section>
+
+      <section data-sec="minecraft" hidden>
+        <h2>Minecraft</h2>
+        <div class="setcard">
+          <label class="setrow"><div><b>Play with</b><small>Which launcher starts the game</small></div>
+            <select name="launcher"><option value="official">Official Minecraft Launcher</option><option value="prism">Prism Launcher</option><option value="multimc">MultiMC</option><option value="custom">My own launcher</option></select></label>
+          <div class="setrow"><div><b>Prism Launcher</b><small>Plays in the background with no launcher window</small></div><button type="button" id="getPrism"><svg class="i"><use href="#i-download"/></svg> Get it (one click)</button></div>
+          <label class="setrow"><div><b>Memory (MB)</b><small>Empty: automatic, more mods get more (up to half your RAM)</small></div><input name="maxMem" type="number" min="512" step="512" placeholder="Auto" class="num"></label>
+          <label class="setrow"><div><b>Shared game settings</b><small>Same keys, mouse, video and sound in every profile</small></div><input type="checkbox" name="syncOptions" class="switch"></label>
+        </div>
+        <details class="adv"><summary>Advanced</summary>
+          <div class="setcard">
+            <label class="setrow col"><div><b>Launcher path</b><small>Found automatically; set it if yours isn't</small></div><input name="prismPath" autocomplete="off" placeholder="C:\…\prismlauncher.exe or MultiMC.exe"></label>
+            <label class="setrow col"><div><b>My own launcher command</b><small>Filled in on Play: {gameDir} {version} {loader} {loaderVersion} {name} {memory} {server} {world}</small></div><input name="customCmd" autocomplete="off" placeholder='"C:\Games\MyLauncher.exe" --dir "{gameDir}" --version {version}'></label>
+          </div>
+        </details>
+      </section>
+
       <section data-sec="storage" hidden>
         <h2>Storage</h2>
-        <div id="diskAll"><span class="muted small">Measuring…</span></div>
-        <details class="adv"><summary>Advanced</summary>
-          <label class="check"><input type="checkbox" name="hardlink" class="switch"> Use hard links when copying mods into games <span class="muted">(faster, no extra space; same drive only)</span></label>
-        </details>
+        <div class="setcard"><div id="diskAll"><span class="muted small">Measuring…</span></div></div>
+        <div class="setcard">
+          <label class="setrow"><div><b>Hard links</b><small>Copy mods into games instantly with no extra space (same drive only)</small></div><input type="checkbox" name="hardlink" class="switch"></label>
+        </div>
       </section>
-      <menu><button type="button" data-close>Cancel</button><button class="primary">Save</button></menu>
+      </div>
+      <div class="savebar" hidden><span>You have unsaved changes</span><button type="button" class="linkish" id="setReset">Reset</button><button class="primary">Save changes</button></div>
     </div>
   </form>
 </dialog>

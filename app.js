@@ -814,7 +814,7 @@ async function openSettings(section = 'general') {
   el.githubToken.value = s.githubToken || ''; el.modrinthToken.value = s.modrinthToken || ''; el.maxMem.value = s.launch?.maxMem || ''
   el.theme.value = look.theme; el.density.value = look.density; el.scale.value = look.scale; el.motion.checked = look.motion; el.descs.checked = look.descs
   el.accent.value = look.accent; $('#accentPick').value = look.accent; $('#scaleOut').textContent = look.scale + '%'
-  $('#login').hidden = true; showAccounts(); showPlayit(); showSteam(); showGithub(); lookSaved = false
+  $('#login').hidden = true; $('.savebar').hidden = true; showAccounts(); showPlayit(); showSteam(); showGithub(); lookSaved = false
   setSection(section); $('#settingsDlg').showModal(); if (section === 'setup') showSetup()
 }
 // Settings > App > Disk space: what uses space across all profiles, with cleanup buttons.
@@ -842,7 +842,12 @@ const setSection = sec => {
   if (sec === 'storage') showDiskAll()
 }
 $('.setnav').onclick = e => { const b = e.target.closest('[data-sec]'); if (b) setSection(b.dataset.sec), b.dataset.sec === 'setup' && showSetup() }
+// Unsaved-changes bar: shows on any change to a saved setting (not account buttons or cleanup); Reset puts everything back.
+const LIVE = '#accts, #steamBox, #ghBox, #pitBox, #login, #diskAll, #setupList'
+$('#settingsForm').addEventListener('change', e => { if (!e.target.closest(LIVE)) $('.savebar').hidden = false })
+$('#setReset').onclick = () => { const sec = $('.setnav .on')?.dataset.sec; applyLook(look); $('#settingsDlg').close(); openSettings(sec) }
 $('#settingsForm').addEventListener('input', e => {
+  if (!e.target.closest(LIVE)) $('.savebar').hidden = false
   if (e.target.id === 'accentPick') $('#settingsForm').elements.accent.forEach(r => r.checked = false)
   if (e.target.closest('[data-sec=appearance]')) { const l = lookFrom($('#settingsForm')); $('#scaleOut').textContent = l.scale + '%'; applyLook(l) }
 })
@@ -1494,7 +1499,7 @@ async function showSetup() {
   const items = [
     { ok: s.minecraftLauncher || s.msLogin || (s.launcher !== 'official' && s.launcherFound), need: true, title: 'Play Minecraft', why: s.msLogin ? 'Signed in with Microsoft: Play starts the game from this app.' : 'Play opens your instance in the official Minecraft Launcher (install it once from minecraft.net).',
       steps: ['Install the Minecraft Launcher and sign in once'], btn: ['Get the launcher', 'https://www.minecraft.net/download'] },
-    { ok: s.launcher !== 'official' && s.launcherFound, title: 'Play through Prism Launcher or MultiMC (optional)', why: s.launcher === 'official' ? 'Play uses the official Minecraft Launcher. Pick Prism or MultiMC in Accounts to play in the background with no launcher window.' : 'The launcher picked in Accounts was not found. Install it or set its path.',
+    { ok: s.launcher !== 'official' && s.launcherFound, title: 'Play through Prism Launcher or MultiMC (optional)', why: s.launcher === 'official' ? 'Play uses the official Minecraft Launcher. Pick Prism or MultiMC in Minecraft to play in the background with no launcher window.' : 'The launcher picked in Accounts was not found. Install it or set its path.',
       steps: ['Install Prism Launcher and add your Microsoft account in it once', 'Minecraft → Play with: Prism Launcher'], run: ['Get Prism Launcher (one click)', 'prism'], go: 'minecraft' },
     { ok: s.msLogin, title: 'Start Minecraft directly from this app (optional)', why: 'Needs your own Microsoft app ID approved by Mojang. Until then Play uses the official launcher.',
       steps: ['portal.azure.com → App registrations → New: "Personal Microsoft accounts only"', 'Authentication → allow public client flows = Yes', 'Request Minecraft access at aka.ms/mce-reviewappid (takes days)', 'Paste the Application (client) ID in Accounts and press Add Microsoft account'], btn: ['Open Azure', 'https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade'], go: 'accounts' },
