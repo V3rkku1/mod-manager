@@ -1,8 +1,18 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Tray, Menu, nativeImage, screen, session } = require('electron')
 const path = require('path')
-const { autoUpdater } = require('electron-updater')
 
 let win, tray, quitting
+// electron-updater takes ~75 ms to load: loaded on first use (3 s after start), not before the window opens.
+let au
+const updater = () => {
+  if (au) return au
+  au = require('electron-updater').autoUpdater
+  const notes = i => [].concat(i.releaseNotes || []).map(n => n.note ?? n).join('\n') // GitHub release body (HTML)
+  au.on('download-progress', p => win?.webContents.send('event', 'appUpdate', { percent: Math.round(p.percent) }))
+  au.on('update-downloaded', i => win?.webContents.send('updateReady', i.version, notes(i)))
+  au.on('update-available', i => !au.autoDownload && win?.webContents.send('event', 'appUpdate', { available: i.version }))
+  return au
+}
 const nxmArg = argv => argv.find(a => a.startsWith('nxm://'))
 const linkArg = argv => argv.find(a => a.startsWith('modmanager://'))
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -303,14 +313,14 @@ app.whenReady().then(() => {
   // Title bar buttons follow the app theme.
   ipcMain.handle('titlebar', (_, color, symbolColor) => /^#[0-9a-f]{3,6}$/i.test(color) && /^#[0-9a-f]{3,6}$/i.test(symbolColor) && process.platform !== 'darwin' && win?.setTitleBarOverlay({ color, symbolColor }))
   // Silent (no installer wizard) and start the app again afterwards.
-  ipcMain.handle('installUpdate', () => autoUpdater.quitAndInstall(true, true))
+  ipcMain.handle('installUpdate', () => updater().quitAndInstall(true, true))
   ipcMain.handle('appVersion', () => app.getVersion())
-  ipcMain.handle('downloadUpdate', () => autoUpdater.downloadUpdate())
+  ipcMain.handle('downloadUpdate', () => updater().downloadUpdate())
   // Settings > App > Check for updates. A found update downloads in the background and shows the bar when ready.
   ipcMain.handle('checkUpdate', async () => {
     if (!app.isPackaged) return { current: app.getVersion(), dev: true }
-    autoUpdater.autoDownload = updateMode() === 'auto' // ask / manual: the bar offers Download
-    const r = await autoUpdater.checkForUpdates()
+    updater().autoDownload = updateMode() === 'auto' // ask / manual: the bar offers Download
+    const r = await updater().checkForUpdates()
     return { current: app.getVersion(), latest: r?.updateInfo?.version }
   })
 
@@ -364,13 +374,9 @@ app.whenReady().then(() => {
   })
 
   // Checks GitHub Releases, downloads in background, installs on quit. Only the installed (NSIS) build can self-update.
-  const notes = i => [].concat(i.releaseNotes || []).map(n => n.note ?? n).join('\n') // GitHub release body (HTML)
-  autoUpdater.on('download-progress', p => win?.webContents.send('event', 'appUpdate', { percent: Math.round(p.percent) }))
-  autoUpdater.on('update-downloaded', i => win?.webContents.send('updateReady', i.version, notes(i)))
-  autoUpdater.on('update-available', i => !autoUpdater.autoDownload && win?.webContents.send('event', 'appUpdate', { available: i.version }))
   // Settings > App > Updates: auto (download in the background), ask (check, download on click), manual (only Check for updates).
-  const check = () => { const m = updateMode(); if (m === 'manual') return; autoUpdater.autoDownload = m === 'auto'; autoUpdater.checkForUpdates().catch(() => {}) }
-  if (app.isPackaged) check(), setInterval(check, 3600e3)
+  const check = () => { const m = updateMode(); if (m === 'manual') return; updater().autoDownload = m === 'auto'; updater().checkForUpdates().catch(() => {}) }
+  if (app.isPackaged) setTimeout(() => { updater(); check(); setInterval(check, 3600e3) }, 3000) // not while the window opens
 })
 app.on('window-all-closed', () => app.quit())
 // Quitting with servers running (e.g. from the taskbar): stop them cleanly so worlds are saved and synced.

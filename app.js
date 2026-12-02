@@ -32,8 +32,8 @@ const warn = p => p?.warn?.forEach(w => toast(w, true))
 
 // Last profile + tab (per-device convenience, so localStorage is fine).
 const remember = () => { try { if (cur) localStorage.setItem('mm.last', JSON.stringify({ id: cur.id, tab })) } catch {} }
-async function refresh(id) {
-  profiles = await api.listProfiles(); sortProfiles()
+async function refresh(id, list = api.listProfiles()) {
+  profiles = await list; sortProfiles()
   if (id === undefined && !cur && remembering) { try { const l = JSON.parse(localStorage.getItem('mm.last')); if (profiles.some(p => p.id === l.id)) id = l.id, tab = l.tab || tab } catch {} }
   cur = profiles.find(p => p.id === (id ?? cur?.id)) || profiles[0] || null
   render()
@@ -399,14 +399,14 @@ async function updateAll() {
   const id = cur.id, ids = Object.keys(updates[id] || {}), b = $('#updAll')
   b.disabled = true
   await api.snapshot(id, `Before updating ${ids.length} mod${ids.length === 1 ? "" : "s"}`).catch(() => {})
-  for (const [i, mod] of ids.entries()) {
-    b.lastChild.textContent = ` Updating ${i + 1}/${ids.length}…`
-    const p = await run(() => api.update(id, mod))
-    if (p) setProfile(p), warn(p), delete updates[id][mod]
-  }
+  b.lastChild.textContent = ` Updating ${ids.length}…`
+  const r = await run(() => api.updateMany(id, ids))
   b.disabled = false
+  if (!r) return
+  setProfile(r.profile); warn({ ...r.profile, warn: r.warn })
+  for (const mod of ids) if (!r.failedIds.includes(mod)) delete updates[id][mod]
   if (cur?.id === id) render()
-  toast('Updates finished — deploy to apply them')
+  r.failed.length ? toast(`${r.failed.length} update${r.failed.length === 1 ? '' : 's'} failed (old version kept): ${r.failed.join('; ')}`, true) : toast('Updates finished — deploy to apply them')
 }
 
 async function doInstall(src, modId, vid) {
@@ -1464,11 +1464,12 @@ $('#quickQ').onkeydown = e => {
 $('#quickList').onclick = e => { const b = e.target.closest('[data-qid]'); if (b) quickGo(b.dataset.qid) }
 $('#quickDlg').onclick = e => { if (e.target.id === 'quickDlg') $('#quickDlg').close() }
 
+const firstList = api.listProfiles() // start: profiles load while settings are read, not after
 api.getSettings().then(s => {
   look = { ...LOOK, ...Object.fromEntries(Object.keys(LOOK).filter(k => s[k] !== undefined).map(k => [k, s[k]])) }
   if (!('accent' in s) && s.theme === 'dark') look.theme = 'midnight' // old default -> new darker default
   applyLook(look); remembering = s.rememberLast !== false; profileOrder = s.profileOrder || []
-}).finally(() => refresh().then(() => { if (!$('#settingsDlg').open) api.setupStatus().then(s => { setupLeft = s.minecraftLauncher || s.msLogin || s.launcherFound ? 0 : 1; render() }).catch(() => {}) }))
+}).finally(() => refresh(undefined, firstList).then(() => { if (!$('#settingsDlg').open) api.setupStatus().then(s => { setupLeft = s.minecraftLauncher || s.msLogin || s.launcherFound ? 0 : 1; render() }).catch(() => {}) }))
 
 // ---- Bulk actions, orphans, crash helper, download queue ----
 async function bulkAction(kind) {

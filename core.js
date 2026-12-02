@@ -4,7 +4,7 @@ const { spawn, execFile, execFileSync } = require('child_process')
 const net = require('net')
 const { zipSync, unzipSync, strToU8, strFromU8, Zip, ZipDeflate } = require('fflate')
 const { finished } = require('stream/promises')
-const { json, get, q, inside, write, remove, walk } = require('./lib')
+const { json, get, q, inside, write, remove, walk, pool } = require('./lib')
 const MC = require('./mc'), auth = require('./auth'), tunnel = require('./tunnel'), lib = require('./lib')
 const crypto = require('crypto')
 const Social = require('./social')
@@ -25,6 +25,8 @@ const CONFIG_DIR = { thunderstore: 'BepInEx/config', modrinth: 'config', terrari
 const tmlDir = () => [path.join(os.homedir(), 'Documents'), path.join(os.homedir(), 'OneDrive', 'Documents')]
   .map(d => path.join(d, 'My Games', 'Terraria', 'tModLoader')).find(d => fs.existsSync(d))
 // Write to a temp file then rename, so a crash never leaves half-written JSON.
+// Same size and modification time (or the same hard link): treated as the same file, so it isn't copied again.
+const sameFile = (a, b) => { try { const x = fs.statSync(a), y = fs.statSync(b); return x.size === y.size && (x.ino === y.ino || x.mtimeMs === y.mtimeMs) } catch { return false } }
 const writeAtomic = (file, text) => { fs.writeFileSync(file + '.tmp', text); fs.renameSync(file + '.tmp', file) }
 const url = s => typeof s === 'string' && (s.startsWith('https://') || (/^data:image\/(png|jpeg|webp);base64,/.test(s) && s.length < 400e3)) ? s : undefined
 const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '')
@@ -307,10 +309,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const installing = new WeakMap()
   // New mods into one profile object, 6 downloads at a time (joining a group or importing a big list was one by one).
   const installMany = async (p, items, ok = () => {}, bad = () => {}) => {
-    let i = 0
-    await Promise.all(Array.from({ length: Math.min(6, items.length) }, async () => {
-      while (i < items.length) { const x = items[i++]; await installMod(p, x.src, x.id, x.v, false, x.extra).then(() => ok(x), e => bad(x, e)) }
-    }))
+    await pool(items, 6, x => installMod(p, x.src, x.id, x.v, false, x.extra).then(() => ok(x), e => bad(x, e)))
   }
   async function installMod(p, src, id, vid, deps = true, nxm, auto) {
     if (!SOURCES[p.type].includes(src)) throw new Error(`${src} mods can't go in this profile`)
@@ -454,6 +453,34 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       save({ ...p, mods: [...p.mods.filter(m => m.id !== id), old] })
       throw e
     } finally { fs.rmSync(stash, { recursive: true, force: true }) }
+  }
+
+  // Update several mods at once: downloads run in parallel (6 at a time), each mod keeps its place in the list, and a failed
+  // one gets its old version back. Nexus (FOMOD installers ask questions) updates one at a time.
+  const updateMany = async (pid, ids) => {
+    const p0 = load(pid), olds = p0.mods.filter(m => ids.includes(m.id)), failed = [], warn = [], failedIds = []
+    if (p0.type === 'nexus') {
+      for (const o of olds) await install(pid, srcOf(load(pid), o), o.id, null).then(r => warn.push(...r.warn || []), e => (failed.push(`${o.name}: ${e.message}`), failedIds.push(o.id)))
+      return { profile: load(pid), failed, failedIds, warn }
+    }
+    const stash = path.join(dir(pid), '.stash-many'), moved = {}, key = o => stageKey('u', o.id)
+    fs.rmSync(stash, { recursive: true, force: true })
+    for (const o of olds) moved[o.id] = o.files.filter(f => fs.existsSync(mf(p0, o, f))).map(f => (move(mf(p0, o, f), inside(stash, `${key(o)}/${f}`)), f))
+    const p = save({ ...p0, mods: p0.mods.filter(m => !ids.includes(m.id)) })
+    await pool(olds, 6, o => installMod(p, srcOf(p0, o), o.id, null).then(w => warn.push(...w), e => {
+      failed.push(`${o.name}: ${e.message}`); failedIds.push(o.id)
+      for (const f of moved[o.id]) move(inside(stash, `${key(o)}/${f}`), mf(p, o, f))
+      p.mods.push(o)
+    }))
+    const order = new Map(p0.mods.map((m, i) => [m.id, i]))
+    for (const o of olds) {
+      const m = p.mods.find(m => m.id === o.id); if (!m || m === o) continue
+      for (const k of ['disabled', 'pinned', 'note', 'auto']) if (o[k] !== undefined) m[k] = o[k]
+      if (!o.stage) for (const f of moved[o.id]) if (!m.files.includes(f)) try { remove(files(p), f) } catch {} // tidy folders left by an old unstaged version
+    }
+    p.mods.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9)) // new dependencies go last
+    fs.rmSync(stash, { recursive: true, force: true })
+    return { profile: save(p), failed, failedIds, warn }
   }
 
   const configs = p => {
@@ -850,17 +877,16 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     p.deployed = [...src.keys()]; p.deployedFrom = [...src.values()]
     const link = settings().deployMode === 'hardlink'
     // Incremental: a file already deployed with the same size + mtime (or the same hard link) is left alone, so Play on a big pack is fast.
-    const same = (a, b) => { try { const x = fs.statSync(a), y = fs.statSync(b); return x.size === y.size && (x.ino === y.ino || x.mtimeMs === y.mtimeMs) } catch { return false } }
-    for (const [f, from] of src) {
+    await pool([...src], 8, async ([f, from]) => { // 8 files at once: many small files copy much faster than one by one
       const to = inside(p.target, f)
-      if (before[f] === from && same(from, to)) continue
+      if (before[f] === from && sameFile(from, to)) return
       if (!wasMine.has(f) && fs.existsSync(to) && !fs.existsSync(origOf(p, f))) move(to, origOf(p, f))
       await fsp.mkdir(path.dirname(to), { recursive: true })
       await fsp.rm(to, { force: true }) // never write through an old hard link into the staged copy
-      if (link) { try { await fsp.link(from, to); continue } catch {} } // different drive: fall back to copying
+      if (link) { try { return await fsp.link(from, to) } catch {} } // different drive: fall back to copying
       await fsp.copyFile(from, to)
       const st = await fsp.stat(from); await fsp.utimes(to, st.atimeMs / 1000, st.mtimeMs / 1000)
-    }
+    })
     // Bethesda games read the plugin load order from %LOCALAPPDATA%/<game>/Plugins.txt.
     const pre = presetOf(p)
     if (pre?.plugins && process.platform === 'win32') {
@@ -883,7 +909,9 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   // Which mod files a "this profile" server gets: every enabled jar (and a pack's config folders) except client-only projects
   // (Modrinth says server_side unsupported, looked up by SHA1, so packs, CurseForge and local jars count too) and the ones
   // switched off in Server → Mods (p.serverOff). A client-only one can be forced on (p.serverForce).
-  const sha1Of = new Map(), sideOf = new Map()
+  // Jar SHA1s, their Modrinth projects and each project's server_side, kept on disk: a repeat server start makes no requests.
+  const planFile = path.join(root, '..', 'server-mod-cache.json'), planCache = (() => { try { return JSON.parse(fs.readFileSync(planFile, 'utf8')) } catch { return {} } })()
+  const sha1Of = new Map(Object.entries(planCache.sha || {})), sideOf = new Map(Object.entries(planCache.side || {})), projOf = new Map(Object.entries(planCache.proj || {}))
   async function serverPlan(p) {
     const off = new Set(p.serverOff || []), force = new Set(p.serverForce || []), rows = [], files = []
     for (const m of p.mods) for (const f of m.files) {
@@ -891,11 +919,17 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       else if (m.pack && !m.disabled && /^(config|defaultconfigs|kubejs|scripts|datapacks)\//.test(f)) files.push([f, mf(p, m, f)])
     }
     const sha = r => { try { const st = fs.statSync(r.full), k = `${r.full}|${st.size}|${st.mtimeMs}`; if (!sha1Of.has(k)) sha1Of.set(k, crypto.createHash('sha1').update(fs.readFileSync(r.full)).digest('hex')); return sha1Of.get(k) } catch { return null } }
-    const hash = Object.fromEntries(rows.map(r => [sha(r), r]).filter(([h]) => h))
-    const found = Object.keys(hash).length ? await json(`${MR}/version_files`, { 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ hashes: Object.keys(hash), algorithm: 'sha1' }) }).catch(() => ({})) : {}
+    const hash = Object.fromEntries(rows.map(r => [sha(r), r]).filter(([h]) => h)), ask = Object.keys(hash).filter(h => !projOf.has(h))
+    // '' = not on Modrinth (CurseForge or own jar); a failed request caches nothing, so it is asked again next start.
+    if (ask.length) {
+      const r = await json(`${MR}/version_files`, { 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ hashes: ask, algorithm: 'sha1' }) }).catch(() => null)
+      if (r) for (const h of ask) projOf.set(h, r[h]?.project_id || '')
+    }
+    const found = Object.fromEntries(Object.keys(hash).filter(h => projOf.get(h)).map(h => [h, { project_id: projOf.get(h) }]))
     const ids = [...new Set(Object.values(found).map(v => v.project_id))].filter(id => !sideOf.has(id))
     for (let i = 0; i < ids.length; i += 100) for (const x of await json(`${MR}/projects?ids=${q(ids.slice(i, i + 100))}`).catch(() => [])) sideOf.set(x.id, x.server_side)
     for (const [h, v] of Object.entries(found)) if (sideOf.get(v.project_id) === 'unsupported') hash[h].client = true
+    if (ask.length || ids.length) try { writeAtomic(planFile, JSON.stringify({ sha: Object.fromEntries([...sha1Of].slice(-20000)), proj: Object.fromEntries(projOf), side: Object.fromEntries(sideOf) })) } catch {}
     for (const r of rows) {
       r.off = off.has(r.key); r.forced = r.client && force.has(r.key)
       r.on = !r.disabled && !r.off && (!r.client || r.forced)
@@ -1006,8 +1040,11 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const loader = kind === 'profile' ? p.mc.loader : kind
       if (kind === 'profile') {
         const plan = await serverPlan(p)
-        fs.rmSync(path.join(sdir, 'mods'), { recursive: true, force: true })
-        for (const [f, from] of plan.files) write(sdir, f, fs.readFileSync(from))
+        // Only changed jars are copied; jars no longer wanted are removed (Geyser's own jars stay while crossplay is on).
+        const want = new Set(plan.files.map(([f]) => f))
+        for (const f of walk(path.join(sdir, 'mods'))) if (!want.has(`mods/${f}`) && !(geyser && /^(geyser|floodgate)/i.test(path.basename(f)))) fs.rmSync(path.join(sdir, 'mods', f), { force: true })
+        await pool(plan.files, 8, async ([f, from]) => { const to = inside(sdir, f); if (sameFile(from, to)) return
+          await fsp.mkdir(path.dirname(to), { recursive: true }); await fsp.copyFile(from, to); const st = await fsp.stat(from); await fsp.utimes(to, st.atimeMs / 1000, st.mtimeMs / 1000) })
         const skipped = plan.rows.filter(r => !r.on && !r.disabled)
         if (skipped.length) log(`Not loading ${skipped.length} mod${skipped.length === 1 ? '' : 's'} on the server (client-only or switched off in Server → Mods)`)
         s.have = plan.have
@@ -1435,6 +1472,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const latest = await Promise.all(p.mods.map(m => m.src === 'local' || m.pinned ? null : batch[m.id] || S[srcOf(p, m)].latest(p, m).catch(() => null)))
       return Object.fromEntries(p.mods.map((m, i) => [m.id, latest[i]]).filter(([m, v], i) => v && v.vid !== vidOf(p.mods[i])).map(([id, v]) => [id, { version: v.version, vid: String(v.vid) }]))
     },
+    updateMany,
     update: async (pid, id) => {
       const was = load(pid).mods.find(m => m.id === id)
       if (!was) throw new Error('Mod not installed')

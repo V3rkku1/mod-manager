@@ -1,7 +1,9 @@
 // Server → Mods: every jar listed, client-only ones skipped automatically, any mod can be kept off the server (and a
 // client-only one forced on), without touching the profile's own on/off. Live Modrinth lookups.
 const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path')
-const core = require('./core')(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sm')), 'p'))
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sm')), core = require('./core')(path.join(tmp, 'p'))
+const realFetch = global.fetch; let lookups = 0
+global.fetch = (u, ...a) => { if (/version_files$|\/projects\?/.test(String(u))) lookups++; return realFetch(u, ...a) }
 ;(async () => {
   let p = await core.createProfile({ name: 'S', type: 'modrinth', mc: { version: '1.21.1', loader: 'fabric' } })
   for (const id of ['P7dR8mSH', 'gvQqBUqZ', 'mOgUt4GM']) p = await core.install(p.id, 'modrinth', id) // Fabric API, Lithium, Mod Menu (client-only)
@@ -17,5 +19,8 @@ const core = require('./core')(path.join(fs.mkdtempSync(path.join(os.tmpdir(), '
   assert(!core.listProfiles()[0].mods.find(m => m.name === 'Lithium').disabled, 'still on in the game')
   await core.setServerMod(p.id, row(rows, 'Lithium').key, true)
   assert(row(await core.serverMods(p.id), 'Lithium').on, 'back on')
+  // A restarted app (new core, same data folder) knows every jar already: no Modrinth lookups.
+  lookups = 0; const again = require('./core')(path.join(tmp, 'p'))
+  assert(row(await again.serverMods(p.id), 'Mod Menu').client); assert.equal(lookups, 0, 'cached on disk')
   console.log('server mods ok')
 })().catch(e => { console.error(e); process.exit(1) })

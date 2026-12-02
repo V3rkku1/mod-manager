@@ -49,6 +49,11 @@ const bytes = async (url, headers, tries = 3) => {
     return bytes(url, headers, tries - 1)
   } finally { clearTimeout(t); end() }
 }
+// Runs fn over items, n at a time.
+async function pool(items, n, fn) {
+  let i = 0
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) await fn(items[i++]) }))
+}
 const q = s => encodeURIComponent(typeof s === 'string' ? s : JSON.stringify(s))
 
 // Resolve rel inside base; throws on zip-slip / absolute paths from untrusted archives or share codes.
@@ -117,4 +122,4 @@ async function unpack(name, data) {
   return { [path.basename(name)]: data }
 }
 
-module.exports = { progress, get, json, bytes, q, inside, write, remove, walk, extract }
+module.exports = { progress, get, json, bytes, pool, q, inside, write, remove, walk, extract }

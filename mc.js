@@ -3,7 +3,7 @@
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), zlib = require('zlib')
 const { spawn, execFileSync } = require('child_process')
 const { unzipSync } = require('fflate')
-const { json, bytes, walk } = require('./lib')
+const { json, bytes, walk, pool } = require('./lib')
 
 const MANIFEST = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'
 const RUNTIMES = 'https://launchermeta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json'
@@ -18,11 +18,6 @@ const mavenPath = name => {
 const matchRule = (r, feat) => (!r.os || ((!r.os.name || r.os.name === OS) && (!r.os.arch || r.os.arch === ARCH)))
   && Object.entries(r.features || {}).every(([k, v]) => !!feat[k] === v)
 const allowed = (rules, feat = {}) => !rules || rules.reduce((ok, r) => matchRule(r, feat) ? r.action === 'allow' : ok, false)
-
-async function pool(items, n, fn) {
-  let i = 0
-  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) await fn(items[i++]) }))
-}
 
 module.exports = base => {
   const dirs = { lib: path.join(base, 'libraries'), assets: path.join(base, 'assets'), ver: path.join(base, 'versions'), rt: path.join(base, 'runtime') }
