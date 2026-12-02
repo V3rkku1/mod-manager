@@ -658,6 +658,15 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     writeAccounts(readAccounts().map(x => x.uuid === uuid ? { ...x, skin: https(on?.url) } : x))
     return { skin: https(on?.url), variant: on?.variant?.toLowerCase() || 'classic', capes: (prof.capes || []).map(c => ({ id: c.id, name: c.alias, url: https(c.url), active: c.state === 'ACTIVE' })) }
   }
+  // The singleplayer host's account: a signed-in Microsoft account (by name, else the active one), else looked up on Mojang.
+  const hostAccount = async name => {
+    const list = readAccounts(), a = name ? list.find(x => x.name.toLowerCase() === String(name).toLowerCase()) : list.find(x => x.uuid === settings().activeAccount) || list[0]
+    if (a) return { uuid: a.uuid, name: a.name }
+    if (!name || !/^\w{3,16}$/.test(name)) throw new Error('no Minecraft name given')
+    const r = await json(`https://api.mojang.com/users/profiles/minecraft/${q(name)}`).catch(() => null)
+    if (!/^[0-9a-f]{32}$/.test(r?.id || '')) throw new Error(`no Minecraft account named ${name}`)
+    return { uuid: r.id, name: r.name }
+  }
   const servers = {}
   const pit = require('./playit')(path.join(root, '..'))
   const st = require('./syncthing')(path.join(root, '..'), { kill: p => killTree(p.pid) })
@@ -2651,6 +2660,35 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     },
     // World backups: zips in the profile's world-backups folder, the newest 10 per world kept.
     worldBackups: pid => worldBackups(pid),
+    // Singleplayer world → this profile's server world (e.g. after playing together with e4mc / Open to LAN).
+    // The server's current world is backed up first. A server ignores the host player kept in level.dat, so it becomes
+    // playerdata/<host uuid>.dat: the host keeps inventory, position and XP like everyone else.
+    worldToServer: async (pid, name, { player } = {}) => {
+      const p = load(pid), kind = kindOf(p)
+      if (kind === 'bedrock') throw new Error('This is a Java world: set the server type to This profile, Paper or Purpur first (Server → Settings)')
+      if (servers[pid]) throw new Error('Stop the server first')
+      if (running[pid]) throw new Error('Close the game first, so the world is fully saved')
+      if (syncDirOf(p)) throw new Error('World sync is on for this server: turn it off first, or the shared world replaces this one when the server starts')
+      const src = inside(path.join(p.target || '', 'saves'), String(name))
+      if (!fs.existsSync(path.join(src, 'level.dat'))) throw new Error('World not found')
+      const sdir = sdirOf(pid, kind), dirs = worldDirs(pid, kind), to = path.join(sdir, dirs[0])
+      const backup = fs.existsSync(to) ? await backupWorld(pid) : null
+      for (const d of dirs) fs.rmSync(path.join(sdir, d), { recursive: true, force: true })
+      fs.mkdirSync(sdir, { recursive: true })
+      await fsp.cp(src, to, { recursive: true, filter: f => path.basename(f) !== 'session.lock' })
+      let host = null, warn = null
+      try {
+        const data = require('./nbt').playerFromLevel(fs.readFileSync(path.join(src, 'level.dat')))
+        if (data) {
+          host = await hostAccount(player)
+          const file = path.join(to, 'playerdata', `${host.uuid.replace(/-/g, '').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5')}.dat`)
+          fs.mkdirSync(path.dirname(file), { recursive: true })
+          if (fs.existsSync(file)) fs.renameSync(file, file + '_old')
+          fs.writeFileSync(file, data)
+        }
+      } catch (e) { host = null; warn = `Your own inventory stayed behind (${e.message}). Everyone else keeps theirs.` }
+      return { backup, host: host?.name || null, warn }
+    },
     worldBackup: (pid, name) => worldBackup(pid, name, false),
     // Before Play (profile option): every world changed since its last backup.
     backupWorlds: async pid => {

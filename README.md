@@ -143,6 +143,7 @@ Minecraft profiles launch the game themselves: Vanilla, Fabric, Quilt, Forge, Ne
 - Right-click a profile: duplicate, change icon, group, open folder, delete.
 - Play time is tracked per profile.
 - Worlds tab shows your screenshots; click one to open it.
+- **Singleplayer world → server** (server icon on a world in Worlds): e.g. a world you played together with e4mc or Open to LAN becomes the server world. The server's old world is backed up first; friends keep their items, and the host's own items, position and XP come along too.
 - Settings → Accounts → **Skin & cape**: upload a skin (classic / slim), reset it, pick a cape.
 - Out of memory with automatic memory: the next Play gets 2 GB more (up to 75% of RAM).
 - Crash finder → Find it automatically: each round plays by itself; reaching the main menu counts as worked, a crash as crashed.

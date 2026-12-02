@@ -12,7 +12,7 @@ const names = ['listProfiles', 'getProfile', 'createProfile', 'updateProfile', '
   'moveMod', 'purge', 'fomodFinish', 'fomodCancel', 'loadOrder', 'setLoadOrder', 'setTools', 'runTool', 'collections', 'collectionMods', 'endorse', 'diskUsage', 'cleanup',
   'githubStatus', 'githubLogin', 'githubLoginFinish', 'githubLogout', 'friends', 'friendAdd', 'friendRemove', 'presenceTick', 'ignoreInvite', 'ignoreRequest', 'groupCreate', 'groupSync', 'groupInvite', 'groupCheck', 'groupResync', 'groupKick', 'groupLeave', 'groupJoin', 'unpublish',
   'resolveConflict', 'serverPregen', 'skinGet', 'skinSet', 'skinReset', 'capeSet', 'screenshots', 'openScreenshot',
-  'fixPlan', 'fixApply', 'setServerOpts', 'configs', 'configRead', 'configSave', 'configSearch']
+  'fixPlan', 'fixApply', 'setServerOpts', 'worldToServer', 'configs', 'configRead', 'configSave', 'configSearch']
 contextBridge.exposeInMainWorld('api', Object.fromEntries(names.map(n => [n, (...a) => ipcRenderer.invoke(n, ...a)])))
 contextBridge.exposeInMainWorld('platform', process.platform)
 contextBridge.exposeInMainWorld('filePath', f => webUtils.getPathForFile(f))

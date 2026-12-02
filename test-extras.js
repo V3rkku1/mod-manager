@@ -84,6 +84,25 @@ const Core = require('./core'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ex'
   assert.equal(core.configSearch(p.id, 'zoom')[0].key, 'zoom')
   assert.throws(() => core.configRead(p.id, '../profile.json'))
 
+  // Singleplayer world → server: copied, old server world backed up, host player moved to playerdata/<uuid>.dat, friends kept.
+  {
+    const zlib = require('zlib'), nbtStr = s => { const b = Buffer.from(s), l = Buffer.alloc(2); l.writeUInt16BE(b.length); return Buffer.concat([l, b]) }
+    const tag = (t, name, pl) => Buffer.concat([Buffer.from([t]), nbtStr(name), pl]), comp = (...t) => Buffer.concat([...t, Buffer.from([0])])
+    const playerNbt = comp(tag(8, 'id', nbtStr('minecraft:diamond')))
+    const w = path.join(p.target, 'saves', 'Our world'); fs.mkdirSync(path.join(w, 'playerdata'), { recursive: true })
+    fs.writeFileSync(path.join(w, 'level.dat'), zlib.gzipSync(Buffer.concat([Buffer.from([10]), nbtStr(''), comp(tag(10, 'Data', comp(tag(10, 'Player', playerNbt))))])))
+    fs.writeFileSync(path.join(w, 'playerdata', 'friend.dat'), 'friend'); fs.writeFileSync(path.join(w, 'session.lock'), 'x')
+    fs.writeFileSync(path.join(tmp, 'accounts.json'), JSON.stringify([{ uuid: '0123456789abcdef0123456789abcdef', name: 'Host', refresh: 'r', token: 't' }]))
+    const sw = path.join(core.serverDir(p.id), 'world'); fs.mkdirSync(sw, { recursive: true }); fs.writeFileSync(path.join(sw, 'level.dat'), 'old')
+    const r = await core.worldToServer(p.id, 'Our world')
+    assert(r.backup && r.host === 'Host' && !r.warn, JSON.stringify(r))
+    assert.equal(fs.readFileSync(path.join(sw, 'playerdata', 'friend.dat'), 'utf8'), 'friend')
+    assert(!fs.existsSync(path.join(sw, 'session.lock')))
+    assert.deepEqual(zlib.gunzipSync(fs.readFileSync(path.join(sw, 'playerdata', '01234567-89ab-cdef-0123-456789abcdef.dat'))), Buffer.concat([Buffer.from([10, 0, 0]), playerNbt]))
+    assert(fs.existsSync(path.join(w, 'level.dat')), 'singleplayer copy untouched')
+    await assert.rejects(core.worldToServer(p.id, '../x'), /Unsafe path/)
+  }
+
   // Player history saved by a server run shows in Players with play time.
   const sdir = core.serverDir(p.id)
   fs.writeFileSync(path.join(sdir, 'mm-players.json'), JSON.stringify({ Steve: { first: 1, last: 2, secs: 3600, joins: 2 } }))

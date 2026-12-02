@@ -1201,7 +1201,7 @@ async function showWorlds() {
   if (!w) return $('#list').innerHTML = `<div class="hint">${ic('alert')}Couldn't read the worlds.</div>`
   $('#list').innerHTML = `<div class="section"><h4>SINGLEPLAYER</h4><div class="wgrid">${w.worlds.map(x => `<div class="world">
       ${x.icon ? `<img src="${x.icon}" alt="">` : '<div class="noicon"></div>'}<div><b>${esc(x.name)}</b><small>${new Date(x.modified).toLocaleDateString()}</small></div>
-      <button class="icon" data-wbackup="${esc(x.name)}" title="Back up this world">${ic('download')}</button><button data-world="${esc(x.name)}" title="Play this world">${ic('play')}</button></div>`).join('') || '<p class="muted">No worlds yet.</p>'}</div>
+      <button class="icon" data-wbackup="${esc(x.name)}" title="Back up this world">${ic('download')}</button><button class="icon" data-wserver="${esc(x.name)}" title="Use this world on my server">${ic('server')}</button><button data-world="${esc(x.name)}" title="Play this world">${ic('play')}</button></div>`).join('') || '<p class="muted">No worlds yet.</p>'}</div>
     <label class="check"><input type="checkbox" class="switch" id="autoBackup" ${cur.backupWorlds ? 'checked' : ''}> <span title="Changed worlds are copied before every Play; the newest 10 per world are kept">Back up worlds before Play</span></label></div>
     ${bk.length ? `<div class="section"><h4>WORLD BACKUPS</h4>${bk.slice(0, 30).map(b => `<div class="acct"><b>${esc(b.world)}</b><span class="muted small">${new Date(b.time).toLocaleString()} · ${gb(b.size)}</span>
       <button data-wrestore="${esc(b.file)}">Restore</button></div>`).join('')}</div>` : ''}
@@ -1214,6 +1214,18 @@ async function showWorlds() {
   if (cur.id !== id || tab !== 'worlds' || !shots.length) return
   $('#list .section').insertAdjacentHTML('afterend', `<div class="section"><h4>SCREENSHOTS</h4><div class="shots">${shots.map(s => `<button type="button" class="shot" data-shot="${esc(s.name)}" title="${esc(s.name)} · ${new Date(s.time).toLocaleString()}"><img src="${s.thumb}" alt=""></button>`).join('')}</div>
     <button id="shotdir">${ic('folder')} Open screenshots folder</button></div>`)
+}
+
+// Singleplayer world → server: friends keep their items, the host's own come along too (needs the host's account or name).
+async function worldToServer(id, name) {
+  const accts = await api.accounts().catch(() => []), acct = accts.find(a => a.active) || accts[0]
+  let player = null
+  if (!acct) { player = await ask('Your Minecraft name (so your own items come along)', ''); if (player === null) return }
+  if (!confirm(`Use "${name}" as this profile's server world?\n\nYour singleplayer copy stays as it is. If the server already has a world, it is backed up first (Server → Backups).`)) return
+  const r = await run(() => api.worldToServer(id, name, { player: player || undefined })); if (!r) return
+  toast(`"${name}" is now the server world${r.host ? `, with ${r.host}'s items` : ''}${r.backup ? '. The old one is in Backups' : ''}`)
+  if (r.warn) toast(r.warn, true)
+  if (cur?.id === id) tab = 'server', srvTab = 'console', render()
 }
 
 // Options save as you change them (no Save button). Rare launch settings sit under Advanced.
@@ -1270,6 +1282,7 @@ $('#list').addEventListener('click', async e => {
     return
   }
   if (t.id === 'savesdir') api.openProfileFolder(id, 'saves')
+  if (t.dataset.wserver) return worldToServer(id, t.dataset.wserver)
   if (t.id === 'shotdir') api.openProfileFolder(id, 'screenshots')
   if (t.dataset.shot) api.openScreenshot(id, t.dataset.shot)
   if (t.id === 'optRepair') { t.disabled = true; await run(() => api.repair(id)) && toast('Game files repaired'); t.disabled = false }
