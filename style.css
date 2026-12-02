@@ -119,7 +119,7 @@ body:not(.mr) #cat, body:not(.mr) #env, body:not(.mc) .mcOnly, body:not(.steamga
 .hint { color: var(--muted); text-align: center; padding: 48px 16px; display: grid; gap: 8px; justify-items: center; }
 .hint .i { width: 40px; height: 40px; opacity: .5; }
 
-.mod { display: flex; gap: 14px; align-items: center; padding: 12px 14px; border-radius: 14px; background: var(--card); border: 1px solid transparent;
+.mod { content-visibility: auto; contain-intrinsic-size: auto 78px; /* off-screen rows aren't drawn: long lists scroll smoothly */ display: flex; gap: 14px; align-items: center; padding: 12px 14px; border-radius: 14px; background: var(--card); border: 1px solid transparent;
   transition: background .15s, border-color .15s; animation: in .25s ease both; }
 .mod:hover { background: var(--hover); border-color: var(--line); }
 .mod.off { opacity: .55; }

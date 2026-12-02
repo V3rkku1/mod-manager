@@ -87,9 +87,9 @@ const isRar = b => b[0] === 0x52 && b[1] === 0x61 && b[2] === 0x72 && b[3] === 0
 
 // Returns { 'rel/path': Uint8Array } for zip/7z/rar, or { name: data } for a plain file.
 // Only .zip/.7z/.rar are unpacked: .jar/.ts4script are zips that must stay whole.
-// 7z/RAR and zips over 8 MB unpack in a worker thread so the app stays responsive; if a worker can't start, here.
+// 7z/RAR and zips over 1 MB unpack in a worker thread so the app stays responsive; if a worker can't start, here.
 function extract(name, data) {
-  if (!/\.(zip|7z|rar)$/i.test(name) || isZip(data) && data.length < 8e6) return unpack(name, data)
+  if (!/\.(zip|7z|rar)$/i.test(name) || isZip(data) && data.length < 1e6) return unpack(name, data)
   return new Promise((ok, no) => {
     let w
     try { w = new Worker(__filename, { workerData: { name, data } }) } catch { return unpack(name, data).then(ok, no) }

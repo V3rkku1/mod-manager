@@ -10,7 +10,8 @@
     "test:launcher": "node test-launcher.js",
     "test:server": "node test-server.js && node test-server-features.js && node test-server-types.js",
     "test:sync": "node test-sync.js && node test-liveshare.js && node test-groups.js",
-    "test:features": "node test-features.js"
+    "test:features": "node test-features.js",
+    "test:ui": "node test-ui.js"
   },
   "build": {
     "appId": "dev.modmanager.app",
@@ -58,7 +59,8 @@
       "!test-originals.js",
       "!test-worldsync.js",
       "!test-updatemany.js",
-      "!test-ping.js"
+      "!test-ping.js",
+      "!test-ui.js"
     ],
     "win": {
       "target": [

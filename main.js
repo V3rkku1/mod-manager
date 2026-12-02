@@ -348,6 +348,11 @@ app.whenReady().then(() => {
     SITES[kind](wc, pid, start).catch(e => win?.webContents.send('event', 'toast', { text: e.message, error: true }))
   })
   win.once('ready-to-show', () => { if (bounds.max) win.maximize(); win.show() })
+  // npm run test:ui: print how long the first screen took after the process started, then quit.
+  if (process.env.MM_STARTUP_TEST) win.webContents.once('did-finish-load', async () => {
+    await win.webContents.executeJavaScript(`new Promise(r => { const t = () => document.body.dataset.ready ? r() : setTimeout(t, 5); t() })`)
+    console.log(`MM_FIRST_SCREEN ${Math.round(process.uptime() * 1000)}`); app.exit(0)
+  })
   let bt
   const saveBounds = () => { clearTimeout(bt); bt = setTimeout(() => { try { require('fs').writeFileSync(boundsFile, JSON.stringify({ ...win.getNormalBounds(), max: win.isMaximized() })) } catch {} }, 500) }
   win.on('resize', saveBounds); win.on('move', saveBounds)

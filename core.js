@@ -266,10 +266,18 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const move = (a, b) => { fs.mkdirSync(path.dirname(b), { recursive: true }); try { fs.renameSync(a, b) } catch { fs.copyFileSync(a, b); fs.rmSync(a) } } // other drive
   const undeploy = (p, f) => { remove(p.target, f); const o = origOf(p, f); if (fs.existsSync(o)) move(o, inside(p.target, f)) }
   const stageKey = (src, id) => `${src}-${id}`.replace(/[^\w.-]/g, '_').slice(0, 120)
+  // Parsed profiles stay in memory; a file changed since (time, size or inode: writeAtomic makes a new file) is read again.
+  // Callers change what they get, so each gets its own copy.
+  const loaded = new Map()
   const load = id => {
-    const p = JSON.parse(fs.readFileSync(path.join(dir(id), 'profile.json'), 'utf8'))
-    for (const m of p.mods || []) m.name ||= m.title || m.id // Marketplace mods before 0.21.2 were saved without a name
-    return p
+    const f = path.join(dir(id), 'profile.json'), st = fs.statSync(f), key = `${st.mtimeMs}|${st.size}|${st.ino}`
+    let c = loaded.get(f)
+    if (c?.key !== key) {
+      const p = JSON.parse(fs.readFileSync(f, 'utf8'))
+      for (const m of p.mods || []) m.name ||= m.title || m.id // Marketplace mods before 0.21.2 were saved without a name
+      loaded.set(f, c = { key, p })
+    }
+    return structuredClone(c.p)
   }
   const save = p => {
     for (const m of p.mods || []) m.added ||= Date.now() // Installed tab "Newest first"
@@ -1368,13 +1376,14 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     return r
   }
   const serialDeploy = (id, o) => serial(deployRaw)(id, o)
-  const parallel = ['listProfiles', 'games', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
+  const parallel = ['listProfiles', 'getProfile', 'games', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
     'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'conflicts', 'orphans', 'serverStatus', 'serversState', 'serverDir', 'serverMods', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning',
     'serverProps', 'serverPlayers', 'playerAction', 'backups', 'backup', 'pluginSearch', 'shareLog', 'diagnostics', 'sha1Url', 'playitStatus', 'playitLinkStart', 'playitLinkFinish', 'syncStatus', 'snapshots', 'changelog', 'setupStatus', 'playOfficial', 'playPrism', 'watchGame', 'playCustom', 'loadOrder', 'collections', 'collectionMods', 'endorse', 'runTool', 'diskUsage', 'friends', 'presenceTick',
     'githubStatus', 'githubLogin', 'githubLoginFinish', 'githubLogout', 'accounts', 'loginStart', 'loginFinish', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending', 'steamCollections', 'steamCollectionItems', 'steamState', 'diskOverview']
 
   return Object.fromEntries(Object.entries({
     // A damaged profile.json is skipped instead of breaking the whole list.
+    getProfile: id => load(id),
     listProfiles: () => fs.readdirSync(root).filter(d => fs.existsSync(path.join(root, d, 'profile.json'))).flatMap(d => { try { return [load(d)] } catch { return [] } }),
     createProfile: create,
     updateProfile: (id, patch) => {
@@ -1514,7 +1523,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       if (p.type === 'modrinth' && p.mc.loader !== 'vanilla') {
         const hashOf = {}
         for (const m of p.mods) if (srcOf(p, m) === 'modrinth' && !m.pinned && !m.pack && m.files.length === 1 && m.files[0].startsWith('mods/'))
-          try { hashOf[crypto.createHash('sha1').update(fs.readFileSync(mf(p, m, m.files[0]))).digest('hex')] = m.id } catch {}
+          try { hashOf[fileSha(mf(p, m, m.files[0]))] = m.id } catch {} // unchanged jars aren't read again
         if (Object.keys(hashOf).length) {
           const r = await json(`${MR}/version_files/update`, { 'content-type': 'application/json' },
             { method: 'POST', body: JSON.stringify({ hashes: Object.keys(hashOf), algorithm: 'sha1', loaders: [p.mc.loader], game_versions: [p.mc.version] }) }).catch(() => null)

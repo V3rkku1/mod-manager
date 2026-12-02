@@ -1,5 +1,5 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron')
-const names = ['listProfiles', 'createProfile', 'updateProfile', 'deleteProfile', 'getSettings', 'saveSettings',
+const names = ['listProfiles', 'getProfile', 'createProfile', 'updateProfile', 'deleteProfile', 'getSettings', 'saveSettings',
   'games', 'mcVersions', 'search', 'details', 'pageUrl', 'install', 'uninstall', 'setDisabled', 'checkUpdates', 'update', 'updateMany',
   'deploy', 'findGame', 'launch', 'exportCode', 'exportR2', 'exportFile', 'importFile', 'importCode', 'handleNxm',
   'accounts', 'loginStart', 'loginFinish', 'setActiveAccount', 'removeAccount', 'running', 'getLog', 'stop', 'play', 'repair',

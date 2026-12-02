@@ -102,6 +102,8 @@ function renderMain() {
   $('#title').textContent = TITLES[tab][0]
   $('main .hd use').setAttribute('href', '#i-' + TITLES[tab][1])
   const list = $('#list'); list.classList.remove('enter'); void list.offsetWidth; list.classList.add('enter')
+  // Tabs that load something show the same placeholder rows until it arrives (a sync tab replaces it before any paint).
+  if (!['browse', 'installed'].includes(tab)) list.innerHTML = '<div class="skel"></div>'.repeat(4)
   ;({ browse: search, installed: showInstalled, share: showShare, collections: showCollections, worlds: showWorlds, logs: showLogs, server: showServer, options: showOptions })[tab]()
   remember()
 
@@ -267,6 +269,8 @@ function filterInstalled() {
   }
   syncSelAll()
 }
+// Redraw one Installed row instead of the whole list.
+const patchRow = id => { const el = document.querySelector(`#list .mod[data-id="${CSS.escape(id)}"]`), m = cur.mods.find(m => m.id === id); if (el && m) el.outerHTML = row(m, neededBy()) }
 // Select all shown / Shift-click a range (in the order shown, filters respected).
 const shownRows = () => [...document.querySelectorAll('#list .mod:not([hidden])')]
 const setPicked = (r, on) => { r.classList.toggle('sel', on); r.querySelector('.pick').checked = on; on ? selected.add(r.dataset.id) : selected.delete(r.dataset.id) }
@@ -439,8 +443,15 @@ $('#list').onclick = async e => {
   const b = e.target.closest('[data-act]')
   if (!b || b.dataset.act === 'enable' || b.dataset.act === 'select') return
   const id = cur.id, act = b.dataset.act
-  if (act === 'pin') { const m = cur.mods.find(m => m.id === modId); const p = await run(() => api.updateMod(id, modId, { pinned: !m.pinned })); if (p) setProfile(p), showInstalled(); return }
-  if (act === 'note') { const m = cur.mods.find(m => m.id === modId), n = await ask('Note for ' + m.name, m.note || ''); if (n !== null) { const p = await run(() => api.updateMod(id, modId, { note: n })); if (p) setProfile(p), showInstalled() } return }
+  // Pin and note: the row changes at once (only that row is redrawn), and goes back if saving fails.
+  if (act === 'pin' || act === 'note') {
+    const m = cur.mods.find(m => m.id === modId), patch = act === 'pin' ? { pinned: !m.pinned } : { note: await ask('Note for ' + m.name, m.note || '') }
+    if (patch.note === null) return
+    const was = { ...m }; Object.assign(m, patch); patchRow(modId)
+    const p = await run(() => api.updateMod(id, modId, patch))
+    if (p) setProfile(p); else cur.mods[cur.mods.indexOf(m)] = was, patchRow(modId)
+    return
+  }
   if (act === 'link') return api.openExternal(await api.pageUrl(id, src, modId))
   if (act === 'fav') { toggleFav(src, el, modId); b.classList.toggle('on', isFav(src, modId)); if (favMode) search(); return }
   if (act === 'changes') { const m = cur.mods.find(m => m.id === modId), up = updates[id]?.[modId]; return showChanges(src, modId, m.name, up.vid, up.version) }
@@ -468,8 +479,10 @@ $('#list').onclick = async e => {
 $('#list').onchange = async e => {
   if (e.target.dataset.act === 'select') return
   if (e.target.dataset.act !== 'enable') return
-  const p = await run(() => api.setDisabled(cur.id, e.target.closest('.mod').dataset.id, !e.target.checked))
-  if (p) setProfile(p), e.target.closest('.mod').classList.toggle('off', !e.target.checked)
+  // Shown at once; put back if saving fails.
+  const el = e.target.closest('.mod'), on = e.target.checked; el.classList.toggle('off', !on)
+  const p = await run(() => api.setDisabled(cur.id, el.dataset.id, !on))
+  if (p) setProfile(p); else el.classList.toggle('off', on), e.target.checked = !on
 }
 
 // Mod details
@@ -494,11 +507,25 @@ const toHtml = d => DOMPurify.sanitize(d.format === 'md' ? marked.parse(d.body |
   { FORBID_ATTR: ['style'], FORBID_TAGS: ['style', 'form', 'input', 'button'] })
 
 let detail = null
+// Details start loading when the pointer rests on a mod (150 ms), so the click opens them at once. Kept 3 minutes.
+const detailCache = new Map()
+const getDetails = (src, id) => {
+  const k = `${cur.id}|${src}|${id}`, hit = detailCache.get(k)
+  if (hit && Date.now() - hit.at < 180e3) return hit.p
+  const p = api.details(cur.id, src, id); detailCache.set(k, { at: Date.now(), p }); p.catch(() => detailCache.delete(k))
+  if (detailCache.size > 100) detailCache.delete(detailCache.keys().next().value)
+  return p
+}
+let hoverT
+$('#list').addEventListener('pointerover', e => {
+  const el = e.target.closest('.mod'); clearTimeout(hoverT)
+  if (el && (tab === 'browse' || tab === 'installed') && el.dataset.src !== 'local') hoverT = setTimeout(() => getDetails(el.dataset.src, el.dataset.id).catch(() => {}), 150)
+})
 async function openDetails(src, modId) {
   const dlg = $('#detailDlg')
   $('#detail').innerHTML = '<div class="dbody"><div class="skel"></div><div class="skel"></div></div>'
   dlg.showModal()
-  const d = await run(() => api.details(cur.id, src, modId))
+  const d = await run(() => getDetails(src, modId))
   if (!d) return dlg.close()
   detail = { ...d, src, id: modId }
   renderDetails('desc')
@@ -978,14 +1005,14 @@ window.onEvent?.((e, d) => {
       } else if (d.exit) crashHelp(d.pid, d.exit)
       else if (started[d.pid]) crashCheck(d.pid, started[d.pid]) // official launcher / Prism / own command: no exit code, look for a fresh crash report
       delete started[d.pid]
-      api.listProfiles().then(ps => { ps.forEach(setProfile); if (cur?.id === d.pid) $('#pmeta').textContent = meta(cur) })
+      api.getProfile(d.pid).then(p => { setProfile(p); if (cur?.id === d.pid) $('#pmeta').textContent = meta(cur) }).catch(() => {}) // only the one that stopped
     } else if (d.text === 'Running') running.add(d.pid), delete status[d.pid], started[d.pid] ||= Date.now()
     else status[d.pid] = d.text
     if (cur?.id === d.pid) playButton()
     document.querySelector(`#rail [data-id="${d.pid}"]`)?.classList.toggle('playing', running.has(d.pid))
   }
   if (e === 'dl') dlUpdate(d)
-  if (e === 'group' && d.changes.length) api.listProfiles().then(ps => { const p = ps.find(x => x.id === d.pid); if (p) groupResult({ profile: p, changes: d.changes }, true) })
+  if (e === 'group' && d.changes.length) api.getProfile(d.pid).then(p => { if (p) groupResult({ profile: p, changes: d.changes }, true) }).catch(() => {})
   if (e === 'toast') toast(d.text, d.error, d.updates && cur?.id === d.pid && { label: 'Check updates', fn: async () => { tab = 'installed'; await render(); checkUpdates() } })
   if (e === 'steamLogin' && $('#steamDlg').open) { steamDlgClose(); toast('Connected to Steam') }
   if (e === 'profile') { setProfile(d); if (cur?.id === d.id && tab === 'installed') render() } // the Workshop window's button shows progress
@@ -1038,7 +1065,8 @@ async function showLogs() {
 
 async function showWorlds() {
   const id = cur.id, w = await run(() => api.worlds(id)), bk = await api.worldBackups(id).catch(() => [])
-  if (!w || cur.id !== id || tab !== 'worlds') return
+  if (cur.id !== id || tab !== 'worlds') return
+  if (!w) return $('#list').innerHTML = `<div class="hint">${ic('alert')}Couldn't read the worlds.</div>`
   $('#list').innerHTML = `<div class="section"><h4>SINGLEPLAYER</h4><div class="wgrid">${w.worlds.map(x => `<div class="world">
       ${x.icon ? `<img src="${x.icon}" alt="">` : '<div class="noicon"></div>'}<div><b>${esc(x.name)}</b><small>${new Date(x.modified).toLocaleDateString()}</small></div>
       <button class="icon" data-wbackup="${esc(x.name)}" title="Back up this world">${ic('download')}</button><button data-world="${esc(x.name)}" title="Play this world">${ic('play')}</button></div>`).join('') || '<p class="muted">No worlds yet.</p>'}</div>
@@ -1409,7 +1437,10 @@ async function backgroundUpdates() {
   if (total) try { new Notification('Mod Manager', { body: `${total} mod update${total === 1 ? '' : 's'} available`, silent: true }) } catch {}
 }
 setTimeout(() => backgroundUpdates(), 8000)
-setInterval(() => backgroundUpdates(), 6 * 3600e3)
+// Back at the app after an hour or more (left in the background): check again, so the badges are fresh.
+let lastBg = Date.now()
+window.addEventListener('focus', () => { if (Date.now() - lastBg > 3600e3) lastBg = Date.now(), backgroundUpdates() })
+setInterval(() => { lastBg = Date.now(); backgroundUpdates() }, 6 * 3600e3)
 
 // ---- Setup checklist ----
 async function showSetup() {
@@ -1485,7 +1516,8 @@ api.getSettings().then(s => {
   look = { ...LOOK, ...Object.fromEntries(Object.keys(LOOK).filter(k => s[k] !== undefined).map(k => [k, s[k]])) }
   if (!('accent' in s) && s.theme === 'dark') look.theme = 'midnight' // old default -> new darker default
   applyLook(look); remembering = s.rememberLast !== false; profileOrder = s.profileOrder || []
-}).finally(() => refresh(undefined, firstList).then(() => { if (!$('#settingsDlg').open) api.setupStatus().then(s => { setupLeft = s.minecraftLauncher || s.msLogin || s.launcherFound ? 0 : 1; render() }).catch(() => {}) }))
+}).finally(() => refresh(undefined, firstList).then(() => { document.body.dataset.ready = '1' // first screen is up (npm run test:ui waits for it)
+   if (!$('#settingsDlg').open) api.setupStatus().then(s => { setupLeft = s.minecraftLauncher || s.msLogin || s.launcherFound ? 0 : 1; render() }).catch(() => {}) }))
 
 // ---- Bulk actions, orphans, crash helper, download queue ----
 async function bulkAction(kind) {
