@@ -36,6 +36,15 @@ module.exports = ({ files, settings }) => {
     const want = [j.depends?.minecraft].flat().filter(Boolean)[0]
     return !want || want === '*' || p.mc.version.startsWith(String(want).replace(/^[^\d]*/, '').split('.').slice(0, 2).join('.'))
   }
+  // Builds of `id` that fit the profile. A mod made for another Minecraft version (profile switched from 1.20.1, or a group or
+  // share code from a 1.20.1 friend) gets its port: the jar with the same fabric.mod.json id that fits (hyrule-gear -> hyrule-gear-1.21).
+  // No fitting build: none, so nothing installs a jar that would crash the game.
+  const buildsFor = async (p, id) => {
+    const all = await builds(id), j = all[0] ? await meta(all[0].a) : {}
+    if (!j.id || fits(p, j)) return all
+    for (const r of await releases()) for (const a of jars(r)) { const m = await meta(a); if (m.id === j.id && fits(p, m)) return builds(modId(a.name)) }
+    return []
+  }
   const card = (id, j, r) => ({ id, title: j.name || id, author: [j.authors].flat()[0]?.name || [j.authors].flat()[0] || 'V3rkku1', desc: j.description || r.name, icon: j.iconUrl })
 
   return {
@@ -55,8 +64,8 @@ module.exports = ({ files, settings }) => {
 
     async install(p, id, vid) {
       // Old builds get deleted when a newer one exists, so a pinned build (from a group or share code) that is gone falls back to the newest.
-      const all = await builds(id), b = (vid && all.find(b => String(b.a.id) === String(vid))) || all[0]
-      if (!b) throw new Error(`${id} is not in the marketplace`)
+      const all = await buildsFor(p, id), b = (vid && all.find(b => String(b.a.id) === String(vid))) || all[0]
+      if (!b) throw new Error(`${id} is not in the marketplace for Minecraft ${p.mc.version}`)
       const rel = `mods/${b.a.name}`, j = await meta(b.a)
       write(files(p), rel, await dl(b.a))
       const needsApi = j.depends?.['fabric-api'] && !p.mods.some(m => m.id === 'P7dR8mSH')
@@ -64,10 +73,10 @@ module.exports = ({ files, settings }) => {
         ...(needsApi ? { warn: `${j.name || id} needs Fabric API: install it from Modrinth` } : {}) }
     },
 
-    latest: async (p, m) => { const b = (await builds(m.id))[0]; return b && { version: b.r.tag_name, vid: String(b.a.id) } },
+    latest: async (p, m) => { const b = (await buildsFor(p, m.id))[0]; return b && { version: b.r.tag_name, vid: String(b.a.id) } },
 
     async details(p, id) {
-      const all = await builds(id), j = all[0] ? await meta(all[0].a) : {}
+      const all = await buildsFor(p, id), j = all[0] ? await meta(all[0].a) : {}
       const readme = await gh(`${API}/readme`).then(r => Buffer.from(r.content, 'base64').toString('utf8'), () => '')
       return {
         title: j.name || id, author: 'V3rkku1', icon: j.iconUrl, summary: j.description || '', format: 'md', gallery: [], website: `https://github.com/${REPO}`,
@@ -76,7 +85,7 @@ module.exports = ({ files, settings }) => {
       }
     },
 
-    changelog: async (p, id, vid) => (await builds(id)).find(b => String(b.a.id) === String(vid))?.r.body || null,
+    changelog: async (p, id, vid) => (await buildsFor(p, id)).find(b => String(b.a.id) === String(vid))?.r.body || null,
     url: () => `https://github.com/${REPO}`,
   }
 }
