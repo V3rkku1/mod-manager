@@ -818,3 +818,6 @@ button.sm { min-height: 26px; padding: 3px 10px; font-size: 13px; }
 .kindcard b { color: var(--head); font-size: 15px; } .kindcard small { color: var(--muted); font-size: 12.5px; font-weight: 400; }
 .kindcard:hover { background: var(--hover); } .kindcard:has(:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--card)); }
 .srvsetup > button.big { justify-self: start; padding: 10px 28px; font-size: 15px; }
+
+/* Speed: only the first rows animate in; 1500 rows animating at once made big lists slow to open and sort */
+#list > :nth-child(n+25), #list.enter > :nth-child(n+25) { animation: none; }

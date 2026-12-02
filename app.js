@@ -102,7 +102,8 @@ function renderMain() {
   $('main').className = tab
   $('#title').textContent = TITLES[tab][0]
   $('main .hd use').setAttribute('href', '#i-' + TITLES[tab][1])
-  const list = $('#list'); list.classList.remove('enter'); void list.offsetWidth; list.classList.add('enter')
+  // Old rows go first: restarting the entrance animation forces a layout, and laying out 1500 old rows cost ~150 ms.
+  const list = $('#list'); list.replaceChildren(); list.classList.remove('enter'); void list.offsetWidth; list.classList.add('enter')
   // Tabs that load something show the same placeholder rows until it arrives (a sync tab replaces it before any paint).
   if (!['browse', 'installed'].includes(tab)) list.innerHTML = '<div class="skel"></div>'.repeat(4)
   ;({ browse: search, installed: showInstalled, share: showShare, collections: showCollections, configs: showConfigs, worlds: showWorlds, logs: showLogs, server: showServer, options: showOptions })[tab]()
@@ -150,16 +151,13 @@ async function steamWatch() {
 const row = (m, needs) => {
   const up = updates[cur.id]?.[m.id], src = srcOf(m)
   const parents = needs[m.id] || []
-  // Why it's installed: every chain from a mod you picked down to this one.
-  const roots = (id, seen) => cur.mods.filter(x => x.deps?.includes(id) && !seen.has(x.id)).flatMap(x => { seen.add(x.id); const up = x.auto ? roots(x.id, seen) : []; return up.length ? up.map(c => [...c, x.name]) : [[x.name]] })
-  const why = parents.length ? roots(m.id, new Set([m.id])).map(c => [...c, m.name].join(' → ')).join('\n') : ''
   return `<div class="mod ${m.disabled ? 'off' : ''} ${selected.has(m.id) ? 'sel' : ''}" ${instSort === 'order' ? 'draggable="true"' : ''} data-id="${esc(m.id)}" data-src="${src}">
   <input type="checkbox" class="pick" data-act="select" ${selected.has(m.id) ? 'checked' : ''} title="Select">
   ${m.icon ? `<img src="${esc(m.icon)}" alt="" loading="lazy" decoding="async">` : '<div class="noicon"></div>'}
   <div class="body"><div class="top"><b>${esc(m.name)}</b><span class="tag">${esc(m.version)}</span>
   ${src === 'local' ? '<span class="tag">Local file</span>' : cur.type === 'modrinth' ? `<span class="tag src ${src}">${SRC[src]}</span>` : ''}${m.pack ? '<span class="tag pack">Modpack</span>' : ''}
   ${up ? `<span class="tag upd">→ ${esc(up.version ?? up)}</span>` : ''}${steamTag(m)}${m.pinned ? `<span class="tag">${ic('key', 'i sm')} Pinned</span>` : ''}${((by) => by && social.me && by !== social.me ? `<span class="tag" title="Last changed by ${esc(by)}">${ic('user', 'i sm')} ${esc(by)}</span>` : '')(cur.shared?.state?.mods?.[m.id]?.by)}</div>
-  <p>${m.note ? `📝 ${esc(m.note)} · ` : ''}${parents.length ? `<span title="${esc(why)}">Needed by ${esc(parents.join(', '))}</span> · ` : m.deps?.length ? `Uses ${m.deps.length} dependenc${m.deps.length === 1 ? 'y' : 'ies'} · ` : ''}${m.steam ? (m.size ? gb(m.size) : 'Steam Workshop') : `${m.files.length} file${m.files.length === 1 ? '' : 's'}`}</p></div>
+  <p>${m.note ? `📝 ${esc(m.note)} · ` : ''}${parents.length ? `<span data-why>Needed by ${esc(parents.join(', '))}</span> · ` : m.deps?.length ? `Uses ${m.deps.length} dependenc${m.deps.length === 1 ? 'y' : 'ies'} · ` : ''}${m.steam ? (m.size ? gb(m.size) : 'Steam Workshop') : `${m.files.length} file${m.files.length === 1 ? '' : 's'}`}</p></div>
   <div class="actions">
     ${up ? `<button class="icon" data-act="changes" title="What's new">${ic('file')}</button><button class="upd" data-act="update">${ic('up')} Update</button>` : ''}
     ${m.pack ? `<button class="icon" data-act="split" title="Show the mods in this pack separately">${ic('package')}</button>` : ''}
@@ -244,13 +242,18 @@ function showInstalled(fromWatch) {
   allOffLabel()
   const needs = neededBy()
   const ids = new Set(cur.mods.map(m => m.id)); selected = new Set([...selected].filter(id => ids.has(id)))
-  const upd = updates[cur.id] || {}, SORTS = { name: (a, b) => a.name.localeCompare(b.name), new: (a, b) => (b.added || 0) - (a.added || 0), upd: (a, b) => !!upd[b.id] - !!upd[a.id], off: (a, b) => !!a.disabled - !!b.disabled }
-  const mods = SORTS[instSort] ? [...cur.mods].sort(SORTS[instSort]) : cur.mods
+  const mods = sortedMods()
   const bar = cur.mods.length > 3 ? `<div class="ifilter"><input type="checkbox" class="pick" id="selAll" title="Select all shown"><div class="search">${ic('search')}<input id="ifind" type="search" placeholder="Filter ${cur.mods.length} mods" value="${esc(instFind)}" autocomplete="off"></div>
     <select id="ishow">${[['all', 'All'], ['on', 'Enabled'], ['off', 'Disabled'], ['upd', 'Has update']].map(([v, l]) => `<option value="${v}" ${instShow === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <select id="isort" title="Sort (only the view; drag mods in Load order to change which one wins)">${[['order', 'Load order'], ['name', 'Name'], ['new', 'Newest first'], ['upd', 'Updates first'], ['off', 'Disabled last']].map(([v, l]) => `<option value="${v}" ${instSort === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` : ''
-  $('#list').innerHTML = '<div id="banners"></div>' + bar + '<div id="bulk"></div>' + (mods.map(m => row(m, needs)).join('')
+  // Big lists: one screenful first, the rest right after the first paint (1500 rows took ~350 ms before anything showed).
+  const FIRST = 60, token = instToken = {}
+  $('#list').innerHTML = '<div id="banners"></div>' + bar + '<div id="bulk"></div>' + (mods.slice(0, FIRST).map(m => row(m, needs)).join('')
     || `<div class="hint">${ic('package')}<b>No mods yet</b><span>Find some in Browse.</span></div>`)
+  if (mods.length > FIRST) requestAnimationFrame(() => setTimeout(() => {
+    if (instToken !== token || tab !== 'installed') return
+    $('#list').insertAdjacentHTML('beforeend', mods.slice(FIRST).map(m => row(m, needs)).join('')); filterInstalled()
+  }))
   drawBulk()
   filterInstalled()
   banners()
@@ -263,7 +266,7 @@ function drawBulk() {
   syncSelAll()
 }
 // Installed list filter: by name and enabled / disabled / has update. Kept while switching tabs.
-let instFind = '', instShow = 'all', instSort = 'order', instFor, lastPick
+let instFind = '', instShow = 'all', instSort = 'order', instFor, lastPick, instToken
 function filterInstalled() {
   const q = instFind.toLowerCase(), upd = updates[cur.id] || {}, byId = new Map(cur.mods.map(m => [m.id, m]))
   for (const el of document.querySelectorAll('#list .mod')) {
@@ -274,6 +277,14 @@ function filterInstalled() {
   syncSelAll()
 }
 // Redraw one Installed row instead of the whole list.
+// Why a dependency is installed: every chain from a mod you picked down to it. Worked out on hover (it walks the whole list).
+const whyChains = id => {
+  const by = {}; for (const x of cur.mods) for (const d of x.deps || []) (by[d] ||= []).push(x)
+  const roots = (id, seen) => (by[id] || []).filter(x => !seen.has(x.id)).flatMap(x => { seen.add(x.id); const up = x.auto ? roots(x.id, seen) : []; return up.length ? up.map(c => [...c, x.name]) : [[x.name]] })
+  const name = cur.mods.find(m => m.id === id)?.name || id
+  return roots(id, new Set([id])).map(c => [...c, name].join(' → ')).join('\n')
+}
+$('#list').addEventListener('mouseover', e => { const s = e.target.closest('[data-why]'); if (s && !s.title) s.title = whyChains(s.closest('.mod').dataset.id) })
 const patchRow = id => { const el = document.querySelector(`#list .mod[data-id="${CSS.escape(id)}"]`), m = cur.mods.find(m => m.id === id); if (el && m) el.outerHTML = row(m, neededBy()) }
 // Select all shown / Shift-click a range (in the order shown, filters respected).
 const shownRows = () => [...document.querySelectorAll('#list .mod:not([hidden])')]
@@ -285,7 +296,18 @@ function pickMod(box, shift) {
   lastPick = el.dataset.id; drawBulk()
 }
 $('#list').addEventListener('input', e => { if (e.target.id === 'ifind') instFind = e.target.value, filterInstalled() })
-$('#list').addEventListener('change', e => { if (e.target.id === 'ishow') instShow = e.target.value, filterInstalled(); if (e.target.id === 'isort') instSort = e.target.value, showInstalled() })
+// Installed view order (only the view: Load order is the real order).
+function sortedMods() {
+  const upd = updates[cur.id] || {}, SORTS = { name: (a, b) => a.name.localeCompare(b.name), new: (a, b) => (b.added || 0) - (a.added || 0), upd: (a, b) => !!upd[b.id] - !!upd[a.id], off: (a, b) => !!a.disabled - !!b.disabled }
+  return SORTS[instSort] ? [...cur.mods].sort(SORTS[instSort]) : cur.mods
+}
+// Changing the sort moves the rows already on screen instead of building them all again.
+function resortInstalled() {
+  const rows = new Map([...document.querySelectorAll('#list .mod')].map(r => [r.dataset.id, r])), frag = document.createDocumentFragment()
+  for (const m of sortedMods()) { const r = rows.get(m.id); if (!r) return showInstalled(); instSort === 'order' ? r.setAttribute('draggable', 'true') : r.removeAttribute('draggable'); frag.append(r) }
+  $('#list').append(frag)
+}
+$('#list').addEventListener('change', e => { if (e.target.id === 'ishow') instShow = e.target.value, filterInstalled(); if (e.target.id === 'isort') instSort = e.target.value, resortInstalled() })
 const diffText = d => [d.add.length && `+${d.add.length} new`, d.change.length && `${d.change.length} changed (${esc(d.change.slice(0, 3).join(', '))}${d.change.length > 3 ? '…' : ''})`,
   d.remove.length && `-${d.remove.length} removed (${esc(d.remove.slice(0, 3).join(', '))}${d.remove.length > 3 ? '…' : ''})`].filter(Boolean).join(' · ')
 // Crash finder box above the installed list (see bisect in core.js).
@@ -1665,7 +1687,7 @@ api.getSettings().then(s => {
 // ---- Bulk actions, orphans, crash helper, download queue ----
 async function bulkAction(kind) {
   const id = cur.id, ids = [...selected]
-  if (kind === 'none') return selected.clear(), showInstalled()
+  if (kind === 'none') return document.querySelectorAll('#list .mod.sel').forEach(r => setPicked(r, false)), selected.clear(), drawBulk()
   if (kind === 'remove' && !confirm(`Remove ${ids.length} mods?`)) return
   if (kind === 'remove' || kind === 'update') await api.snapshot(id, `Before ${kind === "remove" ? "removing" : "updating"} ${ids.length} mod${ids.length === 1 ? "" : "s"}`).catch(() => {})
   for (const mid of ids) {
