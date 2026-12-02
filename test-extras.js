@@ -103,6 +103,13 @@ const Core = require('./core'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ex'
     await assert.rejects(core.worldToServer(p.id, '../x'), /Unsafe path/)
   }
 
+  // Share codes carry version locks: a mod pinned by the owner arrives pinned.
+  {
+    await core.updateMod(p.id, 'bb', { pinned: true }); await core.updateMod(p.id, 'aa', { pinned: false })
+    const code = await core.exportCode(p.id), { profile: got } = await core.importCode(code, 'Friend copy')
+    assert(got.mods.find(m => m.id === 'bb').pinned && !got.mods.find(m => m.id === 'aa').pinned, 'pins came along: ' + JSON.stringify(got.mods.map(m => [m.id, m.pinned])))
+  }
+
   // Player history saved by a server run shows in Players with play time.
   const sdir = core.serverDir(p.id)
   fs.writeFileSync(path.join(sdir, 'mm-players.json'), JSON.stringify({ Steve: { first: 1, last: 2, secs: 3600, joins: 2 } }))

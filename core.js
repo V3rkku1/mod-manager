@@ -587,7 +587,11 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   // Pictures only as https links: an uploaded icon (data: URL) would make the code thousands of characters long.
   const web = s => /^https:\/\//.test(s || '') ? s : undefined
   const shareData = p => ({ n: p.name, t: p.type, g: p.game, gi: p.gameId, gn: p.gameName, mc: p.mc, i: web(p.icon), b: web(p.banner),
-    m: p.mods.filter(m => m.src !== 'local').map(m => srcOf(p, m) === SOURCES[p.type][0] ? [m.id, vidOf(m)] : [m.id, vidOf(m), srcOf(p, m)]) })
+    m: p.mods.filter(m => m.src !== 'local').map(m => srcOf(p, m) === SOURCES[p.type][0] ? [m.id, vidOf(m)] : [m.id, vidOf(m), srcOf(p, m)]),
+    // Version locks: only when there are some, so codes and live-share revisions of unpinned profiles stay the same.
+    ...(p.mods.some(m => m.pinned && m.src !== 'local') ? { pn: p.mods.filter(m => m.pinned && m.src !== 'local').map(m => m.id) } : {}) })
+  // The owner's pinned mods arrive pinned (share codes, links, live share). Untrusted: only ids that are in the shared list.
+  const applyPins = (p, d) => { const ids = new Set(d.m.map(([id]) => id)), pn = new Set(Array.isArray(d.pn) ? d.pn.filter(id => ids.has(id)) : []); for (const m of p.mods) if (pn.has(m.id)) m.pinned = true; return p }
 
   // Validates untrusted share data, creates the profile, installs pinned versions and writes shared configs.
   async function importData(d, name, cfg = {}) {
@@ -597,7 +601,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     await installMany(p, d.m.map(([id, v, src = SOURCES[d.t][0]]) => ({ id, v, src })), undefined, (x, e) => failed.push(`${x.id}: ${e.message}`))
     for (const [rel, data] of Object.entries(cfg)) if (CFG.test(rel)) write(files(p), rel, data), p.extra.push(rel)
     if (d.s && p.type === 'modrinth' && /^[\w.-]+(:\d+)?$/.test(d.s)) addServer(p, d.s)
-    save(p)
+    save(applyPins(p, d))
     return { profile: p, failed }
   }
 
@@ -797,7 +801,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const groupHead = p => ({ v: 1, n: p.name, t: p.type, g: p.game, gi: p.gameId, gn: p.gameName, mc: p.mc && { version: p.mc.version, loader: p.mc.loader },
     i: p.icon?.startsWith('https://') ? p.icon : undefined, b: p.banner?.startsWith('https://') ? p.banner : undefined })
   // f: a CurseForge file's folder + name, so members without a CurseForge API key can download it (see sources/curseforge.js).
-  const localMods = p => Object.fromEntries(p.mods.filter(m => m.src !== 'local').map(m => [m.id, { src: srcOf(p, m), v: vidOf(m), off: !!m.disabled, n: String(m.name).slice(0, 80),
+  const localMods = p => Object.fromEntries(p.mods.filter(m => m.src !== 'local').map(m => [m.id, { src: srcOf(p, m), v: vidOf(m), off: !!m.disabled, ...(m.pinned ? { pin: true } : {}), n: String(m.name).slice(0, 80),
     ...(srcOf(p, m) === 'curseforge' && CF_FILE.test(m.cdn || (p.type === 'modrinth' && m.files.length === 1 ? m.files[0] : '')) ? { f: m.cdn || m.files[0] } : {}) }]))
   const modsKey = p => JSON.stringify(localMods(p))
   // A friend's gist is untrusted: keep only valid entries, and only for the same game (and Minecraft version + loader).
@@ -805,7 +809,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     members: Object.fromEntries(Object.entries(s.members || {}).filter(([u, m]) => Social.USER.test(u) && typeof m?.t === 'number')
       .map(([u, m]) => [u, { t: m.t, by: String(m.by || '').slice(0, 39), ...(m.del ? { del: true } : {}) }])),
     mods: Object.fromEntries(Object.entries(s.mods || {}).filter(([id, e]) => typeof e?.t === 'number' && SOURCES[p.type].includes(e.src) && ID[e.src].test(id) && VER.test(e.v))
-      .map(([id, e]) => [id, { src: e.src, v: e.v, t: e.t, by: String(e.by || '').slice(0, 39), n: String(e.n || id).slice(0, 80), ...(e.off ? { off: true } : {}), ...(e.del ? { del: true } : {}),
+      .map(([id, e]) => [id, { src: e.src, v: e.v, t: e.t, by: String(e.by || '').slice(0, 39), n: String(e.n || id).slice(0, 80), ...(e.off ? { off: true } : {}), ...(e.pin ? { pin: true } : {}), ...(e.del ? { del: true } : {}),
         ...(e.src === 'curseforge' && CF_FILE.test(String(e.f || '')) ? { f: e.f } : {}) }])),
   } : null
   // Local jars (added as files, or downloaded on a site) never reach the group, so friends miss them and Minecraft refuses
@@ -848,9 +852,9 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const cur = localMods(p)
       const mine = []
       for (const [id, e] of Object.entries(cur)) {
-        const l = last[id]; if (l && !l.del && l.v === e.v && l.src === e.src && !!l.off === e.off) continue
+        const l = last[id]; if (l && !l.del && l.v === e.v && l.src === e.src && !!l.off === e.off && !!l.pin === !!e.pin) continue
         mods[id] = { ...e, t: now, by: me }
-        mine.push({ by: me, text: !l || l.del ? `added ${e.n}` : l.v !== e.v ? `updated ${e.n}` : `switched ${e.off ? 'off' : 'on'} ${e.n}` })
+        mine.push({ by: me, text: !l || l.del ? `added ${e.n}` : l.v !== e.v ? `updated ${e.n}` : !!l.off !== e.off ? `switched ${e.off ? 'off' : 'on'} ${e.n}` : `${e.pin ? 'pinned' : 'unpinned'} ${e.n}` })
       }
       for (const [id, l] of Object.entries(last)) if (!l.del && !cur[id] && !skip.has(id)) mods[id] = { src: l.src, v: l.v, n: l.n, t: now, by: me, del: true }, mine.push({ by: me, text: `removed ${l.n || id}` })
       if (!g.state) mine.splice(0, mine.length, { by: me, text: 'made the group' }) // not one line per existing mod
@@ -877,6 +881,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       await installMany(load(pid), fresh, x => changes.push({ by: x.by, text: `added ${name(x.id)}` }), (x, err) => (failed.push(`${x.id}: ${err.message}`), failedIds.push(x.id)))
       p = load(pid)
       for (const m of p.mods) { const e = merged.mods[m.id]; if (e && !e.del && !!m.disabled !== !!e.off) m.disabled = e.off || undefined, changes.push({ by: e.by, text: `switched ${e.off ? 'off' : 'on'} ${m.name}` }) }
+      // Version locks too: a mod pinned by anyone in the group is pinned for everyone, so nobody's Update all moves it.
+      for (const m of p.mods) { const e = merged.mods[m.id]; if (e && !e.del && !!m.pinned !== !!e.pin) m.pinned = e.pin || undefined, changes.push({ by: e.by, text: `${e.pin ? 'pinned' : 'unpinned'} ${m.name}` }) }
       const state = { ...groupHead(p), id: g.id, ...merged }, rev = crypto.createHash('sha1').update(JSON.stringify(state)).digest('hex')
       if (rev !== g.rev) await social.setGroup(g.id, state)
       const log = [...mine, ...changes].map(c => ({ ...c, t: now })).concat(g.log || []).slice(0, 60) // activity feed (this PC only)
@@ -917,7 +923,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     await installMany(load(pid), fresh, undefined, (x, e) => failed.push(`${x.id}: ${e.message}`))
     p = load(pid)
     for (const [rel, data] of Object.entries(cfg)) if (CFG.test(rel)) write(files(p), rel, data), p.extra.push(rel)
-    return { profile: save(p), failed }
+    return { profile: save(applyPins(p, d)), failed }
   }
   // servers.dat entry so friends see the invited server in Worlds / the game list.
   const addServer = (p, address) => {

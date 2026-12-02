@@ -56,6 +56,12 @@ const ids = c => c.listProfiles()[0].mods.map(m => m.id).sort()
   const log = A.listProfiles()[0].shared.log.map(l => `${l.by} ${l.text}`)
   assert(log.includes('bob added Lithium') && log.includes('bob joined') && log.includes('alice invited bob'), 'activity feed: ' + log)
   assert.deepStrictEqual(A.listProfiles()[0].shared.joined, ['bob'], 'bob joined')
+  // Version locks sync: Bob pins Lithium, Alice gets the pin (and the feed says so); Alice unpins it, Bob's goes too.
+  await B.updateMod(pb.id, 'gvQqBUqZ', { pinned: true }); await B.groupSync(pb.id); await A.groupSync(pa.id)
+  assert(A.listProfiles()[0].mods.find(m => m.id === 'gvQqBUqZ').pinned, 'pin synced')
+  assert(A.listProfiles()[0].shared.log.some(l => l.by === 'bob' && l.text === 'pinned Lithium'), 'feed: bob pinned Lithium')
+  await A.updateMod(pa.id, 'gvQqBUqZ', { pinned: false }); await A.groupSync(pa.id); await B.groupSync(pb.id)
+  assert(!B.listProfiles()[0].mods.find(m => m.id === 'gvQqBUqZ').pinned, 'unpin synced')
   // Alice removes Bob's mod (anyone edits everything); Bob loses it.
   await A.uninstall(pa.id, 'gvQqBUqZ'); await A.groupSync(pa.id); await B.groupSync(pb.id)
   assert.deepStrictEqual(ids(B), ['AANobbMI'], 'removal synced')
