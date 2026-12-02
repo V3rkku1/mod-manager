@@ -865,13 +865,19 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const remote = got.filter(Boolean), joined = others.filter((u, i) => got[i])
       const merged = { members: Social.lww(members, ...remote.map(r => r.members)), mods: Social.lww(mods, ...remote.map(r => r.mods)) }
       // Apply the merged list here.
+      let snapped = false
       const changes = [], failed = [], failedIds = [], fresh = [], name = id => load(pid).mods.find(m => m.id === id)?.name || merged.mods[id]?.n || id
       // Members who joined, left or were invited / removed since the last sync.
       if (g.state) for (const [u, e] of Object.entries(merged.members)) { const was = g.state.members?.[u]; if (!was || !!was.del !== !!e.del) changes.push({ by: e.by || u, text: e.del ? (e.by === u ? 'left the group' : `removed ${u}`) : e.by === u ? 'joined' : `invited ${u}` }) }
       if (g.state) for (const u of joined) if (!(g.joined || []).includes(u)) changes.push({ by: u, text: 'joined' }) // their first copy of the group showed up
       for (const [id, e] of Object.entries(merged.mods)) {
         const have = cur[id]
-        if (e.del) { if (have) changes.push({ by: e.by, text: `removed ${name(id)}` }), await uninstall(pid, id); continue }
+        if (e.del) {
+          if (!have) continue
+          if (!snapped) snapped = true, snapshot(pid, 'Before group sync') // History can bring back what friends removed
+          await uninstall(pid, id).then(() => changes.push({ by: e.by, text: `removed ${name(id)}` }), err => (failed.push(`${id}: ${err.message}`), failedIds.push(id)))
+          continue
+        }
         if (have && have.v === e.v) continue
         const extra = e.f ? { file: e.f, name: e.n } : undefined
         if (!have) { fresh.push({ id, v: e.v, src: e.src, by: e.by, extra }); continue }
@@ -982,7 +988,12 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     if (!ids) return null
     const subs = new Set(ids), have = new Set(p.mods.map(m => m.id))
     const added = await S.workshop.entries(p, ids.filter(id => !have.has(id)))
-    const removed = p.mods.filter(m => m.subscribed && !subs.has(m.id) && Date.now() - (m.added || 0) > 120e3) // Steam's list can lag a fresh subscribe
+    let removed = p.mods.filter(m => m.subscribed && !subs.has(m.id) && Date.now() - (m.added || 0) > 120e3) // Steam's list can lag a fresh subscribe
+    // Most of the list gone at once is a Steam hiccup (error page, sign-in expired), not you unsubscribing: keep them.
+    // In a shared group a wrong removal would also reach every friend.
+    const subscribed = p.mods.filter(m => m.subscribed).length
+    if (removed.length > 3 && removed.length > subscribed / 2) removed = []
+    if (removed.length) snapshot(pid, 'Before following Steam subscriptions')
     p.mods = [...p.mods.filter(m => !removed.includes(m)), ...added.map(m => ({ ...m, src: 'workshop', subscribed: true }))]
     for (const m of p.mods) if (subs.has(m.id) && !m.disabled) m.subscribed = true, m.steam = true
     if (added.length || removed.length) save(p)

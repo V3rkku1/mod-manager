@@ -77,7 +77,11 @@ app.whenReady().then(() => {
         if (!/^\d{17}$/.test(me || '')) return null
         const ids = new Set()
         for (let page = 1; page <= 100; page++) {
-          const html = await ses.fetch(`https://steamcommunity.com/profiles/${me}/myworkshopfiles/?appid=${+appid}&browsefilter=mysubscriptions&numperpage=30&p=${page}`).then(r => r.text())
+          const r = await ses.fetch(`https://steamcommunity.com/profiles/${me}/myworkshopfiles/?appid=${+appid}&browsefilter=mysubscriptions&numperpage=30&p=${page}`)
+          if (!r.ok) return null
+          const html = await r.text()
+          // An expired sign-in gets a logged-out page with no subscriptions on it: that's "don't know", never "none".
+          if (html.match(/g_steamID\s*=\s*"(\d+)"/)?.[1] !== me) return null
           const fresh = [...html.matchAll(/id="Subscription(\d+)"|UnsubscribeItem\(\s*'(\d+)'/g)].map(m => m[1] || m[2]).filter(id => !ids.has(id))
           if (!fresh.length) break
           fresh.forEach(id => ids.add(id))
