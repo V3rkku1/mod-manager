@@ -29,6 +29,9 @@ jobs:
             dist/*.blockmap
             dist/latest*.yml
           if-no-files-found: error
+          # Only the release job below needs these, minutes later; the files users download live in GitHub Releases.
+          # 90 days (the default) of ~170 MB per push filled the account's Actions storage.
+          retention-days: 1
 
   # Runs on a v* tag push, manually (Actions → Build → Run workflow), or on a push to the default branch whose
   # package.json version has no release yet; tags v<package.json version>.
