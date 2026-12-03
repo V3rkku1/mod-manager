@@ -1851,7 +1851,9 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const mine = new Set(fs.readdirSync(root).flatMap(d => { try { return [load(d).shared?.id] } catch { return [] } }).filter(Boolean))
       return { me, presence: s.presence !== false,
         friends: list.map((u, i) => { const x = ps[i] || {}, t = typeof x.t === 'number' ? x.t : 0
-          return { login: u, online: now - t < 6 * 60e3, seen: t || null, playing: [].concat(x.playing || []).map(String).slice(0, 3).join(', ').slice(0, 80),
+          // A closed or crashed app leaves its last "playing" in the gist: only trust it while the friend is online.
+          const online = now - t < 6 * 60e3
+          return { login: u, online, seen: t || null, playing: online ? [].concat(x.playing || []).map(String).slice(0, 3).join(', ').slice(0, 80) : '',
             mutual: [].concat(x.friends || []).some(f => lc(f) === lc(me)) } }),
         // Someone added me (a request in my mailbox) and I haven't added them yet.
         requests: [...new Set(box.filter(b => b.type === 'friend' && !known.has(lc(b.from)) && !ign.has(lc(b.from))).map(b => b.from))],

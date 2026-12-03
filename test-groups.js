@@ -43,6 +43,12 @@ const ids = c => c.listProfiles()[0].mods.map(m => m.id).sort()
   const fb = await B.friends(true)
   assert.deepStrictEqual(fb.invites.map(i => [i.from, i.group]), [['alice', gid]], 'bob sees the invite')
   assert(fb.friends[0].online && fb.friends[0].mutual, 'alice online, added bob back')
+  { // Alice's app closed mid-game: her stale gist still lists the game, but she shows offline, not playing.
+    const g = Object.values(gists).find(g => g.owner.login === 'alice'), [k] = Object.keys(g.files), old = g.files[k].content
+    g.files[k] = { content: JSON.stringify({ ...JSON.parse(old), t: Date.now() - 3600e3, playing: ['Our pack'] }) }
+    const f = (await B.friends(true)).friends[0]; assert(!f.online && f.playing === '', 'stale playing hidden')
+    g.files[k] = { content: old }; await B.friends(true)
+  }
   const pb = (await B.groupJoin('alice', gid)).profile
   assert.deepStrictEqual(ids(B), ['AANobbMI'], 'bob got the pack')
   assert.strictEqual((await B.friends()).invites.length, 0, 'invite gone after joining')
