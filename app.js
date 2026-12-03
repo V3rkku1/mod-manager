@@ -1344,11 +1344,14 @@ $('#steamImport').onclick = async () => {
     : `Imported ${r.added.length} mod${r.added.length === 1 ? '' : 's'} from Steam${r.failed.length ? `, ${r.failed.length} failed: ${r.failed[0]}` : ''}. Unsubscribe in Steam if the game loads them twice.`, !!r.failed.length)
 }
 $('#fileInput').onchange = e => { addPaths([...e.target.files].map(filePath)); e.target.value = '' }
-let dragDepth = 0
-document.addEventListener('dragenter', e => { if (cur && e.dataTransfer.types.includes('Files')) dragDepth++, $('#drop').hidden = false })
-document.addEventListener('dragleave', () => { if (--dragDepth <= 0) dragDepth = 0, $('#drop').hidden = true })
-document.addEventListener('dragover', e => e.preventDefault())
-document.addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; $('#drop').hidden = true; const paths = [...e.dataTransfer.files].map(filePath)
+// The overlay hides once dragover stops (it fires every few ms while a drag is over the window): counting
+// dragenter/dragleave got stuck when the page re-rendered under the cursor mid-drag.
+let dragHide
+const dropOff = () => { clearTimeout(dragHide); $('#drop').hidden = true }
+document.addEventListener('dragover', e => { e.preventDefault()
+  if (cur && e.dataTransfer.types.includes('Files')) $('#drop').hidden = false, clearTimeout(dragHide), dragHide = setTimeout(dropOff, 300) })
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) dropOff() }) // left the window
+document.addEventListener('drop', e => { e.preventDefault(); dropOff(); const paths = [...e.dataTransfer.files].map(filePath)
   // No profile open: a dropped .mrpack becomes a new instance.
   if (cur) addPaths(paths); else for (const f of paths.filter(f => /\.mrpack$/i.test(f))) run(() => api.importInstance(f, '')).then(r => r && created(r)) })
 
