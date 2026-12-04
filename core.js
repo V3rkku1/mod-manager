@@ -437,6 +437,12 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     if (m.files.length) p.mods.push({ ...m, id: `local:${m.name} configs`, src: 'local', name: `${m.name} configs`, vid: undefined, icon: undefined, fromPack: true })
     return p
   }
+  // New instance from an unpacked .mrpack. A failed download must not leave a half-made, empty instance behind.
+  async function packInstance(zip, file, name) {
+    const index = JSON.parse(strFromU8(zip['modrinth.index.json'] || strToU8('{}')))
+    const p = create({ name: name || index.name, type: 'modrinth', mc: packMc(index) })
+    try { return { profile: save(await applyPack(p, zip, file)), failed: [] } } catch (e) { fs.rmSync(dir(p.id), { recursive: true, force: true }); throw e }
+  }
   // Installs a .mrpack into p, or updates the pack p already has (a friend's newer .mrpack):
   // mod files p already has (same sha1) are kept and not downloaded again; mods from the earlier pack that this one dropped are removed.
   async function applyPack(p, zip, file) {
@@ -1533,7 +1539,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     return r
   }
   const serialDeploy = (id, o) => serial(deployRaw)(id, o)
-  const parallel = ['listProfiles', 'getProfile', 'syncthingStop', 'syncthingState', 'games', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
+  const parallel = ['listProfiles', 'getProfile', 'syncthingStop', 'syncthingState', 'games', 'modpacks', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
     'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'configs', 'configRead', 'configSearch', 'fixPlan', 'conflicts', 'orphans', 'serverStatus', 'serversState', 'serverDir', 'serverMods', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning',
     'serverProps', 'serverPlayers', 'playerAction', 'backups', 'backup', 'pluginSearch', 'shareLog', 'diagnostics', 'sha1Url', 'playitStatus', 'playitLinkStart', 'playitLinkFinish', 'syncStatus', 'snapshots', 'changelog', 'setupStatus', 'playOfficial', 'playPrism', 'watchGame', 'playCustom', 'loadOrder', 'collections', 'collectionMods', 'endorse', 'runTool', 'diskUsage', 'friends', 'presenceTick',
     'githubStatus', 'githubLogin', 'githubLoginFinish', 'githubLogout', 'accounts', 'loginStart', 'loginFinish', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending', 'steamCollections', 'steamCollectionItems', 'steamState', 'diskOverview']
@@ -2797,15 +2803,19 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       return list.length
     },
 
+    // Modrinth modpacks for the new-profile dialog: any Minecraft version, the pack decides.
+    modpacks: async text => (await json(`${MR}/search?query=${q(text)}&facets=${q([['project_type:modpack']])}&index=${text ? 'relevance' : 'downloads'}&limit=40`)).hits
+      .map(m => ({ id: m.project_id, name: m.title, icon: m.icon_url, desc: m.description })),
+    // New instance from a Modrinth modpack: newest release (else newest of any kind) of its .mrpack.
+    installModpack: async (id, name) => {
+      const vs = await json(`${MR}/project/${q(id)}/version`), v = vs.find(v => v.version_type === 'release') || vs[0]
+      if (!v) throw new Error('This modpack has no versions')
+      const f = v.files.find(f => f.primary) || v.files[0]
+      return packInstance(unzipSync(await lib.bytes(f.url)), f.filename, name)
+    },
     // Import a .mrpack file or another launcher's instance folder (Prism/MultiMC, CurseForge, ATLauncher, GDLauncher).
     importInstance: async (src, name) => {
-      if (/\.mrpack$/i.test(src)) {
-        const zip = unzipSync(fs.readFileSync(src))
-        const index = JSON.parse(strFromU8(zip['modrinth.index.json'] || strToU8('{}')))
-        const p = create({ name: name || index.name, type: 'modrinth', mc: packMc(index) })
-        // A failed download must not leave a half-made, empty instance behind.
-        try { return { profile: save(await applyPack(p, zip, path.basename(src))), failed: [] } } catch (e) { fs.rmSync(dir(p.id), { recursive: true, force: true }); throw e }
-      }
+      if (/\.mrpack$/i.test(src)) return packInstance(unzipSync(fs.readFileSync(src)), path.basename(src), name)
       const has = f => fs.existsSync(path.join(src, f)), read = f => JSON.parse(fs.readFileSync(path.join(src, f), 'utf8'))
       let mc, loader = 'vanilla', lv, gameDir = src
       if (has('mmc-pack.json')) {

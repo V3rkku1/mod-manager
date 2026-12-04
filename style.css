@@ -206,6 +206,7 @@ form:has([value=modrinth]:checked) .pick, form:has([value=import]:checked) .pick
 #updBar:hover { background: var(--ok-h); }
 #updBar .i { width: 14px; height: 14px; }
 .game.wide img { aspect-ratio: 16/9; }
+.game.sq img { aspect-ratio: 1; }
 #games:has(.wide) { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 #games .muted { grid-column: 1 / -1; text-align: center; padding: 24px; }
 .imp { display: grid; gap: 8px; }

@@ -5,7 +5,7 @@ const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).to
 const ic = (name, cls = 'i') => `<svg class="${cls}"><use href="#i-${name}"/></svg>`
 const SRC = { thunderstore: 'Thunderstore', modrinth: 'Modrinth', curseforge: 'CurseForge', nexus: 'Nexus Mods', gamebanana: 'GameBanana', workshop: 'Steam Workshop', steam: 'Steam Workshop', modio: 'mod.io', terraria: 'tModLoader', github: 'Marketplace' }
 const TERRARIA = { name: 'Terraria', icon: 'https://cdn.cloudflare.steamstatic.com/steam/apps/1281930/header.jpg', banner: 'https://cdn.cloudflare.steamstatic.com/steam/apps/1281930/header.jpg' }
-const PICK_TYPES = ['thunderstore', 'curseforge', 'nexus', 'gamebanana', 'steam', 'modio']
+const PICK_TYPES = ['modpack', 'thunderstore', 'curseforge', 'nexus', 'gamebanana', 'steam', 'modio']
 let profiles = [], cur = null, tab = 'browse', page = 1, timer, updates = {}, picked = null
 const gameCache = {}
 if (window.platform === 'darwin') document.body.classList.add('mac')
@@ -892,19 +892,20 @@ const newType = () => $('#newForm').elements.type.value
 async function showGames() {
   const t = newType(), text = $('#gameQ').value.trim()
   if (!PICK_TYPES.includes(t)) return
+  $('#gameQ').placeholder = t === 'modpack' ? 'Search Modrinth modpacks' : 'Search games'
   const local = t === 'thunderstore' || t === 'curseforge'
   let list = local ? gameCache[t] : null
   if (!list) {
     $('#games').innerHTML = t === 'gamebanana' && text.length < 2 ? '<p class="muted">Type a game name to search GameBanana</p>' : '<p class="muted">Loading games…</p>'
     if (t === 'gamebanana' && text.length < 2) return
-    list = await run(() => api.games(t, local ? '' : text))
+    list = await run(() => t === 'modpack' ? api.modpacks(text) : api.games(t, local ? '' : text))
     if (newType() !== t || (!local && $('#gameQ').value.trim() !== text)) return // a newer search is running
     if (!list) return $('#games').innerHTML = `<p class="muted">${t === 'curseforge' ? 'Add your CurseForge API key in Settings first.' : t === 'modio' ? 'Add your mod.io API key in Settings → Mod sites first.' : 'Could not load games.'}</p>`
     if (local) gameCache[t] = list
   }
   if (local) list = list.filter(g => g.name.toLowerCase().includes(text.toLowerCase()))
   $('#games').innerHTML = list.map(g =>
-    `<button type="button" class="game ${g.wide ? 'wide' : ''} ${g.id === picked?.id ? 'on' : ''}" data-id="${esc(g.id)}"><img src="${esc(g.cover || g.icon)}" alt="" loading="lazy"><span>${esc(g.name)}</span></button>`
+    `<button type="button" class="game ${g.wide ? 'wide' : t === 'modpack' ? 'sq' : ''} ${g.id === picked?.id ? 'on' : ''}" data-id="${esc(g.id)}" title="${esc(g.desc || '')}"><img src="${esc(g.cover || g.icon)}" alt="" loading="lazy"><span>${esc(g.name)}</span></button>`
   ).join('') || `<p class="muted">${t === 'steam' && !text ? 'Type a game name to search Steam' : 'No games found'}</p>`
   $('#games').list = list
 }
@@ -971,13 +972,14 @@ $('#importFolder').onclick = async () => {
 $('#newForm').onsubmit = async e => {
   e.preventDefault()
   const f = Object.fromEntries(new FormData(e.target)), btn = $('#createBtn'), name = f.name.trim()
-  if (PICK_TYPES.includes(f.type) && !picked) return toast('Pick a game first', true)
+  if (PICK_TYPES.includes(f.type) && !picked) return toast(f.type === 'modpack' ? 'Pick a modpack first' : 'Pick a game first', true)
   if (f.type === 'import' && !f.code.trim()) return toast('Paste a share code first', true)
-  btn.disabled = true; btn.textContent = f.type === 'import' ? 'Importing mods…' : 'Creating…'
+  btn.disabled = true; btn.textContent = f.type === 'import' || f.type === 'modpack' ? 'Installing mods…' : 'Creating…'
   const into = f.type === 'import' && $('#impInto')?.value
   const res = await run(() => into ? api.sync(into, f.code, { remove: !!$('#impRemove')?.checked })
     : f.type === 'import' && /[#/]follow\/\w/.test(f.code) ? api.follow(f.code.match(/[#/]follow\/(\w+)/)[1], name)
     : f.type === 'import' ? api.importCode(f.code, name, cur?.type === 'thunderstore' ? cur.game : null)
+    : f.type === 'modpack' ? api.installModpack(picked.id, name)
     : f.type === 'terraria' ? api.createProfile({ name: name || 'Terraria', type: 'terraria', game: 'terraria', gameName: 'Terraria', icon: TERRARIA.icon, banner: TERRARIA.banner })
     : f.type === 'modrinth' ? api.createProfile({ name: name || `Minecraft ${f.version}`, type: 'modrinth', mc: { version: f.version, loader: f.loader } })
     : api.createProfile({ name: name || picked.name, type: f.type, game: picked.id, gameId: picked.gameId, gameName: picked.name,
