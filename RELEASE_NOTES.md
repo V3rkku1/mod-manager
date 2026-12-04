@@ -1,9 +1,5 @@
-## What's new in 0.33.1
+## What's new in 0.34.0
 
-**Fix: Steam game groups (Garry's Mod and others)**
-- An expired Steam sign-in in the app could remove every Workshop addon from the profile and, in a shared group, from your friends too ("removed by …"). It no longer can: a logged-out or error page from Steam now changes nothing.
-- If most addons seem to disappear at once, the app keeps them (a Steam glitch, not you unsubscribing).
-- A History snapshot is taken before anything is removed because of Steam or a group sync, so it can be undone.
-- A group sync on a PC that isn't signed in to Steam no longer stops halfway.
-
-**Got hit by this?** Nothing was unsubscribed in Steam. Sign in with Steam again (Settings → Accounts), open the profile's Installed tab (the addons come back), then Share → Sync now.
+**Modrinth modpacks**
+- New **Modpacks** tab in Create a profile: browse and search Modrinth modpacks for every Minecraft version. Pick one and press Create: you get a ready profile with the right Minecraft version and loader, and every mod in it can be switched off and updated on its own.
+- Modpack updates: when a newer version of the pack is on Modrinth, the Installed tab shows **Update modpack**. Unchanged mods aren't downloaded again, mods the pack dropped are removed, and your own mods and the ones you switched off stay. A History snapshot is taken first.

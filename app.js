@@ -351,7 +351,7 @@ $('#list').addEventListener('click', async e => {
 })
 // Conflicts + "friend updated the pack" banners above the installed list.
 async function banners() {
-  const id = cur.id, [all, f] = await Promise.all([api.conflicts(id).catch(() => []), cur.follow ? api.checkFollow(id).catch(() => null) : null])
+  const id = cur.id, [all, f, pu] = await Promise.all([api.conflicts(id).catch(() => []), cur.follow ? api.checkFollow(id).catch(() => null) : null, cur.modpack ? api.modpackUpdate(id).catch(() => null) : null])
   if (cur?.id !== id || tab !== 'installed') return
   const c = all.filter(x => !x.ignored), hidden = all.length - c.length
   const unhide = hidden ? `<small class="muted">${hidden} ignored <button class="linkish" data-unign>Show</button></small>` : ''
@@ -364,6 +364,7 @@ async function banners() {
     + (n ? `<div class="banner${f.changed ? '' : ' warn'}">${ic('refresh')}<div><b>${f.changed ? `${esc(f.owner || 'Your friend')} updated this pack` : `You changed ${esc(f.owner || 'your friend')}'s pack`}</b>
       <p>${diffText(d)}</p>${f.changed ? '' : '<p>Only the owner can change the shared list. Sync puts it back, or unfollow to keep your changes.</p>'}</div>
       ${f.changed ? '' : '<button id="unfollow">Unfollow</button>'}<button class="primary" id="syncFollow">Sync now</button></div>` : '')
+    + (pu ? `<div class="banner">${ic('up')}<div><b>Modpack update: ${esc(cur.modpack.version)} → ${esc(pu.version)}</b><p>Your own mods and the ones you switched off stay. A History snapshot is taken first.</p></div><button class="primary" id="packUpd">${ic('up')} Update modpack</button></div>` : '')
 }
 
 async function checkUpdates(quiet) {
@@ -466,6 +467,7 @@ $('#list').onclick = async e => {
   if (fx) { fx.disabled = true; const r = await run(() => api.resolveConflict(cur.id, ...fx.dataset.fixinc.split('|'))); if (r) setProfile(r.profile), showInstalled(), toast(r.text); else fx.disabled = false; return }
   const w = e.target.closest('[data-win]'); if (w) { const p = await run(() => api.moveMod(cur.id, w.dataset.win, w.dataset.after)); if (p) setProfile(p), showInstalled(), toast('Order changed — Deploy to apply'); return }
   if (e.target.id === 'unfollow') return confirm('Stop following? The pack stays, with your changes, and no longer gets your friend\'s updates.') && run(async () => { setProfile(await api.unfollow(cur.id)); render(); toast('Unfollowed — this pack is yours now') })
+  if (e.target.id === 'packUpd') return run(async () => { e.target.disabled = true; e.target.textContent = 'Updating…'; const p = await api.updateModpack(cur.id); setProfile(p); render(); toast(packMsg(p.packUpdate)) }).finally(() => e.target.disabled = false)
   if (e.target.id === 'syncFollow') return run(async () => { e.target.disabled = true; const r = await api.sync(cur.id, `gist:${cur.follow.gist}`, { remove: true }); setProfile(r.profile); render(); toast(r.failed.length ? `Synced, ${r.failed.length} failed` : 'Synced with your friend', !!r.failed.length) })
   const el = e.target.closest('.mod'); if (!el || tab === 'server') return
   const modId = el.dataset.id, src = el.dataset.src

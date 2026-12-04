@@ -437,6 +437,13 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     if (m.files.length) p.mods.push({ ...m, id: `local:${m.name} configs`, src: 'local', name: `${m.name} configs`, vid: undefined, icon: undefined, fromPack: true })
     return p
   }
+  // Newest release of a Modrinth modpack, else newest of any kind.
+  const packLatest = async id => {
+    const vs = await json(`${MR}/project/${q(id)}/version`), v = vs.find(v => v.version_type === 'release') || vs[0]
+    if (!v) throw new Error('This modpack has no versions')
+    return v
+  }
+  const packFile = v => v.files.find(f => f.primary) || v.files[0]
   // New instance from an unpacked .mrpack. A failed download must not leave a half-made, empty instance behind.
   async function packInstance(zip, file, name) {
     const index = JSON.parse(strFromU8(zip['modrinth.index.json'] || strToU8('{}')))
@@ -1539,7 +1546,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     return r
   }
   const serialDeploy = (id, o) => serial(deployRaw)(id, o)
-  const parallel = ['listProfiles', 'getProfile', 'syncthingStop', 'syncthingState', 'games', 'modpacks', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
+  const parallel = ['listProfiles', 'getProfile', 'syncthingStop', 'syncthingState', 'games', 'modpacks', 'modpackUpdate', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
     'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'configs', 'configRead', 'configSearch', 'fixPlan', 'conflicts', 'orphans', 'serverStatus', 'serversState', 'serverDir', 'serverMods', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning',
     'serverProps', 'serverPlayers', 'playerAction', 'backups', 'backup', 'pluginSearch', 'shareLog', 'diagnostics', 'sha1Url', 'playitStatus', 'playitLinkStart', 'playitLinkFinish', 'syncStatus', 'snapshots', 'changelog', 'setupStatus', 'playOfficial', 'playPrism', 'watchGame', 'playCustom', 'loadOrder', 'collections', 'collectionMods', 'endorse', 'runTool', 'diskUsage', 'friends', 'presenceTick',
     'githubStatus', 'githubLogin', 'githubLoginFinish', 'githubLogout', 'accounts', 'loginStart', 'loginFinish', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending', 'steamCollections', 'steamCollectionItems', 'steamState', 'diskOverview']
@@ -2806,12 +2813,23 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     // Modrinth modpacks for the new-profile dialog: any Minecraft version, the pack decides.
     modpacks: async text => (await json(`${MR}/search?query=${q(text)}&facets=${q([['project_type:modpack']])}&index=${text ? 'relevance' : 'downloads'}&limit=40`)).hits
       .map(m => ({ id: m.project_id, name: m.title, icon: m.icon_url, desc: m.description })),
-    // New instance from a Modrinth modpack: newest release (else newest of any kind) of its .mrpack.
+    // New instance from a Modrinth modpack; p.modpack remembers which pack and version, for pack updates.
     installModpack: async (id, name) => {
-      const vs = await json(`${MR}/project/${q(id)}/version`), v = vs.find(v => v.version_type === 'release') || vs[0]
-      if (!v) throw new Error('This modpack has no versions')
-      const f = v.files.find(f => f.primary) || v.files[0]
-      return packInstance(unzipSync(await lib.bytes(f.url)), f.filename, name)
+      const v = await packLatest(id), f = packFile(v), r = await packInstance(unzipSync(await lib.bytes(f.url)), f.filename, name)
+      r.profile = save({ ...r.profile, modpack: { id, vid: v.id, version: v.version_number } })
+      return r
+    },
+    modpackUpdate: async pid => {
+      const m = load(pid).modpack, v = m && await packLatest(m.id)
+      return v && v.id !== m.vid ? { version: v.version_number, vid: v.id } : null
+    },
+    // Same path as dropping a newer .mrpack: unchanged files kept, dropped mods removed, your own mods and switched-off ones stay.
+    updateModpack: async pid => {
+      const p = load(pid); if (!p.modpack) throw new Error('Not a Modrinth modpack')
+      const v = await packLatest(p.modpack.id), f = packFile(v)
+      await snapshot(pid, `Before updating the modpack to ${v.version_number}`)
+      const np = await applyPack(load(pid), unzipSync(await lib.bytes(f.url)), f.filename)
+      return save({ ...np, modpack: { ...p.modpack, vid: v.id, version: v.version_number } })
     },
     // Import a .mrpack file or another launcher's instance folder (Prism/MultiMC, CurseForge, ATLauncher, GDLauncher).
     importInstance: async (src, name) => {

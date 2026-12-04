@@ -50,7 +50,7 @@ const t0 = setTimeout; global.setTimeout = (f, ms, ...a) => t0(f, ms === 30e3 ? 
   global.fetch = async url => {
     url = String(url); seen.push(url)
     if (url.includes('/search?')) return Response.json({ hits: [{ project_id: 'PACKID01', title: 'Pack', icon_url: 'https://x/i.png', description: 'd' }] })
-    if (url.endsWith('/project/PACKID01/version')) return Response.json([{ version_type: 'beta', files: [] }, { version_type: 'release', files: [{ primary: true, url: 'https://cdn.modrinth.com/p.mrpack', filename: 'p.mrpack' }] }])
+    if (url.endsWith('/project/PACKID01/version')) return Response.json([{ version_type: 'beta', files: [] }, { id: 'V1', version_number: '9', version_type: 'release', files: [{ primary: true, url: 'https://cdn.modrinth.com/p.mrpack', filename: 'p.mrpack' }] }])
     if (url.endsWith('/p.mrpack')) return new Response(mrp)
     if (url.endsWith('/version_files')) return Response.json({})
     if (url.endsWith('/m.jar')) return new Response(jar('m.jar'))
@@ -61,6 +61,15 @@ const t0 = setTimeout; global.setTimeout = (f, ms, ...a) => t0(f, ms === 30e3 ? 
   const mp = (await core.installModpack('PACKID01', '')).profile
   assert.equal(mp.name, 'Friends'); assert.deepEqual(mp.mc, { version: '1.21.1', loader: 'fabric', loaderVersion: '0.16.0' })
   assert.deepEqual(mp.mods.map(m => m.name).sort(), ['Friends configs', 'm'])
+  assert.equal(await core.modpackUpdate(mp.id), null, 'up to date')
+  // Newer pack version on Modrinth: found, then installed in place (m kept, n added).
+  const mrp2 = pack('10', ['m.jar', 'n.jar'], 'v10'), f0 = global.fetch
+  global.fetch = async url => String(url).endsWith('/project/PACKID01/version') ? Response.json([{ id: 'V2', version_number: '10', version_type: 'release', files: [{ url: 'https://cdn.modrinth.com/p2.mrpack', filename: 'p2.mrpack' }] }])
+    : String(url).endsWith('/p2.mrpack') ? new Response(mrp2) : String(url).endsWith('/n.jar') ? new Response(jar('n.jar')) : f0(url)
+  assert.deepEqual(await core.modpackUpdate(mp.id), { version: '10', vid: 'V2' })
+  const up = await core.updateModpack(mp.id)
+  assert.deepEqual(up.mods.map(m => m.name).sort(), ['Friends configs', 'm', 'n'])
+  assert.equal(up.modpack.vid, 'V2'); assert.equal(await core.modpackUpdate(mp.id), null)
 
   // Failed import leaves no half-made profile.
   global.fetch = async () => { throw new TypeError('offline') }
