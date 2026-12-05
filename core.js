@@ -437,13 +437,21 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     if (m.files.length) p.mods.push({ ...m, id: `local:${m.name} configs`, src: 'local', name: `${m.name} configs`, vid: undefined, icon: undefined, fromPack: true })
     return p
   }
-  // Newest release of a Modrinth modpack, else newest of any kind.
-  const packLatest = async id => {
-    const vs = await json(`${MR}/project/${q(id)}/version`), v = vs.find(v => v.version_type === 'release') || vs[0]
-    if (!v) throw new Error('This modpack has no versions')
+  // Modrinth modpack versions. Channel: a pack installed as a release only gets releases, a beta gets betas too.
+  const PACK_LOADERS = ['fabric', 'quilt', 'forge', 'neoforge'], PACK_RANK = { release: 1, beta: 2, alpha: 3 }
+  const packRef = (id, v) => ({ id, vid: v.id, version: v.version_number, type: v.version_type, date: v.date_published })
+  const packLatest = async (id, type) => {
+    const vs = await json(`${MR}/project/${q(id)}/version`), v = vs.find(v => PACK_RANK[v.version_type] <= PACK_RANK[type || 'release']) || (!type && vs[0])
+    if (!v && !type) throw new Error('This modpack has no versions')
     return v
   }
   const packFile = v => v.files.find(f => f.primary) || v.files[0]
+  // A newer version than the installed one (by date: a re-ordered or deleted version never offers a downgrade), with what changes.
+  async function packNewer(p) {
+    const m = p.modpack, v = m && await packLatest(m.id, m.type || 'release')
+    if (!v || v.id === m.vid || (m.date && Date.parse(v.date_published) <= Date.parse(m.date))) return null
+    return { version: v.version_number, vid: v.id, mc: v.game_versions[0], mcNow: p.mc.version, changelog: (v.changelog || '').slice(0, 4000) }
+  }
   // New instance from an unpacked .mrpack. A failed download must not leave a half-made, empty instance behind.
   async function packInstance(zip, file, name) {
     const index = JSON.parse(strFromU8(zip['modrinth.index.json'] || strToU8('{}')))
@@ -755,6 +763,13 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       zip.end(); await finished(out)
       await fsp.rename(to + '.part', to)
     } catch (e) { out.destroy(); await fsp.rm(to + '.part', { force: true }); throw e }
+  }
+  // Every world changed since its last backup.
+  async function backupAllWorlds(pid) {
+    const p = load(pid), saves = p.target && path.join(p.target, 'saves'), done = [], failed = []
+    for (const w of saves && fs.existsSync(saves) ? fs.readdirSync(saves, { withFileTypes: true }).filter(d => d.isDirectory()) : [])
+      await worldBackup(pid, w.name, true).then(ok => ok && done.push(w.name), e => failed.push(`${w.name}: ${e.message}`)) // one bad world doesn't stop the rest
+    return { done, failed }
   }
   async function worldBackup(pid, name, onlyChanged) {
     const p = load(pid), saves = path.join(p.target || '', 'saves')
@@ -1546,7 +1561,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     return r
   }
   const serialDeploy = (id, o) => serial(deployRaw)(id, o)
-  const parallel = ['listProfiles', 'getProfile', 'syncthingStop', 'syncthingState', 'games', 'modpacks', 'modpackUpdate', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
+  const parallel = ['listProfiles', 'getProfile', 'syncthingStop', 'syncthingState', 'games', 'modpacks', 'modpackVersions', 'modpackUpdate', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
     'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'configs', 'configRead', 'configSearch', 'fixPlan', 'conflicts', 'orphans', 'serverStatus', 'serversState', 'serverDir', 'serverMods', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning',
     'serverProps', 'serverPlayers', 'playerAction', 'backups', 'backup', 'pluginSearch', 'shareLog', 'diagnostics', 'sha1Url', 'playitStatus', 'playitLinkStart', 'playitLinkFinish', 'syncStatus', 'snapshots', 'changelog', 'setupStatus', 'playOfficial', 'playPrism', 'watchGame', 'playCustom', 'loadOrder', 'collections', 'collectionMods', 'endorse', 'runTool', 'diskUsage', 'friends', 'presenceTick',
     'githubStatus', 'githubLogin', 'githubLoginFinish', 'githubLogout', 'accounts', 'loginStart', 'loginFinish', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending', 'steamCollections', 'steamCollectionItems', 'steamState', 'diskOverview']
@@ -2723,12 +2738,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     },
     worldBackup: (pid, name) => worldBackup(pid, name, false),
     // Before Play (profile option): every world changed since its last backup.
-    backupWorlds: async pid => {
-      const p = load(pid), saves = path.join(p.target || '', 'saves'), done = [], failed = []
-      for (const w of fs.existsSync(saves) ? fs.readdirSync(saves, { withFileTypes: true }).filter(d => d.isDirectory()) : [])
-        await worldBackup(pid, w.name, true).then(ok => ok && done.push(w.name), e => failed.push(`${w.name}: ${e.message}`)) // one bad world doesn't stop the rest
-      return { done, failed }
-    },
+    backupWorlds: pid => backupAllWorlds(pid),
     worldRestore: (pid, file) => {
       const p = load(pid), b = worldBackups(pid).find(x => x.file === file)
       if (!b) throw new Error('Backup not found')
@@ -2810,26 +2820,30 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       return list.length
     },
 
-    // Modrinth modpacks for the new-profile dialog: any Minecraft version, the pack decides.
-    modpacks: async text => (await json(`${MR}/search?query=${q(text)}&facets=${q([['project_type:modpack']])}&index=${text ? 'relevance' : 'downloads'}&limit=40`)).hits
-      .map(m => ({ id: m.project_id, name: m.title, icon: m.icon_url, desc: m.description })),
-    // New instance from a Modrinth modpack; p.modpack remembers which pack and version, for pack updates.
-    installModpack: async (id, name) => {
-      const v = await packLatest(id), f = packFile(v), r = await packInstance(unzipSync(await lib.bytes(f.url)), f.filename, name)
-      r.profile = save({ ...r.profile, modpack: { id, vid: v.id, version: v.version_number } })
+    // Modrinth modpacks for the new-profile dialog: any Minecraft version unless filtered, the pack decides.
+    modpacks: async (text, { version, loader } = {}) => {
+      const facets = [['project_type:modpack'], ...(version ? [[`versions:${version}`]] : []), ...(loader ? [[`categories:${loader}`]] : [])]
+      return (await json(`${MR}/search?query=${q(text)}&facets=${q(facets)}&index=${text ? 'relevance' : 'downloads'}&limit=40`)).hits
+        .map(m => ({ id: m.project_id, name: m.title, icon: m.icon_url, desc: m.description, downloads: m.downloads, mc: m.versions?.at(-1), loaders: m.categories.filter(c => PACK_LOADERS.includes(c)) }))
+    },
+    modpackVersions: async id => (await json(`${MR}/project/${q(id)}/version`)).map(v => ({ vid: v.id, name: v.version_number, type: v.version_type, mc: v.game_versions[0], loader: v.loaders[0], date: v.date_published })),
+    // New instance from a Modrinth modpack (chosen version, else newest release); p.modpack remembers which pack and version, for pack updates.
+    installModpack: async (id, name, vid) => {
+      const v = vid ? await json(`${MR}/version/${q(vid)}`) : await packLatest(id), f = packFile(v), r = await packInstance(unzipSync(await lib.bytes(f.url)), f.filename, name)
+      r.profile = save({ ...r.profile, modpack: packRef(id, v) })
       return r
     },
-    modpackUpdate: async pid => {
-      const m = load(pid).modpack, v = m && await packLatest(m.id)
-      return v && v.id !== m.vid ? { version: v.version_number, vid: v.id } : null
-    },
+    modpackUpdate: async pid => packNewer(load(pid)),
     // Same path as dropping a newer .mrpack: unchanged files kept, dropped mods removed, your own mods and switched-off ones stay.
-    updateModpack: async pid => {
+    // vid: the version the banner showed (so a release published meanwhile isn't installed unseen).
+    updateModpack: async (pid, vid) => {
       const p = load(pid); if (!p.modpack) throw new Error('Not a Modrinth modpack')
-      const v = await packLatest(p.modpack.id), f = packFile(v)
+      const v = vid ? await json(`${MR}/version/${q(vid)}`) : await packLatest(p.modpack.id, p.modpack.type), f = packFile(v)
       await snapshot(pid, `Before updating the modpack to ${v.version_number}`)
+      // Another Minecraft version can change worlds for good: back them up first.
+      if (v.game_versions[0] !== p.mc.version) await backupAllWorlds(pid)
       const np = await applyPack(load(pid), unzipSync(await lib.bytes(f.url)), f.filename)
-      return save({ ...np, modpack: { ...p.modpack, vid: v.id, version: v.version_number } })
+      return save({ ...np, modpack: packRef(p.modpack.id, v) })
     },
     // Import a .mrpack file or another launcher's instance folder (Prism/MultiMC, CurseForge, ATLauncher, GDLauncher).
     importInstance: async (src, name) => {

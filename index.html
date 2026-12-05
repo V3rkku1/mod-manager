@@ -151,10 +151,15 @@
       <label><input type="radio" name="type" value="terraria"><svg class="i"><use href="#i-globe"/></svg>Terraria</label>
       <label><input type="radio" name="type" value="import"><svg class="i"><use href="#i-import"/></svg>Import</label>
     </div>
+    <div class="mp row">
+      <label>MINECRAFT VERSION<select id="mpVer"><option value="">Any</option></select></label>
+      <label>LOADER<select id="mpLoader"><option value="">Any</option><option>fabric</option><option>neoforge</option><option>forge</option><option>quilt</option></select></label>
+    </div>
     <div class="pick">
       <div class="search"><svg class="i"><use href="#i-search"/></svg><input id="gameQ" type="search" autofocus placeholder="Search games" autocomplete="off"></div>
       <div id="games"></div>
     </div>
+    <label class="mp">PACK VERSION<select name="packVer" id="packVer" disabled><option value="">Pick a modpack</option></select></label>
     <div class="mc row">
       <label>MINECRAFT VERSION<select name="version" id="vers"></select></label>
       <label>LOADER<select name="loader"><option>fabric</option><option>neoforge</option><option>forge</option><option>quilt</option><option>vanilla</option></select></label>

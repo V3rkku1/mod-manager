@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron')
 const names = ['listProfiles', 'getProfile', 'createProfile', 'updateProfile', 'deleteProfile', 'getSettings', 'saveSettings',
-  'games', 'modpacks', 'installModpack', 'modpackUpdate', 'updateModpack', 'mcVersions', 'search', 'details', 'pageUrl', 'install', 'uninstall', 'setDisabled', 'checkUpdates', 'update', 'updateMany',
+  'games', 'modpacks', 'modpackVersions', 'installModpack', 'modpackUpdate', 'updateModpack', 'mcVersions', 'search', 'details', 'pageUrl', 'install', 'uninstall', 'setDisabled', 'checkUpdates', 'update', 'updateMany',
   'deploy', 'findGame', 'launch', 'exportCode', 'exportR2', 'exportFile', 'importFile', 'importCode', 'handleNxm',
   'accounts', 'loginStart', 'loginFinish', 'setActiveAccount', 'removeAccount', 'running', 'getLog', 'stop', 'play', 'repair',
   'worlds', 'logFiles', 'readLog', 'addLocal', 'exportMrpack', 'importInstance', 'duplicate', 'unlinkPack', 'splitPack', 'setAllDisabled', 'filters',

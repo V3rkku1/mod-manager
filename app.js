@@ -364,7 +364,9 @@ async function banners() {
     + (n ? `<div class="banner${f.changed ? '' : ' warn'}">${ic('refresh')}<div><b>${f.changed ? `${esc(f.owner || 'Your friend')} updated this pack` : `You changed ${esc(f.owner || 'your friend')}'s pack`}</b>
       <p>${diffText(d)}</p>${f.changed ? '' : '<p>Only the owner can change the shared list. Sync puts it back, or unfollow to keep your changes.</p>'}</div>
       ${f.changed ? '' : '<button id="unfollow">Unfollow</button>'}<button class="primary" id="syncFollow">Sync now</button></div>` : '')
-    + (pu ? `<div class="banner">${ic('up')}<div><b>Modpack update: ${esc(cur.modpack.version)} → ${esc(pu.version)}</b><p>Your own mods and the ones you switched off stay. A History snapshot is taken first.</p></div><button class="primary" id="packUpd">${ic('up')} Update modpack</button></div>` : '')
+    + (pu ? `<div class="banner${pu.mc !== pu.mcNow ? ' warn' : ''}">${ic('up')}<div><b>Modpack update: ${esc(cur.modpack.version)} → ${esc(pu.version)}</b>
+      <p>${pu.mc !== pu.mcNow ? `Moves to <b>Minecraft ${esc(pu.mc)}</b> (now ${esc(pu.mcNow)}). Your worlds are backed up first; open them only in the new version. ` : ''}Your own mods and the ones you switched off stay. A History snapshot is taken first.</p>
+      ${pu.changelog ? `<details><summary>What's new</summary><pre class="changes">${esc(pu.changelog)}</pre></details>` : ''}</div><button class="primary" id="packUpd" data-vid="${esc(pu.vid)}">${ic('up')} Update modpack</button></div>` : '')
 }
 
 async function checkUpdates(quiet) {
@@ -467,7 +469,7 @@ $('#list').onclick = async e => {
   if (fx) { fx.disabled = true; const r = await run(() => api.resolveConflict(cur.id, ...fx.dataset.fixinc.split('|'))); if (r) setProfile(r.profile), showInstalled(), toast(r.text); else fx.disabled = false; return }
   const w = e.target.closest('[data-win]'); if (w) { const p = await run(() => api.moveMod(cur.id, w.dataset.win, w.dataset.after)); if (p) setProfile(p), showInstalled(), toast('Order changed — Deploy to apply'); return }
   if (e.target.id === 'unfollow') return confirm('Stop following? The pack stays, with your changes, and no longer gets your friend\'s updates.') && run(async () => { setProfile(await api.unfollow(cur.id)); render(); toast('Unfollowed — this pack is yours now') })
-  if (e.target.id === 'packUpd') return run(async () => { e.target.disabled = true; e.target.textContent = 'Updating…'; const p = await api.updateModpack(cur.id); setProfile(p); render(); toast(packMsg(p.packUpdate)) }).finally(() => e.target.disabled = false)
+  if (e.target.id === 'packUpd') return run(async () => { e.target.disabled = true; e.target.textContent = 'Updating…'; const p = await api.updateModpack(cur.id, e.target.dataset.vid); setProfile(p); render(); toast(packMsg(p.packUpdate)) }).finally(() => e.target.disabled = false)
   if (e.target.id === 'syncFollow') return run(async () => { e.target.disabled = true; const r = await api.sync(cur.id, `gist:${cur.follow.gist}`, { remove: true }); setProfile(r.profile); render(); toast(r.failed.length ? `Synced, ${r.failed.length} failed` : 'Synced with your friend', !!r.failed.length) })
   const el = e.target.closest('.mod'); if (!el || tab === 'server') return
   const modId = el.dataset.id, src = el.dataset.src
@@ -900,27 +902,41 @@ async function showGames() {
   if (!list) {
     $('#games').innerHTML = t === 'gamebanana' && text.length < 2 ? '<p class="muted">Type a game name to search GameBanana</p>' : '<p class="muted">Loading games…</p>'
     if (t === 'gamebanana' && text.length < 2) return
-    list = await run(() => t === 'modpack' ? api.modpacks(text) : api.games(t, local ? '' : text))
-    if (newType() !== t || (!local && $('#gameQ').value.trim() !== text)) return // a newer search is running
+    const mpf = { version: $('#mpVer').value, loader: $('#mpLoader').value }
+    list = await run(() => t === 'modpack' ? api.modpacks(text, mpf) : api.games(t, local ? '' : text))
+    if (newType() !== t || (!local && $('#gameQ').value.trim() !== text) || (t === 'modpack' && (mpf.version !== $('#mpVer').value || mpf.loader !== $('#mpLoader').value))) return // a newer search is running
     if (!list) return $('#games').innerHTML = `<p class="muted">${t === 'curseforge' ? 'Add your CurseForge API key in Settings first.' : t === 'modio' ? 'Add your mod.io API key in Settings → Mod sites first.' : 'Could not load games.'}</p>`
     if (local) gameCache[t] = list
   }
   if (local) list = list.filter(g => g.name.toLowerCase().includes(text.toLowerCase()))
-  $('#games').innerHTML = list.map(g =>
-    `<button type="button" class="game ${g.wide ? 'wide' : t === 'modpack' ? 'sq' : ''} ${g.id === picked?.id ? 'on' : ''}" data-id="${esc(g.id)}" title="${esc(g.desc || '')}"><img src="${esc(g.cover || g.icon)}" alt="" loading="lazy"><span>${esc(g.name)}</span></button>`
+  $('#games').innerHTML = list.map(g => t === 'modpack'
+    ? `<button type="button" class="game pack ${g.id === picked?.id ? 'on' : ''}" data-id="${esc(g.id)}" title="${esc(g.desc)}"><img src="${esc(g.icon || '')}" alt="" loading="lazy"><div><b>${esc(g.name)}</b><small>${esc(g.desc)}</small>
+      <small>${esc([g.loaders.join(', '), g.mc && `Minecraft ${g.mc}`].filter(Boolean).join(' · '))} · ${ic('download', 'i sm')} ${fmt(g.downloads)}</small></div></button>`
+    : `<button type="button" class="game ${g.wide ? 'wide' : ''} ${g.id === picked?.id ? 'on' : ''}" data-id="${esc(g.id)}"><img src="${esc(g.cover || g.icon)}" alt="" loading="lazy"><span>${esc(g.name)}</span></button>`
   ).join('') || `<p class="muted">${t === 'steam' && !text ? 'Type a game name to search Steam' : 'No games found'}</p>`
   $('#games').list = list
 }
 let gameTimer
 $('#gameQ').oninput = () => { clearTimeout(gameTimer); gameTimer = setTimeout(showGames, newType() === 'thunderstore' || newType() === 'curseforge' ? 0 : 350) }
-$('#newForm').onchange = e => { if (e.target.name === 'type') picked = null, $('#gameQ').value = '', showGames() }
+$('#newForm').onchange = e => { if (e.target.name === 'type' || e.target.closest('.mp.row')) picked = null, packVers(), e.target.name === 'type' && ($('#gameQ').value = ''), showGames() }
 $('#games').onclick = e => {
   const b = e.target.closest('.game'); if (!b) return
   picked = $('#games').list.find(g => g.id === b.dataset.id)
   document.querySelectorAll('.game').forEach(g => g.classList.toggle('on', g === b))
+  if (newType() === 'modpack') packVers(picked.id)
+}
+// Pack versions of the picked modpack; newest release (matching the filters) preselected.
+async function packVers(id) {
+  const sel = $('#packVer'); sel.disabled = true
+  sel.innerHTML = `<option value="">${id ? 'Loading versions…' : 'Pick a modpack'}</option>`; if (!id) return
+  const vs = await run(() => api.modpackVersions(id)); if (picked?.id !== id || !vs) return
+  const want = v => (!$('#mpVer').value || v.mc === $('#mpVer').value) && (!$('#mpLoader').value || v.loader === $('#mpLoader').value)
+  const def = vs.find(v => v.type === 'release' && want(v)) || vs.find(want) || vs[0]
+  sel.innerHTML = vs.map(v => `<option value="${esc(v.vid)}" ${v === def ? 'selected' : ''}>${esc(v.name)} · Minecraft ${esc(v.mc)} · ${esc(v.loader)}${v.type !== 'release' ? ` (${esc(v.type)})` : ''}</option>`).join('')
+  sel.disabled = false
 }
 async function openNew(mode = 'thunderstore') {
-  $('#newForm').reset(); picked = null; $('#impPreview').hidden = true
+  $('#newForm').reset(); picked = null; $('#impPreview').hidden = true; packVers()
   $(`[name=type][value=${mode}]`).checked = true
   $('#newDlg').showModal(); showGames()
   if (!$('#vers').options.length) loadVersions()
@@ -981,7 +997,7 @@ $('#newForm').onsubmit = async e => {
   const res = await run(() => into ? api.sync(into, f.code, { remove: !!$('#impRemove')?.checked })
     : f.type === 'import' && /[#/]follow\/\w/.test(f.code) ? api.follow(f.code.match(/[#/]follow\/(\w+)/)[1], name)
     : f.type === 'import' ? api.importCode(f.code, name, cur?.type === 'thunderstore' ? cur.game : null)
-    : f.type === 'modpack' ? api.installModpack(picked.id, name)
+    : f.type === 'modpack' ? api.installModpack(picked.id, name, f.packVer)
     : f.type === 'terraria' ? api.createProfile({ name: name || 'Terraria', type: 'terraria', game: 'terraria', gameName: 'Terraria', icon: TERRARIA.icon, banner: TERRARIA.banner })
     : f.type === 'modrinth' ? api.createProfile({ name: name || `Minecraft ${f.version}`, type: 'modrinth', mc: { version: f.version, loader: f.loader } })
     : api.createProfile({ name: name || picked.name, type: f.type, game: picked.id, gameId: picked.gameId, gameName: picked.name,
@@ -1478,6 +1494,7 @@ $('[data-copy-login]').onclick = () => navigator.clipboard.writeText($('#loginCo
 // Minecraft versions (+ snapshots)
 async function loadVersions() {
   $('#vers').innerHTML = ((await run(() => api.mcVersions($('#snapshots').checked))) || []).map(v => `<option>${esc(v)}</option>`).join('')
+  $('#mpVer').innerHTML = '<option value="">Any</option>' + $('#vers').innerHTML
 }
 $('#snapshots').onchange = loadVersions
 
@@ -1615,6 +1632,8 @@ async function backgroundUpdates() {
     if (r) updates[p.id] = r, total += Object.keys(r).length
   }))
   if (auto.length) try { new Notification('Mod Manager', { body: `Marketplace updated: ${[...new Set(auto)].join(', ')}`, silent: true }) } catch {}
+  const packs = (await Promise.all(profiles.filter(p => p.modpack).map(async p => { const u = await api.modpackUpdate(p.id).catch(() => null); return u && `${p.name} → ${u.version}` }))).filter(Boolean)
+  if (packs.length) try { new Notification('Mod Manager', { body: `Modpack update: ${packs.join(', ')}. Open the profile's Installed tab to update.`, silent: true }) } catch {}
   const friends = (await Promise.all(profiles.filter(p => p.follow).map(async p => (await api.checkFollow(p.id).catch(() => null))?.changed && p.name))).filter(Boolean)
   if (friends.length) try { new Notification('Mod Manager', { body: `Your friend updated ${friends.join(', ')}. It syncs by itself when you press Play.`, silent: true }) } catch {}
   // Rail + badges only: a full render() wiped unsaved Options / server forms and typed text.
