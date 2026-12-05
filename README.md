@@ -38,6 +38,7 @@ Build locally: `npm run dist` (installer needs Windows or Wine; `npx electron-bu
    Browse has category chips, sections (Thunderstore) and page numbers.
    Select all / Shift-click a range, sort the view (name, newest, updates first, disabled last), drag mods to change which one wins file conflicts.
    **Paste list**: mod names, Modrinth/Thunderstore links or IDs, one per line, installed in one go.
+   **Deadlock** (GameBanana): the target is found as `game/citadel/addons`; Deploy names each mod's VPK `pak01_dir.vpk`, `pak02_dir.vpk`… (lowest in the list wins) and adds the addons folder to `gameinfo.gi` (original kept as `gameinfo.gi.mm-backup`).
 4. Target folder: the target icon finds the game in your Steam libraries; the pencil picks it by hand.
 5. **Deploy** copies enabled mods there. **Play** deploys and starts the game (Steam or Minecraft Launcher).
 6. **Share**:

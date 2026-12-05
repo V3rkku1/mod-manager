@@ -197,7 +197,21 @@ const PRESETS = [
   { domain: 'cyberpunk2077', name: 'cyberpunk2077', sub: '' },
   { domain: 'mountandblade2bannerlord', name: 'mountbladeiibannerlord', sub: 'Modules' },
   { domain: 'valheim', name: 'valheim', sub: '' },
+  // Deadlock loads addon VPKs named pak01_dir.vpk … pak99_dir.vpk: Deploy numbers them (vpk), gameinfo.gi gets the addons path.
+  { domain: 'deadlock', name: 'deadlock', sub: 'game/citadel/addons', vpk: true },
 ]
+// Deadlock reads citadel/addons only when gameinfo.gi lists it; a Steam update puts the file back, so every Deploy checks.
+// The game's own copy is kept once as gameinfo.gi.mm-backup.
+function deadlockGameinfo(addons) {
+  const f = path.join(addons, '..', 'gameinfo.gi'); let s
+  try { s = fs.readFileSync(f, 'utf8') } catch { return false }
+  if (/^[ \t]*"?Game"?[ \t]+"?citadel\/addons"?/m.test(s)) return true
+  const nl = s.includes('\r\n') ? '\r\n' : '\n', t = s.replace(/(SearchPaths\s*\{[ \t]*\r?\n)/, `$1\t\t\tGame\t\t\t\tcitadel/addons${nl}`)
+  if (t === s) return false
+  if (!fs.existsSync(f + '.mm-backup')) fs.copyFileSync(f, f + '.mm-backup')
+  fs.writeFileSync(f, t)
+  return true
+}
 // Minecraft version + loader a .mrpack index asks for.
 const packMc = index => {
   const d = index.dependencies || {}
@@ -1036,8 +1050,15 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     try { pullOptions(p) } catch {} // never block Play over settings
     const on = vanilla ? [] : p.mods.filter(m => !m.disabled)
     // Later mods in the list win file conflicts; shared configs (extra) win over everything.
-    const src = new Map()
-    for (const m of on) for (const f of m.files) src.set(f, mf(p, m, f))
+    const src = new Map(), pre = presetOf(p)
+    if (pre?.vpk) {
+      // One pakNN_dir.vpk per mod file; the game prefers lower numbers, so the mod lowest in the list (the winner) gets pak01.
+      // shortcut: multi-part VPKs (pak01_000.vpk chunks) are skipped, add them if such addons show up.
+      const vpks = on.flatMap(m => m.files.filter(f => /\.vpk$/i.test(f) && !/_\d{3}\.vpk$/i.test(f)).map(f => mf(p, m, f))).reverse()
+      if (vpks.length > 99) emit('toast', { pid: p.id, error: true, text: `Deadlock loads at most 99 addons: the ${vpks.length - 99} highest in the list are left out` })
+      vpks.slice(0, 99).forEach((from, i) => src.set(`pak${String(i + 1).padStart(2, '0')}_dir.vpk`, from))
+      if (vpks.length && !deadlockGameinfo(p.target)) emit('toast', { pid: p.id, error: true, text: 'Could not add the addons folder to Deadlock\'s gameinfo.gi: set the target folder to Deadlock\\game\\citadel\\addons' })
+    } else for (const m of on) for (const f of m.files) src.set(f, mf(p, m, f))
     if (!vanilla) for (const f of p.extra || []) src.set(f, inside(path.join(dir(p.id), 'files'), f))
     for (const f of p.deployed || []) if (!src.has(f)) undeploy(p, f)
     // Which staged file each target came from last time: a different winner is always copied.
@@ -1057,7 +1078,6 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const st = await fsp.stat(from); await fsp.utimes(to, st.atimeMs / 1000, st.mtimeMs / 1000)
     })
     // Bethesda games read the plugin load order from %LOCALAPPDATA%/<game>/Plugins.txt.
-    const pre = presetOf(p)
     if (pre?.plugins && process.platform === 'win32') {
       const names = on.flatMap(m => m.files.filter(f => !f.includes('/') && /\.(esm|esl|esp)$/i.test(f)))
       const order = p.loadOrder || [], rank = n => { const i = order.indexOf(n); return i < 0 ? 1e6 : i }, master = n => /\.(esm|esl)$/i.test(n)
@@ -2001,7 +2021,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     conflicts: async pid => {
       const p = load(pid), on = p.mods.filter(m => !m.disabled), owner = {}, out = []
       for (const m of on) for (const f of m.files) (owner[f] ||= []).push(m)
-      for (const [file, ms] of Object.entries(owner)) if (ms.length > 1 && !/\/config\//i.test(`/${file}`)) out.push({ type: 'file', file, mods: ms.map(m => m.name), ids: ms.map(m => m.id), winner: ms.at(-1).name })
+      for (const [file, ms] of Object.entries(owner)) if (ms.length > 1 && !/\/config\//i.test(`/${file}`) && !(presetOf(p)?.vpk && /\.vpk$/i.test(file))) out.push // Deadlock: Deploy renumbers VPKs({ type: 'file', file, mods: ms.map(m => m.name), ids: ms.map(m => m.id), winner: ms.at(-1).name })
       for (const m of on) for (const bad of m.incompat || []) { const o = on.find(x => x.id === bad); if (o) out.push({ type: 'incompatible', mods: [m.name, o.name], pair: srcOf(p, m) === 'modrinth' && !m.pack ? [m.id, o.id] : undefined }) }
       // Required mods that are missing or switched off (deps recorded at install).
       const missing = [...new Set(on.flatMap(m => (m.deps || []).filter(d => !on.some(x => x.id === d))))]
