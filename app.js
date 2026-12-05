@@ -2021,6 +2021,7 @@ async function showServer() {
           ${tog('require-resource-pack', 'Require the pack', 'Players who decline are kicked', 'false')}</div>`}
         <div class="savebar" id="propsBar" hidden><span>Unsaved world settings</span><button type="button" class="linkish" id="propsReset">Discard</button><button class="primary">Save</button></div>
       </form>
+      <div class="srvopts"><h4>Delete</h4><div class="setcard">${row('Delete server', "Removes the server files and its world. The game profile, your own worlds and server backups stay", `<button type="button" id="srvDelete" class="danger" ${s.running ? 'disabled' : ''}>${ic('trash')} Delete server</button>`)}</div></div>
       <input type="file" id="srvIconFile" accept="image/*" hidden>`
   }
   if (srvTab === 'sync') {
@@ -2122,6 +2123,11 @@ $('#list').addEventListener('click', async e => {
   if (t.id === 'syncOff' && confirm('Stop syncing this server\'s world? Files in the shared folder stay.')) { await run(() => api.setSyncDir(id, null)); return showServer() }
   if (t.id === 'syncUp') { t.disabled = true; const v = await run(() => api.syncNow(id)); if (v) toast(`Uploaded world v${v}`); return showServer() }
   if (t.id === 'syncDown') { t.disabled = true; if (await run(() => api.syncPull(id))) toast('Downloaded the latest shared world'); return showServer() }
+  if (t.id === 'srvDelete') {
+    if (!confirm(`Delete the server of "${cur.name}"?\n\nIts files and world are deleted for good. Server backups stay (Backups tab of a new server can restore them).`)) return
+    const p = await run(() => api.deleteServer(cur.id)); if (p) setProfile(p), srvTab = 'console', toast('Server deleted')
+    return showServer()
+  }
   if (t.id === 'srvPack') {
     const file = await api.openFile(['zip']); if (!file) return
     t.disabled = true; toast('Unpacking the server pack…')

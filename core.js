@@ -2253,6 +2253,12 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const s = servers[pid]; if (!s?.child) throw new Error('Server is not running')
       s.restart = true; s.stopping = true; s.child.stdin.write('stop\n'); return true
     },
+    // Server files + world of every type go; p.server resets so the setup screen shows again. Backups (server-backups) stay.
+    deleteServer: pid => {
+      if (servers[pid]) throw new Error('Stop the server first')
+      for (const k of ['profile', 'bedrock', 'pack']) fs.rmSync(sdirOf(pid, k), { recursive: true, force: true })
+      const { server, ...p } = load(pid); releaseLock(pid); return save(p)
+    },
     // A modpack's server pack zip (e.g. from the pack's website): unpacked into its own server folder. The world and
     // server.properties stay on re-import; the old mods folder goes, so mods the new version dropped don't linger.
     // shortcut: unzips in memory (packs are a few hundred MB), stream it if packs get much bigger.

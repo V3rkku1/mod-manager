@@ -20,5 +20,7 @@ const wait = async (fn, s = 300) => { for (let i = 0; i < s; i++) { if (await fn
   assert(!fs.existsSync(path.join(sdir, 'mods', 'old.txt')) && fs.existsSync(path.join(sdir, 'mods', 'new.txt')), 'old mods gone')
   assert(fs.readFileSync(path.join(sdir, 'server.properties'), 'utf8').includes('motd=Mine'), 'your server.properties kept')
   assert(fs.existsSync(path.join(sdir, 'world')), 'world kept')
+  const gone = await core.deleteServer(p.id)
+  assert(!gone.server && !fs.existsSync(sdir), 'delete server: files and settings gone')
   console.log('server pack ok'); process.exit(0)
 })().catch(e => { console.error(e); process.exit(1) })
