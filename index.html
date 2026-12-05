@@ -163,12 +163,16 @@
       <div id="games"></div>
     </div>
     <label class="mp" id="packVerL">VERSION<select name="packVer" id="packVer" disabled><option value="">Pick a modpack</option></select></label>
-    <div class="mc row">
-      <label>MINECRAFT VERSION<select name="version" id="vers"></select></label>
-      <label>LOADER<select name="loader"><option>fabric</option><option>neoforge</option><option>forge</option><option>quilt</option><option>vanilla</option></select></label>
+    <div class="mc lblrow"><span>MINECRAFT VERSION</span><label class="check"><input type="checkbox" id="snapshots" class="switch"> Snapshots</label></div>
+    <select class="mc" name="version" id="vers"></select>
+    <div class="mc lbl">LOADER</div>
+    <div class="mc seg g5"><label><input type="radio" name="loader" value="vanilla">Vanilla</label><label><input type="radio" name="loader" value="fabric" checked>Fabric</label><label><input type="radio" name="loader" value="neoforge">NeoForge</label><label><input type="radio" name="loader" value="forge">Forge</label><label><input type="radio" name="loader" value="quilt">Quilt</label></div>
+    <div class="mc mcstart lbl">START WITH</div>
+    <div class="mc mcstart kinds k3">
+      <label class="kindcard"><input type="radio" name="template" value="" checked><b>Empty</b><small>Just the loader</small></label>
+      <label class="kindcard"><input type="radio" name="template" value="perf"><b>Performance</b><small>Faster FPS, less memory</small></label>
+      <label class="kindcard"><input type="radio" name="template" value="plus"><b>Vanilla+</b><small>Performance, minimap, item info</small></label>
     </div>
-    <label class="mc">START WITH<select name="template"><option value="">No mods</option><option value="perf">Performance (faster FPS, less memory)</option><option value="plus">Vanilla+ (performance + minimap, item info, quality of life)</option></select></label>
-    <label class="mc check"><input type="checkbox" id="snapshots" class="switch"> Show snapshots</label>
     <p class="steamnote muted small">Your installed Steam games are listed; type to search the whole store. Set the target folder to the game's mods folder. If a game blocks anonymous downloads, press Subscribe in Steam and Install again.</p>
     <p class="modnote muted small">Needs a free mod.io API key (Settings → Mod sites). Mods are unpacked into the target folder.</p>
     <p class="terr muted small">tModLoader mods from the Steam Workshop. Needs tModLoader installed (free on Steam).</p>

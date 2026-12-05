@@ -962,6 +962,9 @@ async function showGames() {
 }
 let gameTimer
 $('#gameQ').oninput = () => { clearTimeout(gameTimer); gameTimer = setTimeout(showGames, newType() === 'thunderstore' || newType() === 'curseforge' ? 0 : 350) }
+// Custom Minecraft: the name it gets when left empty.
+const namePh = () => { const f = $('#newForm').elements; f.name.placeholder = newType() === 'modrinth' ? `Minecraft ${f.version.value}` : 'My modpack' }
+$('#newForm').addEventListener('change', namePh)
 const grpOf = t => t === 'modpack' || t === 'modrinth' ? 'g-mc' : t === 'import' ? 'g-import' : 'g-games'
 $('#newForm').onchange = e => { if (e.target.name === 'grp') $(`.subseg [data-g=${e.target.value}] input`).checked = true
   const src = e.target.name === 'type' || e.target.name === 'grp'
@@ -986,7 +989,8 @@ async function openNew(mode = 'thunderstore') {
   $('#newForm').reset(); picked = null; $('#impPreview').hidden = true; packVers()
   $(`[name=type][value=${mode}]`).checked = true; $(`[name=grp][value=${grpOf(mode)}]`).checked = true
   $('#newDlg').showModal(); showGames()
-  if (!$('#vers').options.length) loadVersions()
+  if (!$('#vers').options.length) await loadVersions()
+  namePh()
 }
 $('#start').onclick = () => openNew()
 $('#startImport').onclick = () => openNew('import')

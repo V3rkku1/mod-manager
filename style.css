@@ -177,6 +177,13 @@ menu button:not(.primary):hover { text-decoration: underline; background: none; 
 .seg input { display: none; }
 .seg label:has(:checked) { background: var(--accent); color: #fff; }
 .seg.g3 { grid-template-columns: repeat(3, 1fr); }
+.seg.g5 { grid-template-columns: repeat(5, 1fr); } .seg.g5 label { padding: 7px 4px; font-size: 13px; }
+.kinds.k3 { grid-template-columns: repeat(3, 1fr); } .k3 .kindcard { padding: 10px 12px; } .k3 .kindcard b { font-size: 14px; }
+dialog .lbl, dialog .lblrow { font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: .02em; margin-bottom: -8px; }
+dialog .lblrow { display: flex; justify-content: space-between; align-items: center; }
+.lblrow label.check { font-size: 12px; gap: 6px; color: var(--muted); }
+.lblrow .switch { transform: scale(.8); }
+form:has([name=loader][value=vanilla]:checked) .mcstart { display: none; }
 .subseg { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: -4px; }
 .subseg input { display: none; }
 .subseg label { display: none; padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--muted); background: var(--input); cursor: pointer; }
