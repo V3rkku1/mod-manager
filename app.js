@@ -136,8 +136,10 @@ function renderMain() {
   $('#target').textContent = cur.target || 'Not set'
   $('#target').title = cur.target || ''
   $('#target').classList.toggle('unset', !cur.target)
-  $('#kind option[value=modpack]').hidden = curSrc() === 'curseforge'
-  if (curSrc() === 'curseforge' && $('#kind').value === 'modpack') $('#kind').value = 'mod'
+  const hz = cur.mc?.loader === 'horizon' // Horizon loads no Java mods: Browse offers resource packs and shaders
+  $('#kind option[value=mod]').hidden = hz
+  $('#kind option[value=modpack]').hidden = hz || curSrc() === 'curseforge'
+  if ($('#kind option:checked').hidden) $('#kind').value = hz ? 'resourcepack' : 'mod'
   for (const s of ['#kind', '#env', '#sort']) $(s).style.display = curSrc() === 'github' ? 'none' : '' // marketplace: one short list, no filters
   $('#wsBrowse').hidden = !SITE_OF[curSrc()]
   $('#wsBrowse').lastChild.textContent = ` Browse ${{ steam: 'Workshop', curseforge: 'CurseForge', modrinth: 'Modrinth' }[SITE_OF[curSrc()]] || ''}`
@@ -728,6 +730,7 @@ async function startGame(id, quick = {}) {
   try {
     // No Microsoft account linked: play through the launcher picked in Settings (official Minecraft Launcher by default).
     if (!(await api.accounts()).length) {
+      if (p.mc.loader === 'horizon') return toast('Horizon needs your Microsoft account: add it in Settings → Accounts', true)
       const launcher = (await api.getSettings()).launcher
       if (launcher === 'custom') return await api.playCustom(id, quick)
       if (['prism', 'multimc'].includes(launcher)) return await api.playPrism(id, quick)
@@ -963,7 +966,9 @@ async function showGames() {
 let gameTimer
 $('#gameQ').oninput = () => { clearTimeout(gameTimer); gameTimer = setTimeout(showGames, newType() === 'thunderstore' || newType() === 'curseforge' ? 0 : 350) }
 // Custom Minecraft: the name it gets when left empty.
-const namePh = () => { const f = $('#newForm').elements; f.name.placeholder = newType() === 'modrinth' ? `Minecraft ${f.version.value}` : 'My modpack' }
+// Horizon follows one Minecraft version; Play moves the profile to the build's own when it changes.
+const HORIZON_MC = '26.3'
+const namePh = () => { const f = $('#newForm').elements; f.name.placeholder = newType() !== 'modrinth' ? 'My modpack' : f.loader.value === 'horizon' ? 'Horizon' : `Minecraft ${f.version.value}` }
 $('#newForm').addEventListener('change', namePh)
 const grpOf = t => t === 'modpack' || t === 'modrinth' ? 'g-mc' : t === 'import' ? 'g-import' : 'g-games'
 $('#newForm').onchange = e => { if (e.target.name === 'grp') $(`.subseg [data-g=${e.target.value}] input`).checked = true
@@ -1050,12 +1055,13 @@ $('#newForm').onsubmit = async e => {
     : f.type === 'import' ? api.importCode(f.code, name, cur?.type === 'thunderstore' ? cur.game : null)
     : f.type === 'modpack' ? api.installModpack(picked.id, name, f.packVer)
     : f.type === 'terraria' ? api.createProfile({ name: name || 'Terraria', type: 'terraria', game: 'terraria', gameName: 'Terraria', icon: TERRARIA.icon, banner: TERRARIA.banner })
+    : f.type === 'modrinth' && f.loader === 'horizon' ? api.createProfile({ name: name || 'Horizon', type: 'modrinth', mc: { version: HORIZON_MC, loader: 'horizon' } })
     : f.type === 'modrinth' ? api.createProfile({ name: name || `Minecraft ${f.version}`, type: 'modrinth', mc: { version: f.version, loader: f.loader } })
     : api.createProfile({ name: name || picked.name, type: f.type, game: picked.id, gameId: picked.gameId, gameName: picked.name,
       icon: picked.icon || picked.cover, banner: picked.banner || picked.cover }))
   btn.disabled = false; btn.textContent = 'Create'
   if (res) created(res)
-  if (res && f.type === 'modrinth' && f.template && f.loader !== 'vanilla') addTemplate(res.id, f.template, f.loader)
+  if (res && f.type === 'modrinth' && f.template && !['vanilla', 'horizon'].includes(f.loader)) addTemplate(res.id, f.template, f.loader)
 }
 
 // App self-update: main process downloads it, we offer a restart.
@@ -1862,9 +1868,9 @@ async function showServer() {
   const o = { maxMem: recMem(s.ram), port: s.kind === 'bedrock' ? 19132 : 25565, online: true, ...s.opts }, kind = s.kind
   const state = !s.running ? 'Stopped' : s.online ? 'Online' : 'Starting…'
   const plugins = kind === 'paper' || kind === 'purpur'
-  const tabs = ['console', 'players', ...(kind === 'profile' && cur.mc.loader !== 'vanilla' ? ['mods'] : []), ...(plugins ? ['plugins'] : []), 'settings', 'sync', 'backups', 'help'].map(t => `<button data-stab="${t}" class="${srvTab === t ? 'on' : ''}">${t === 'sync' ? 'World sync' : t[0].toUpperCase() + t.slice(1)}</button>`).join('')
+  const tabs = ['console', 'players', ...(kind === 'profile' && !['vanilla', 'horizon'].includes(cur.mc.loader) ? ['mods'] : []), ...(plugins ? ['plugins'] : []), 'settings', 'sync', 'backups', 'help'].map(t => `<button data-stab="${t}" class="${srvTab === t ? 'on' : ''}">${t === 'sync' ? 'World sync' : t[0].toUpperCase() + t.slice(1)}</button>`).join('')
   if (srvTab === 'plugins' && !plugins) srvTab = 'console'
-  if (srvTab === 'mods' && !(kind === 'profile' && cur.mc.loader !== 'vanilla')) srvTab = 'console'
+  if (srvTab === 'mods' && !(kind === 'profile' && !['vanilla', 'horizon'].includes(cur.mc.loader))) srvTab = 'console'
   const sy = await api.syncStatus(id)
   const up = s.online && s.since ? Math.round((Date.now() - s.since) / 60e3) : 0, uptime = up >= 60 ? `${Math.floor(up / 60)} h ${up % 60} min` : `${up} min`
   $('#list').innerHTML = `<div class="srv">
@@ -1892,7 +1898,7 @@ async function showServer() {
     $('.stabs').hidden = true
     const kinds = { profile: [`Your mods`, `${cur.mods.filter(m => !m.disabled).length} mods · ${esc(cur.mc.loader)} ${esc(cur.mc.version)}`], paper: ['Paper', 'Plugins, fastest for plain Minecraft'], purpur: ['Purpur', 'Paper with more options'], bedrock: ['Bedrock', 'Phones, consoles, Windows edition'] }
     pane.innerHTML = `<form id="srvForm" class="srvopts srvsetup"><div class="hero"><h3>Host ${esc(cur.name)} for your friends</h3><p class="muted">Runs on this PC. After it starts, press <b>Get public address</b> and send it to friends: no router setup needed.</p></div>
-      <h4>1 · What to run</h4><div class="kinds">${Object.entries(kinds).filter(([k]) => cur.mc.loader !== 'vanilla' || k !== 'profile').map(([k, [t, d]]) => `<label class="kindcard"><input type="radio" name="kind" value="${k}" ${kind === k ? 'checked' : ''}><b>${t}</b><small>${d}</small></label>`).join('')}</div>
+      <h4>1 · What to run</h4><div class="kinds">${Object.entries(kinds).filter(([k]) => !['vanilla', 'horizon'].includes(cur.mc.loader) || k !== 'profile').map(([k, [t, d]]) => `<label class="kindcard"><input type="radio" name="kind" value="${k}" ${kind === k ? 'checked' : ''}><b>${t}</b><small>${d}</small></label>`).join('')}</div>
       <h4>2 · Settings</h4><div class="setcard">
         ${kind === 'bedrock' ? '' : `<div class="setrow"><div><b>Memory <span id="memOut" class="muted">${(o.maxMem / 1024).toFixed(1)} GB</span></b><small id="memHint">${memHint(o.maxMem, s.ram)}</small></div><input name="maxMem" type="range" min="1024" max="${Math.max(2048, s.ram - 1024)}" step="512" value="${+o.maxMem}" id="memRange" data-ram="${s.ram}"></div>`}
         <label class="setrow"><div><b>Only real Minecraft accounts</b><small>Recommended. Turn off only for offline / cracked players</small></div><input type="checkbox" class="switch" name="online" ${o.online ? 'checked' : ''}></label>
@@ -1970,7 +1976,7 @@ async function showServer() {
           ${row('Server type', 'What runs: your mods, plugins, or Bedrock', `<select name="kind" id="srvKind" ${s.running ? 'disabled' : ''}>${Object.entries(KINDS).map(([k, l]) => `<option value="${k}" ${kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}
           ${bedrock ? '' : row(`Memory <span id="memOut" class="muted">${(o.maxMem / 1024).toFixed(1)} GB</span>`, `<span id="memHint">${memHint(o.maxMem, ram)}</span>`, `<input name="maxMem" type="range" min="1024" max="${Math.max(2048, ram - 1024)}" step="512" value="${+o.maxMem}" id="memRange" data-ram="${ram}">`)}
           ${row('Port', 'Change it only if another program uses this one', `<input name="port" type="number" class="num" min="1024" max="65535" value="${+o.port}">`)}
-          ${kind === 'profile' && cur.mc.loader !== 'vanilla' ? row(`${esc(cur.mc.loader)} loader`, 'Newest loader for this Minecraft version', `<button type="button" id="srvLoader">${ic('up')} Update${cur.mods.some(m => m.id === 'P7dR8mSH') ? ' + Fabric API' : ''}</button>`) : ''}
+          ${kind === 'profile' && !['vanilla', 'horizon'].includes(cur.mc.loader) ? row(`${esc(cur.mc.loader)} loader`, 'Newest loader for this Minecraft version', `<button type="button" id="srvLoader">${ic('up')} Update${cur.mods.some(m => m.id === 'P7dR8mSH') ? ' + Fabric API' : ''}</button>`) : ''}
         </div>
         <h4>Who can join</h4><div class="setcard">
           <label class="setrow"><div><b>Only real Minecraft accounts</b><small>Online mode: blocks cracked / offline accounts</small></div>${sw('online', o.online)}</label>

@@ -30,6 +30,7 @@ Build locally: `npm run dist` (installer needs Windows or Wine; `npx electron-bu
 
 ## Use
 
+1. **+** → Minecraft → Custom → **Horizon** plays Minecraft 26.3 rewritten in Rust ([Horizon](https://github.com/horizon-rust/horizon)): the app downloads its signed build, prepares it from your own game files and starts it signed in. Resource packs and shaders only.
 1. **+** → pick a source and a game (or Minecraft version + loader), pick a Modrinth modpack (**Modpacks**: any Minecraft version, makes a ready instance), or **Import** a code / `.mmpack` file.
 2. **Browse** → search, sort, install. Click a mod for its description, screenshots and older versions.
 3. **Installed** → select several for bulk update/enable/disable/remove, pin versions, add notes, see which mod needs which dependency (unused ones are offered for removal), conflict warnings.

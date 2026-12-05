@@ -5,7 +5,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node test.js && node test-playit.js && node test-vortex.js && node test-gamewatch.js && node test-mrpack.js && node test-options.js && node test-dupes.js && node test-store.js && node test-send.js && node test-steam.js && node test-steamsync.js && node test-collections.js && node test-disk.js && node test-startup.js && node test-offline.js && node test-bisect.js && node test-perf.js && node test-share.js && node test-github.js && node test-servermods.js && node test-cfgroup.js && node test-originals.js && node test-worldsync.js && node test-updatemany.js && node test-ping.js && node test-extras.js",
+    "test": "node test.js && node test-playit.js && node test-vortex.js && node test-gamewatch.js && node test-mrpack.js && node test-horizon.js && node test-options.js && node test-dupes.js && node test-store.js && node test-send.js && node test-steam.js && node test-steamsync.js && node test-collections.js && node test-disk.js && node test-startup.js && node test-offline.js && node test-bisect.js && node test-perf.js && node test-share.js && node test-github.js && node test-servermods.js && node test-cfgroup.js && node test-originals.js && node test-worldsync.js && node test-updatemany.js && node test-ping.js && node test-extras.js",
     "dist": "electron-builder --win",
     "test:launcher": "node test-launcher.js",
     "test:server": "node test-server.js && node test-server-features.js && node test-server-types.js",

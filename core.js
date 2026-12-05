@@ -275,6 +275,7 @@ const presetOf = p => PRESETS.find(x => (p.type === 'nexus' && x.domain === p.ga
 module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, steamWeb = { call: async () => { throw new Error('Steam sign-in works in the app only') } } } = {}) => {
   fs.mkdirSync(root, { recursive: true })
   const mcl = MC(path.join(root, '..', 'minecraft'))
+  const horizon = require('./horizon')(path.join(root, '..', 'horizon'))
   const settingsFile = path.join(root, '..', 'settings.json')
   // Yours, else the app's default, else automatic; never above 75% of the PC's RAM (more starves Windows, and Prism warns
   // about memory on every launch when the setting nears the PC's total, e.g. 7 GB on an 8 GB PC).
@@ -532,6 +533,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   async function jarCompat(p, full, data, name) {
     const { loader, version } = p.mc, fits = l => l.includes(loader) || (loader === 'quilt' && l.includes('fabric'))
     if (loader === 'vanilla') return `${name}: vanilla profiles don't load mods. Make a Fabric, Forge or NeoForge profile.`
+    if (loader === 'horizon') return `${name}: Horizon doesn't load Java mods (only resource packs and shaders).`
     const v = await json(`${MR}/version_file/${crypto.createHash('sha1').update(data).digest('hex')}?algorithm=sha1`).catch(() => null)
     if (v?.loaders && v.game_versions) return fits(v.loaders) && v.game_versions.includes(version) ? null
       : `${name} is made for ${v.loaders.join('/')} ${v.game_versions.slice(-3).join(', ')}, not ${loader} ${version}. It may crash the game.`
@@ -1211,7 +1213,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       log('Preparing server files…')
       let plan
       if (kind === 'bedrock') plan = await prepareBedrock(sdir, log)
-      else plan = await mcl.prepareServer({ mc: p.mc.version, loader: kind === 'profile' ? p.mc.loader : kind, loaderVersion: kind === 'profile' ? p.mc.loaderVersion : null, dir: sdir, log })
+      else plan = await mcl.prepareServer({ mc: p.mc.version, loader: kind !== 'profile' ? kind : p.mc.loader === 'horizon' ? 'vanilla' : p.mc.loader, loaderVersion: kind === 'profile' ? p.mc.loaderVersion : null, dir: sdir, log })
       const loader = kind === 'profile' ? p.mc.loader : kind
       if (kind === 'profile') {
         const plan = await serverPlan(p)
@@ -2666,6 +2668,21 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const log = line => { (logs[pid] ||= []).push(line); if (logs[pid].length > 5000) logs[pid].shift(); emit('log', { pid, line }) }
       logs[pid] = []
       status('Preparing…')
+      if (p.mc.loader === 'horizon') {
+        const b = await horizon.build(status), need = await horizon.needs(b)
+        if (p.mc.version !== need.minecraft) p.mc.version = need.minecraft, save(p) // a build follows one Minecraft version
+        const [plan, deployed] = await Promise.all([mcl.prepare({ mc: need.minecraft, loader: 'vanilla', server: true, log, progress: status, cancelled: () => me.stopped }), serialDeploy(pid, { vanilla })])
+        if (me.stopped) throw new Error('Stopped')
+        const resources = await horizon.prepare(b, plan.files, status), acct = await acctP, start = Date.now()
+        if (me.stopped) throw new Error('Stopped')
+        const opts = { ...settings().launch, ...deployed.launch }
+        me.child = horizon.launch(b, resources, { gameDir: deployed.target, account: acct, opts, quickPlay, onLog: log,
+          onExit: code => { const stopped = running[pid]?.stopped; delete running[pid]; addPlaytime(pid, start); emit('status', { pid, text: null, exit: stopped ? 0 : code }) } })
+        me.preparing = false
+        if (me.stopped) me.child.kill()
+        status('Running')
+        return true
+      }
       // Game files and mods are prepared at the same time; a failed prepare leaves only an up-to-date mods folder behind.
       const [plan, deployed] = await Promise.all([mcl.prepare({ mc: p.mc.version, loader: p.mc.loader, loaderVersion: p.mc.loaderVersion, log, progress: status, cancelled: () => me.stopped }),
         serialDeploy(pid, { vanilla })])
@@ -2692,7 +2709,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     },
     repair: async pid => {
       const p = load(pid)
-      await mcl.prepare({ mc: p.mc.version, loader: p.mc.loader, loaderVersion: p.mc.loaderVersion, force: true, progress: text => emit('status', { pid, text }) })
+      await mcl.prepare({ mc: p.mc.version, loader: p.mc.loader === 'horizon' ? 'vanilla' : p.mc.loader, loaderVersion: p.mc.loaderVersion, force: true, progress: text => emit('status', { pid, text }) })
       emit('status', { pid, text: null })
       return true
     },

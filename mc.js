@@ -146,7 +146,8 @@ module.exports = base => {
   }
 
   // Downloads everything for a version; returns the launch plan.
-  async function prepare({ mc, loader, loaderVersion, force, log, progress, cancelled }) {
+  // server: also the server jar (Horizon prepares from it).
+  async function prepare({ mc, loader, loaderVersion, force, log, progress, cancelled, server }) {
     const inst = await installLoader(mc, loader, loaderVersion, log)
     const v = await resolve(inst.id)
     const java = await runtime(v.javaVersion, force, progress, cancelled)
@@ -167,6 +168,8 @@ module.exports = base => {
     }
     const vanillaJar = path.join(dirs.ver, v.jar || v.id, `${v.jar || v.id}.jar`)
     jobs.push([v.downloads.client.url, vanillaJar, v.downloads.client.sha1, v.downloads.client.size])
+    const serverJar = path.join(dirs.ver, v.jar || v.id, 'server.jar')
+    if (server) jobs.push([v.downloads.server.url, serverJar, v.downloads.server.sha1, v.downloads.server.size])
     const idxFile = path.join(dirs.assets, 'indexes', `${v.assetIndex.id}.json`)
     let index; try { if (!force) index = JSON.parse(fs.readFileSync(idxFile, 'utf8')) } catch {}
     if (!index?.objects) {
@@ -193,7 +196,8 @@ module.exports = base => {
       if (!name.startsWith('META-INF') && !name.endsWith('/') && /\.(dll|so|dylib|jnilib)$/.test(name)) {
         fs.mkdirSync(nativesDir, { recursive: true }); fs.writeFileSync(path.join(nativesDir, path.basename(name)), data)
       }
-    return { v, id: inst.id, loaderVersion: inst.loaderVersion, java, classpath: [...classpath, jar], nativesDir }
+    return { v, id: inst.id, loaderVersion: inst.loaderVersion, java, classpath: [...classpath, jar], nativesDir,
+      files: { versionJson: verJson(inst.id), clientJar: vanillaJar, libraries: dirs.lib, assets: dirs.assets, javaHome: path.dirname(path.dirname(java)), serverJar } }
   }
 
   // Builds the java command line; account = { name, uuid, token, xuid }.
