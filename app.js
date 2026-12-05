@@ -39,13 +39,50 @@ async function refresh(id, list = api.listProfiles()) {
   render()
 }
 
-// Minecraft profiles without a picture: a mirrored pixel pattern and color from the profile id, so each one looks different.
-const blocky = id => {
+// Minecraft profiles without a picture: a 16×16 block texture (own pixel art, drawn here) picked and varied by the profile id,
+// so each one looks different. Skipped: shipping texture files. Cached: drawn once per profile.
+const STONE = ['#7f7f7f', '#888', '#747474', '#6b6b6b'], DIRT = ['#8a6142', '#7a5538', '#966a48', '#644630']
+const ORE = { diamond: ['#5ee8e0', '#2bb8b0'], gold: ['#fcee4b', '#d9a628'], redstone: ['#ff2a1a', '#a80d05'], emerald: ['#41f384', '#16a34a'], lapis: ['#3456d6', '#1d3a9e'], iron: ['#e3c0aa', '#a67f63'] }
+const BLOCKS = {
+  grass: (x, y, r, e) => y < e[x] ? r(['#6aa83c', '#5d9b32', '#78b84a']) : r(DIRT),
+  dirt: (x, y, r) => r(DIRT),
+  stone: (x, y, r) => r(STONE),
+  sand: (x, y, r) => r(['#e0d39a', '#d6c88c', '#e8dca8']),
+  planks: (x, y, r) => y % 4 === 3 || x === ((y >> 2) * 7 + 3) % 16 ? '#6b4f2c' : r(['#b38a52', '#a57e49', '#bd955c']),
+  log: (x, y, r) => x % 4 === 1 ? '#3e2d18' : r(['#6b5030', '#5e4528', '#735733']),
+  bricks: (x, y, r) => y % 4 === 3 || (x + (y >> 2) % 2 * 4) % 8 === 7 ? '#b7aa9c' : r(['#9a4a3a', '#8a3f31', '#a85543']),
+  leaves: (x, y, r) => r(['#3f8f2a', '#2f7420', '#4ea336', '#255f19']),
+  obsidian: (x, y, r) => r(['#1b1029', '#2a1a40', '#140b1f', '#3b2856']),
+  snow: (x, y, r) => r(['#f4fbfb', '#e6f0f2', '#fff']),
+  netherrack: (x, y, r) => r(['#7a2b2b', '#6a2222', '#8c3535', '#5a1c1c']),
+  ...Object.fromEntries(Object.keys(ORE).map(k => [k, (x, y, r, e, ore) => ore.has(y * 16 + x) ? r(ORE[k]) : r(STONE)])),
+}
+const blockCache = new Map(), BKINDS = Object.keys(BLOCKS)
+const idHash = id => {
   let h = 2166136261; for (const c of id) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
-  h = Math.imul(h ^ h >>> 16, 0x85ebca6b); h = Math.imul(h ^ h >>> 13, 0xc2b2ae35); h ^= h >>> 16 // ids made the same second differ only at the end
-  const hue = (h >>> 16) % 360, d = []
-  for (let y = 0; y < 5; y++) for (let x = 0; x < 3; x++) if (h >>> (y * 3 + x) & 1) d.push(`M${x} ${y}h1v1h-1z`, x < 2 ? `M${4 - x} ${y}h1v1h-1z` : '')
-  return `<svg viewBox="-1 -1 7 7" shape-rendering="crispEdges" style="background:hsl(${hue} 40% 20%)"><path fill="hsl(${hue} 65% 60%)" d="${d.join('')}"/></svg>`
+  h = Math.imul(h ^ h >>> 16, 0x85ebca6b); h = Math.imul(h ^ h >>> 13, 0xc2b2ae35); return (h ^ h >>> 16) >>> 0 // ids made the same second differ only at the end
+}
+// Block per profile, in creation order: taken blocks are skipped, so profiles share one only once every block is used.
+function kindOf(id) {
+  const used = new Set()
+  for (const pid of profiles.filter(p => p.type === 'modrinth' && !p.icon).map(p => p.id).sort()) {
+    if (used.size === BKINDS.length) used.clear()
+    let k = idHash(pid) % BKINDS.length; while (used.has(k)) k = (k + 1) % BKINDS.length
+    used.add(k); if (pid === id) return k
+  }
+  return idHash(id) % BKINDS.length
+}
+function blocky(id) {
+  if (blockCache.has(id)) return blockCache.get(id)
+  let t = idHash(id) // mulberry32: same id, same texture
+  const rnd = () => { t = t + 0x6d2b79f5 | 0; let z = Math.imul(t ^ t >>> 15, 1 | t); z ^= z + Math.imul(z ^ z >>> 7, 61 | z); return ((z ^ z >>> 14) >>> 0) / 4294967296 }
+  const r = a => a[rnd() * a.length | 0], kind = BLOCKS[BKINDS[kindOf(id)]]
+  const edge = Array.from({ length: 16 }, () => 3 + (rnd() * 3 | 0)), ore = new Set()
+  for (let i = 0; i < 5; i++) { const ox = 1 + rnd() * 11 | 0, oy = 1 + rnd() * 11 | 0; for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [2, 1], [1, 2], [2, 2], [0, 0], [2, 0]]) rnd() < .75 && ore.add((oy + dy) * 16 + ox + dx) }
+  const c = Object.assign(document.createElement('canvas'), { width: 16, height: 16 }), g = c.getContext('2d')
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) g.fillStyle = kind(x, y, r, edge, ore), g.fillRect(x, y, 1, 1)
+  const html = `<img class="block" src="${c.toDataURL()}" alt="">`
+  blockCache.set(id, html); return html
 }
 const avatar = p => p.icon ? `<img src="${esc(p.icon)}" alt="">` : p.type === 'modrinth' ? blocky(p.id) : esc(p.name.slice(0, 2).toUpperCase())
 const hours = s => s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m` : `${Math.floor(s / 60)}m`
