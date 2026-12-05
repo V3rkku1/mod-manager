@@ -73,7 +73,8 @@ const zipOk = file => {
 function procSample(pid) {
   if (process.platform === 'win32') return new Promise(res => execFile('tasklist', ['/v', '/fo', 'csv', '/nh', '/fi', `PID eq ${pid}`], { windowsHide: true }, (e, out) => {
     const c = String(out).match(/"[^"]*"/g)?.map(x => x.slice(1, -1)); if (e || !c || c.length < 8) return res(null)
-    const [h, m, s] = c[7].split(':').map(Number); res({ cpu: h * 3600 + m * 60 + s, mem: parseInt(c[4].replace(/\D/g, ''), 10) * 1024 })
+    // CPU time is h:mm:ss, but the separator follows the Windows locale (Finnish: 0.00.12), so split on any non-digit.
+    res({ cpu: c[7].split(/\D+/).filter(Boolean).reduce((t, x) => t * 60 + +x, 0), mem: parseInt(c[4].replace(/\D/g, ''), 10) * 1024 })
   }))
   try {
     const st = fs.readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1].split(' '), rss = fs.readFileSync(`/proc/${pid}/status`, 'utf8').match(/VmRSS:\s+(\d+)/)
