@@ -6,7 +6,8 @@ const { spawn, execFileSync } = require('child_process')
 const { unzipSync } = require('fflate')
 const { json, bytes, write, walk } = require('./lib')
 
-const API = 'https://api.github.com/repos/horizon-rust/horizon/releases/tags/nightly'
+// Horizon's own mirror first (playhorizon.dev/releases: GitHub isn't serving its downloads), then the GitHub release.
+const MIRROR = 'https://dl.playhorizon.dev/nightly/', API = 'https://api.github.com/repos/horizon-rust/horizon/releases/tags/nightly'
 // Horizon's release key (crates/horizon-release-sign/release-keys.txt): a build no key here signed is refused.
 const KEYS = ['MU4oiIQcCxkZvbwSjjXs7SySCuM6ywRQ3nGaJYZG0gw=']
 const ARCHIVE = { 'win32-x64': 'horizon-windows-x64.zip', 'win32-arm64': 'horizon-windows-arm64.zip', 'linux-x64': 'horizon-linux-x86_64.tar.gz',
@@ -39,10 +40,11 @@ module.exports = (base, { keys = KEYS, platform = `${process.platform}-${process
   async function build(status) {
     const have = read(), name = ARCHIVE[platform]
     if (!name) throw new Error('Horizon has no build for this computer (Windows, macOS 12+ or Linux x86-64 only)')
-    let rel; try { rel = await json(API) } catch (e) { if (have) return have; throw new Error(`Could not reach Horizon's releases: ${e.message}`) }
-    const asset = n => rel.assets?.find(a => a.name === n)?.browser_download_url
-    if (!asset(name) || !asset('SHA256SUMS') || !asset('SHA256SUMS.sig')) { if (have) return have; throw new Error('The newest Horizon build has no download for this computer yet') }
-    const [sums, sig] = (await Promise.all([bytes(asset('SHA256SUMS')), bytes(asset('SHA256SUMS.sig'))])).map(d => Buffer.from(d).toString())
+    let asset, sums, sig
+    for (const src of [async () => n => MIRROR + n, async () => { const rel = await json(API); return n => rel.assets?.find(a => a.name === n)?.browser_download_url }]) {
+      try { asset = await src(); [sums, sig] = (await Promise.all([bytes(asset('SHA256SUMS')), bytes(asset('SHA256SUMS.sig'))])).map(d => Buffer.from(d).toString()); break } catch { asset = null }
+    }
+    if (!asset) { if (have) return have; throw new Error("Could not reach Horizon's downloads (playhorizon.dev or GitHub)") }
     if (!signed(sums, sig, 'nightly', keys)) throw new Error('Horizon download is not signed by the Horizon team: refused')
     const want = sums.split(/\r?\n/).map(l => l.match(/^([0-9a-f]{64})\s+\*?(.+)$/)).find(m => m?.[2].trim() === name)?.[1]
     if (!want) throw new Error('Horizon checksums list no build for this computer')

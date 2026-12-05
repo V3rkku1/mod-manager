@@ -14,9 +14,10 @@ execFileSync('tar', ['-czf', path.join(tmp, name), '-C', src, 'bin'])
 const archive = fs.readFileSync(path.join(tmp, name)), sums = `${crypto.createHash('sha256').update(archive).digest('hex')}  ${name}\n`
 const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519'), key = publicKey.export({ format: 'der', type: 'spki' }).subarray(12).toString('base64')
 const sign = tag => crypto.sign(null, Buffer.from(`horizon release ${tag}\n${sums}`), privateKey).toString('base64')
-let sig = sign('nightly'), downloads = 0
+let sig = sign('nightly'), downloads = 0, mirrorDown = false
 global.fetch = async url => {
   url = String(url)
+  if (url.startsWith('https://dl.playhorizon.dev/') && mirrorDown) throw new TypeError('offline')
   if (url.includes('/releases/tags/nightly')) return Response.json({ assets: [name, 'SHA256SUMS', 'SHA256SUMS.sig'].map(n => ({ name: n, browser_download_url: `https://dl/${n}` })) })
   if (url.endsWith('/SHA256SUMS')) return new Response(sums)
   if (url.endsWith('.sig')) return new Response(`junk\n${sig}\n`)
@@ -31,6 +32,7 @@ const hz = require('./horizon')(path.join(tmp, 'horizon'), { keys: [key], platfo
   const b = await hz.build()
   assert(fs.existsSync(b.client) && fs.existsSync(b.prepare))
   assert.equal((await hz.build()).dir, b.dir); assert.equal(downloads, 1, 'same build not downloaded again')
+  mirrorDown = true; assert.equal((await hz.build()).dir, b.dir, 'GitHub when the mirror is down'); mirrorDown = false
   assert.equal((await hz.needs(b)).minecraft, '26.3')
   const files = { versionJson: 'v.json', clientJar: 'c.jar', libraries: 'libs', assets: 'assets', javaHome: 'java', serverJar: 's.jar' }, seen = []
   const res = await hz.prepare(b, files, t => seen.push(t))
