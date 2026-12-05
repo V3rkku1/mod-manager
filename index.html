@@ -138,18 +138,23 @@
   <form id="newForm">
     <button type="button" class="icon close" data-close><svg class="i"><use href="#i-x"/></svg></button>
     <h2>Create a profile</h2>
-    <p class="muted center">Pick where your mods come from.</p>
-    <div class="seg">
-      <label><input type="radio" name="type" value="thunderstore" checked><svg class="i"><use href="#i-gamepad"/></svg>Thunderstore</label>
-      <label><input type="radio" name="type" value="modrinth"><svg class="i"><use href="#i-grass"/></svg>Minecraft</label>
-      <label><input type="radio" name="type" value="modpack"><svg class="i"><use href="#i-package"/></svg>Modpacks</label>
-      <label><input type="radio" name="type" value="curseforge"><svg class="i"><use href="#i-flame"/></svg>CurseForge</label>
-      <label><input type="radio" name="type" value="nexus"><svg class="i"><use href="#i-star"/></svg>Nexus Mods</label>
-      <label><input type="radio" name="type" value="gamebanana"><svg class="i"><use href="#i-banana"/></svg>GameBanana</label>
-      <label><input type="radio" name="type" value="steam"><svg class="i"><use href="#i-cube"/></svg>Steam Workshop</label>
-      <label><input type="radio" name="type" value="modio"><svg class="i"><use href="#i-package"/></svg>mod.io</label>
-      <label><input type="radio" name="type" value="terraria"><svg class="i"><use href="#i-globe"/></svg>Terraria</label>
-      <label><input type="radio" name="type" value="import"><svg class="i"><use href="#i-import"/></svg>Import</label>
+    <div class="seg g3">
+      <label><input type="radio" name="grp" value="g-mc"><svg class="i"><use href="#i-grass"/></svg>Minecraft</label>
+      <label><input type="radio" name="grp" value="g-games" checked><svg class="i"><use href="#i-gamepad"/></svg>Other games</label>
+      <label><input type="radio" name="grp" value="g-import"><svg class="i"><use href="#i-import"/></svg>Import</label>
+    </div>
+    <!-- Sources of the chosen group; the type radios drive everything else. -->
+    <div class="subseg">
+      <label data-g="g-mc"><input type="radio" name="type" value="modpack">Modpacks</label>
+      <label data-g="g-mc"><input type="radio" name="type" value="modrinth">Custom</label>
+      <label data-g="g-games"><input type="radio" name="type" value="thunderstore" checked>Thunderstore</label>
+      <label data-g="g-games"><input type="radio" name="type" value="curseforge">CurseForge</label>
+      <label data-g="g-games"><input type="radio" name="type" value="nexus">Nexus Mods</label>
+      <label data-g="g-games"><input type="radio" name="type" value="steam">Steam Workshop</label>
+      <label data-g="g-games"><input type="radio" name="type" value="modio">mod.io</label>
+      <label data-g="g-games"><input type="radio" name="type" value="gamebanana">GameBanana</label>
+      <label data-g="g-games"><input type="radio" name="type" value="terraria">Terraria</label>
+      <label data-g="g-import"><input type="radio" name="type" value="import">Import</label>
     </div>
     <div class="pick">
       <div class="srow"><div class="search"><svg class="i"><use href="#i-search"/></svg><input id="gameQ" type="search" autofocus placeholder="Search games" autocomplete="off"></div>

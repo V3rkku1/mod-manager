@@ -917,7 +917,10 @@ async function showGames() {
 }
 let gameTimer
 $('#gameQ').oninput = () => { clearTimeout(gameTimer); gameTimer = setTimeout(showGames, newType() === 'thunderstore' || newType() === 'curseforge' ? 0 : 350) }
-$('#newForm').onchange = e => { if (e.target.name === 'type' || e.target.matches('#mpVer, #mpLoader')) picked = null, packVers(), e.target.name === 'type' && ($('#gameQ').value = ''), showGames() }
+const grpOf = t => t === 'modpack' || t === 'modrinth' ? 'g-mc' : t === 'import' ? 'g-import' : 'g-games'
+$('#newForm').onchange = e => { if (e.target.name === 'grp') $(`.subseg [data-g=${e.target.value}] input`).checked = true
+  const src = e.target.name === 'type' || e.target.name === 'grp'
+  if (src || e.target.matches('#mpVer, #mpLoader')) picked = null, packVers(), src && ($('#gameQ').value = ''), showGames() }
 $('#games').onclick = e => {
   const b = e.target.closest('.game'); if (!b) return
   picked = $('#games').list.find(g => g.id === b.dataset.id)
@@ -936,7 +939,7 @@ async function packVers(id) {
 }
 async function openNew(mode = 'thunderstore') {
   $('#newForm').reset(); picked = null; $('#impPreview').hidden = true; packVers()
-  $(`[name=type][value=${mode}]`).checked = true
+  $(`[name=type][value=${mode}]`).checked = true; $(`[name=grp][value=${grpOf(mode)}]`).checked = true
   $('#newDlg').showModal(); showGames()
   if (!$('#vers').options.length) loadVersions()
 }
