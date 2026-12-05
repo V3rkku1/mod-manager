@@ -351,7 +351,7 @@ body.mc #deploy, body.steamgame #deploy, body.steamgame #foot .target { display:
 .pager button.on { background: var(--accent); color: #fff; }
 .pager span { color: var(--muted); padding: 0 4px; }
 .pager input { width: 80px; padding: 6px 8px; margin-left: 8px; }
-#chips:not(.open) { max-height: 40px; overflow: hidden; position: relative; padding-right: 90px; }
+#chips:not(.open) { max-height: 42px; /* 10px padding + one 32px chip row */ overflow: hidden; position: relative; padding-right: 90px; }
 #chips .more { position: absolute; right: 16px; top: 10px; background: var(--main); color: var(--accent); }
 #chips.open .more { position: static; }
 .mod .pick { width: 18px; height: 18px; flex: none; accent-color: var(--accent); cursor: pointer; padding: 0; }
