@@ -2017,11 +2017,11 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const p = load(pid), needed = new Set(p.mods.flatMap(m => m.deps || []))
       return p.mods.filter(m => m.auto && !needed.has(m.id)).map(m => ({ id: m.id, name: m.name }))
     },
-    // Same file written by two enabled mods, or Modrinth "incompatible" pairs.
+    // Same file written by two enabled mods, or Modrinth "incompatible" pairs. Deadlock VPKs aren't: Deploy renumbers them.
     conflicts: async pid => {
       const p = load(pid), on = p.mods.filter(m => !m.disabled), owner = {}, out = []
       for (const m of on) for (const f of m.files) (owner[f] ||= []).push(m)
-      for (const [file, ms] of Object.entries(owner)) if (ms.length > 1 && !/\/config\//i.test(`/${file}`) && !(presetOf(p)?.vpk && /\.vpk$/i.test(file))) out.push // Deadlock: Deploy renumbers VPKs({ type: 'file', file, mods: ms.map(m => m.name), ids: ms.map(m => m.id), winner: ms.at(-1).name })
+      for (const [file, ms] of Object.entries(owner)) if (ms.length > 1 && !/\/config\//i.test(`/${file}`) && !(presetOf(p)?.vpk && /\.vpk$/i.test(file))) out.push({ type: 'file', file, mods: ms.map(m => m.name), ids: ms.map(m => m.id), winner: ms.at(-1).name })
       for (const m of on) for (const bad of m.incompat || []) { const o = on.find(x => x.id === bad); if (o) out.push({ type: 'incompatible', mods: [m.name, o.name], pair: srcOf(p, m) === 'modrinth' && !m.pack ? [m.id, o.id] : undefined }) }
       // Required mods that are missing or switched off (deps recorded at install).
       const missing = [...new Set(on.flatMap(m => (m.deps || []).filter(d => !on.some(x => x.id === d))))]
