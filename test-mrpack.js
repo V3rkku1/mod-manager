@@ -77,6 +77,8 @@ const t0 = setTimeout; global.setTimeout = (f, ms, ...a) => t0(f, ms === 30e3 ? 
   assert.deepEqual([mp.icon, mp.banner], ['https://cdn.modrinth.com/icon.png', 'https://cdn.modrinth.com/f.png'], 'pack icon + featured banner')
   assert.equal(mp.name, 'Friends'); assert.deepEqual(mp.mc, { version: '1.21.1', loader: 'fabric', loaderVersion: '0.16.0' })
   assert.deepEqual(mp.mods.map(m => m.name).sort(), ['Friends configs', 'm'])
+  assert(mp.mods.find(m => m.name === 'm').pinned && !mp.mods.find(m => m.name === 'Friends configs').pinned, 'pack mods locked to the pack')
+  await core.updateMod(mp.id, mp.mods.find(m => m.name === 'm').id, { pinned: false })
   assert.equal(await core.modpackUpdate(mp.id), null, 'beta not offered to a release install')
   vers = [ver('V0', '8', 'release', '2025-12-01', 'p.mrpack'), ...vers.slice(1)]
   assert.equal(await core.modpackUpdate(mp.id), null, 'older version never offered')
@@ -87,6 +89,7 @@ const t0 = setTimeout; global.setTimeout = (f, ms, ...a) => t0(f, ms === 30e3 ? 
   assert.deepEqual(await core.modpackUpdate(mp.id), { version: '10', vid: 'V2', mc: '1.21.4', mcNow: '1.21.1', changelog: 'notes 10' })
   const up = await core.updateModpack(mp.id, 'V2')
   assert.deepEqual(up.mods.map(m => m.name).sort(), ['Friends configs', 'm', 'n'])
+  assert(up.mods.find(m => m.name === 'n').pinned && !up.mods.find(m => m.name === 'm').pinned, 'new pack mod locked, unpinned stays unpinned')
   assert.equal(up.mc.version, '1.21.4'); assert.equal(up.modpack.vid, 'V2'); assert.equal(await core.modpackUpdate(mp.id), null)
   assert.equal((await core.worldBackups(mp.id)).length, 1, 'world backed up before the Minecraft version changed')
 

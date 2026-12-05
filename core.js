@@ -510,6 +510,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     await splitPack(p, p.mods.at(-1))
     for (const m of p.mods) shareMod(p, m)
     for (const m of p.mods) if (before.get(m.id)?.disabled) m.disabled = true // mods you turned off stay off after an update
+    // Modrinth modpack profiles: the pack's mods come pinned, so only pack updates move them; one you unpinned stays unpinned.
+    for (const m of p.mods) if (before.has(m.id) ? before.get(m.id).pinned : p.modpack && m.fromPack && !/ configs$/.test(m.id)) m.pinned = true
     // What changed, for the toast: shown once, then stays as the profile's last pack update.
     const mods = p.mods.filter(m => !/ configs$/.test(m.id)), now = new Set(p.mods.map(m => m.id))
     p.packUpdate = { name: index.name, version: index.versionId, kept: keep.size - newer.length, newer,
