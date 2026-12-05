@@ -2865,13 +2865,28 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     },
     modpackVersions: async id => (await json(`${MR}/project/${q(id)}/version`)).map(v => ({ vid: v.id, name: v.version_number, type: v.version_type, mc: v.game_versions[0], loader: v.loaders[0], date: v.date_published })),
     // New instance from a Modrinth modpack (chosen version, else newest release); p.modpack remembers which pack and version, for pack updates.
+    // The profile (with the pack's icon and banner) is made at once; the pack downloads in the background, shown on its
+    // Play button (Cancel stops it). A failed or cancelled download removes the half-made profile.
     installModpack: async (id, name, vid) => {
       const [v, proj] = await Promise.all([vid ? json(`${MR}/version/${q(vid)}`) : packLatest(id), json(`${MR}/project/${q(id)}`).catch(() => ({}))])
-      const f = packFile(v), r = await packInstance(unzipSync(await lib.bytes(f.url)), f.filename, name)
-      // The pack's own icon, and its featured screenshot as the header banner.
-      const banner = (proj.gallery || []).find(g => g.featured)?.url || proj.gallery?.[0]?.url
-      r.profile = save({ ...r.profile, modpack: packRef(id, v), ...(proj.icon_url ? { icon: proj.icon_url } : {}), ...(banner ? { banner } : {}) })
-      return r
+      const f = packFile(v), banner = (proj.gallery || []).find(g => g.featured)?.url || proj.gallery?.[0]?.url
+      const p = save({ ...create({ name: name || proj.title || 'Modpack', type: 'modrinth', mc: { version: v.game_versions[0], loader: v.loaders[0] } }),
+        modpack: packRef(id, v), ...(proj.icon_url ? { icon: proj.icon_url } : {}), ...(banner ? { banner } : {}) })
+      const me = running[p.id] = { preparing: true }, status = text => emit('status', { pid: p.id, text }) // Play waits; Cancel = stop
+      status('Downloading modpack…')
+      me.done = (async () => {
+        try {
+          const zip = unzipSync(await lib.bytes(f.url))
+          if (me.stopped) throw new Error('Stopped')
+          const np = await applyPack(Object.assign(load(p.id), { __status: status, __stopped: () => me.stopped }), zip, f.filename)
+          delete np.__status; delete np.__stopped
+          emit('profile', save(np)); emit('toast', { pid: p.id, text: `${np.name} is ready to play` })
+        } catch (e) {
+          fs.rmSync(dir(p.id), { recursive: true, force: true })
+          emit('profileGone', { id: p.id }); emit('toast', { error: !me.stopped, text: me.stopped ? `Cancelled ${p.name}` : `${p.name}: ${e.message}` })
+        } finally { delete running[p.id]; status(null) }
+      })()
+      return { profile: p, failed: [], downloading: true }
     },
     modpackUpdate: async pid => packNewer(load(pid)),
     // Same path as dropping a newer .mrpack: unchanged files kept, dropped mods removed, your own mods and switched-off ones stay.

@@ -23,7 +23,9 @@ const pack = (version, names, cfg, mc = '1.21.1') => zipSync({
   'overrides/config/a.txt': strToU8(cfg),
 })
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mrp'))
-const core = require('./core')(path.join(tmp, 'profiles'), { emit: () => {} })
+const events = [], core = require('./core')(path.join(tmp, 'profiles'), { emit: (e, d) => events.push([e, d]) })
+// Modpack installs finish in the background: wait for the profile's 'profile' (done) or 'profileGone' (failed/cancelled) event.
+const finished = id => new Promise(r => { const t = setInterval(() => { const ev = events.find(([e, d]) => (e === 'profile' || e === 'profileGone') && d.id === id); if (ev) clearInterval(t), r(ev) }, 5) })
 const t0 = setTimeout; global.setTimeout = (f, ms, ...a) => t0(f, ms === 30e3 ? 50 : ms, ...a) // speed up stall timeout
 ;(async () => {
   const f1 = path.join(tmp, 'pack.mrpack'); fs.writeFileSync(f1, pack('1', ['a.jar', 'b.jar', 'slow.jar'], 'v1'))
@@ -54,7 +56,7 @@ const t0 = setTimeout; global.setTimeout = (f, ms, ...a) => t0(f, ms === 30e3 ? 
     url = String(url); seen.push(url)
     if (url.includes('/search?')) return Response.json({ hits: [{ project_id: 'PACKID01', title: 'Pack', icon_url: 'https://x/i.png', description: 'd', downloads: 5, versions: ['1.20.1', '1.21.1'], categories: ['fabric', 'adventure'] }] })
     if (url.endsWith('/project/PACKID01/version')) return Response.json(vers)
-    if (url.endsWith('/project/PACKID01')) return Response.json({ icon_url: 'https://cdn.modrinth.com/icon.png', gallery: [{ url: 'https://cdn.modrinth.com/a.png' }, { url: 'https://cdn.modrinth.com/f.png', featured: true }] })
+    if (url.endsWith('/project/PACKID01')) return Response.json({ title: 'Friends', icon_url: 'https://cdn.modrinth.com/icon.png', gallery: [{ url: 'https://cdn.modrinth.com/a.png' }, { url: 'https://cdn.modrinth.com/f.png', featured: true }] })
     const v = url.match(/\/version\/(\w+)$/); if (v) return Response.json(vers.find(x => x.id === v[1]))
     if (url.endsWith('/version_files')) return Response.json({})
     const f = url.match(/cdn\.modrinth\.com\/(.+)$/)?.[1]
@@ -66,7 +68,11 @@ const t0 = setTimeout; global.setTimeout = (f, ms, ...a) => t0(f, ms === 30e3 ? 
   assert(!seen[0].includes('versions%3A'), 'no Minecraft version filter')
   await core.modpacks('', { version: '1.20.1', loader: 'fabric' }); assert(seen.at(-1).includes(encodeURIComponent('"versions:1.20.1"')) && seen.at(-1).includes(encodeURIComponent('"categories:fabric"')), 'filters')
   assert.deepEqual((await core.modpackVersions('PACKID01')).map(v => v.vid), ['B0', 'V1'])
-  const mp = (await core.installModpack('PACKID01', '')).profile
+  const first = await core.installModpack('PACKID01', '')
+  assert(first.downloading && first.profile.icon && !first.profile.mods.length, 'profile made at once, mods still downloading')
+  assert.equal((await finished(first.profile.id))[0], 'profile')
+  assert(events.some(([e, d]) => e === 'status' && d.pid === first.profile.id && /^Downloading mods \d+\/\d+$/.test(d.text)), 'progress on the Play button')
+  const mp = await core.getProfile(first.profile.id)
   assert.equal(mp.modpack.vid, 'V1', 'newest release, not the newer beta')
   assert.deepEqual([mp.icon, mp.banner], ['https://cdn.modrinth.com/icon.png', 'https://cdn.modrinth.com/f.png'], 'pack icon + featured banner')
   assert.equal(mp.name, 'Friends'); assert.deepEqual(mp.mc, { version: '1.21.1', loader: 'fabric', loaderVersion: '0.16.0' })
@@ -83,6 +89,10 @@ const t0 = setTimeout; global.setTimeout = (f, ms, ...a) => t0(f, ms === 30e3 ? 
   assert.deepEqual(up.mods.map(m => m.name).sort(), ['Friends configs', 'm', 'n'])
   assert.equal(up.mc.version, '1.21.4'); assert.equal(up.modpack.vid, 'V2'); assert.equal(await core.modpackUpdate(mp.id), null)
   assert.equal((await core.worldBackups(mp.id)).length, 1, 'world backed up before the Minecraft version changed')
+
+  // Cancelled modpack download: Stop removes the half-made profile.
+  const c = (await core.installModpack('PACKID01', 'Cancel me')).profile; core.stop(c.id)
+  assert.equal((await finished(c.id))[0], 'profileGone'); assert(!(await core.listProfiles()).some(p => p.id === c.id), 'cancelled profile removed')
 
   // Failed import leaves no half-made profile.
   global.fetch = async () => { throw new TypeError('offline') }

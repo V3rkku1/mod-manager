@@ -1020,6 +1020,7 @@ async function addTemplate(pid, t, loader) {
 async function created(res) {
   $('#newDlg').close(); tab = res.profile ? 'installed' : 'browse'; $('#q').value = ''
   if (res.failed?.length) toast(`Imported, but ${res.failed.length} failed: ${res.failed.join('; ')}`, true)
+  else if (res.downloading) toast('Downloading the modpack: its progress is on the Play button')
   else if (res.profile) toast(`Imported ${res.profile.mods.length} mods${res.profile.extra?.length ? ` + ${res.profile.extra.length} configs` : ''}`)
   const p = res.profile || res
   await refresh(p.id)
@@ -1133,6 +1134,7 @@ window.onEvent?.((e, d) => {
   if (e === 'group' && d.changes.length) api.getProfile(d.pid).then(p => { if (p) groupResult({ profile: p, changes: d.changes }, true) }).catch(() => {})
   if (e === 'toast') toast(d.text, d.error, d.updates && cur?.id === d.pid && { label: 'Check updates', fn: async () => { tab = 'installed'; await render(); checkUpdates() } })
   if (e === 'steamLogin' && $('#steamDlg').open) { steamDlgClose(); toast('Connected to Steam') }
+  if (e === 'profileGone') refresh(cur?.id === d.id ? null : cur?.id) // a modpack download that failed or was cancelled
   if (e === 'profile') { setProfile(d); if (cur?.id === d.id && tab === 'installed') render() } // the Workshop window's button shows progress
   if (e === 'appUpdate') appUpdateProgress(d)
   if (e === 'sstatus') loadServers()

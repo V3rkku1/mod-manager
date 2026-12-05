@@ -34,10 +34,14 @@ module.exports = ({ files, settings, fromStore = () => false }) => {
     // 8 downloads at a time; one pack-wide progress row, since most mods are too small to show their own.
     const queue = [...todo], start = Date.now(), id = `pack-${start}`, name = meta.name || index.name
     let done = 0, got = 0
-    const tick = end => progress.hook?.({ id, name: `${name}: ${done}/${todo.length} files`, got: done, total: todo.length, speed: got / ((Date.now() - start) / 1000 || 1), done: end })
+    const tick = end => {
+      progress.hook?.({ id, name: `${name}: ${done}/${todo.length} files`, got: done, total: todo.length, speed: got / ((Date.now() - start) / 1000 || 1), done: end })
+      p.__status?.(`Downloading mods ${done}/${todo.length}`) // new modpack profile: progress on its Play button
+    }
     try {
       await Promise.all(Array.from({ length: 8 }, async () => {
         for (let f; (f = queue.shift());) {
+          if (p.__stopped?.()) throw new Error('Stopped')
           const url = f.downloads.find(u => PACK_HOSTS.test(u))
           if (!url) throw new Error(`Modpack file from untrusted host: ${f.path}`)
           // Checked against the pack's sha1: a cut-off or wrong file is fetched once more, then the import fails instead of a broken jar.
