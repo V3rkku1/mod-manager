@@ -910,15 +910,14 @@ async function showGames() {
   }
   if (local) list = list.filter(g => g.name.toLowerCase().includes(text.toLowerCase()))
   $('#games').innerHTML = list.map(g => t === 'modpack'
-    ? `<button type="button" class="game pack ${g.id === picked?.id ? 'on' : ''}" data-id="${esc(g.id)}" title="${esc(g.desc)}"><img src="${esc(g.icon || '')}" alt="" loading="lazy"><div><b>${esc(g.name)}</b><small>${esc(g.desc)}</small>
-      <small>${esc([g.loaders.join(', '), g.mc && `Minecraft ${g.mc}`].filter(Boolean).join(' · '))} · ${ic('download', 'i sm')} ${fmt(g.downloads)}</small></div></button>`
+    ? `<button type="button" class="game pack ${g.id === picked?.id ? 'on' : ''}" data-id="${esc(g.id)}" title="${esc(g.desc)}"><img src="${esc(g.icon || '')}" alt="" loading="lazy"><div><b>${esc(g.name)}</b><small>${esc([g.loaders.join(', '), g.mc, `${fmt(g.downloads)} downloads`].filter(Boolean).join(' · '))}</small></div></button>`
     : `<button type="button" class="game ${g.wide ? 'wide' : ''} ${g.id === picked?.id ? 'on' : ''}" data-id="${esc(g.id)}"><img src="${esc(g.cover || g.icon)}" alt="" loading="lazy"><span>${esc(g.name)}</span></button>`
   ).join('') || `<p class="muted">${t === 'steam' && !text ? 'Type a game name to search Steam' : 'No games found'}</p>`
   $('#games').list = list
 }
 let gameTimer
 $('#gameQ').oninput = () => { clearTimeout(gameTimer); gameTimer = setTimeout(showGames, newType() === 'thunderstore' || newType() === 'curseforge' ? 0 : 350) }
-$('#newForm').onchange = e => { if (e.target.name === 'type' || e.target.closest('.mp.row')) picked = null, packVers(), e.target.name === 'type' && ($('#gameQ').value = ''), showGames() }
+$('#newForm').onchange = e => { if (e.target.name === 'type' || e.target.matches('#mpVer, #mpLoader')) picked = null, packVers(), e.target.name === 'type' && ($('#gameQ').value = ''), showGames() }
 $('#games').onclick = e => {
   const b = e.target.closest('.game'); if (!b) return
   picked = $('#games').list.find(g => g.id === b.dataset.id)
@@ -927,7 +926,7 @@ $('#games').onclick = e => {
 }
 // Pack versions of the picked modpack; newest release (matching the filters) preselected.
 async function packVers(id) {
-  const sel = $('#packVer'); sel.disabled = true
+  const sel = $('#packVer'); sel.disabled = true; $('#packVerL').classList.toggle('off', !id) // shown once a pack is picked
   sel.innerHTML = `<option value="">${id ? 'Loading versions…' : 'Pick a modpack'}</option>`; if (!id) return
   const vs = await run(() => api.modpackVersions(id)); if (picked?.id !== id || !vs) return
   const want = v => (!$('#mpVer').value || v.mc === $('#mpVer').value) && (!$('#mpLoader').value || v.loader === $('#mpLoader').value)
@@ -1494,7 +1493,7 @@ $('[data-copy-login]').onclick = () => navigator.clipboard.writeText($('#loginCo
 // Minecraft versions (+ snapshots)
 async function loadVersions() {
   $('#vers').innerHTML = ((await run(() => api.mcVersions($('#snapshots').checked))) || []).map(v => `<option>${esc(v)}</option>`).join('')
-  $('#mpVer').innerHTML = '<option value="">Any</option>' + $('#vers').innerHTML
+  $('#mpVer').innerHTML = '<option value="">Any version</option>' + $('#vers').innerHTML
 }
 $('#snapshots').onchange = loadVersions
 
