@@ -1860,7 +1860,9 @@ $('#list').addEventListener('change', async e => {
 // Server memory hint: how much is left for Windows (and the game, if you play on this PC too).
 const memHint = (mb, ram) => { const left = (ram - mb) / 1024
   return mb > ram * 0.75 ? `<span class="warnc">Leaves only ${left.toFixed(1)} GB for Windows and the game. 2–4 GB is enough for most servers.</span>` : `Leaves ${left.toFixed(1)} GB for Windows${ram < 12e3 ? ' and the game' : ''}. 2–4 GB is enough for most servers, 6+ for big modpacks.` }
-const KINDS = { profile: 'This profile (mods)', paper: 'Paper (plugins)', purpur: 'Purpur (plugins)', bedrock: 'Bedrock Dedicated Server' }
+const KINDS = { profile: 'This profile (mods)', pack: 'Server pack (zip)', paper: 'Paper (plugins)', purpur: 'Purpur (plugins)', bedrock: 'Bedrock Dedicated Server' }
+// The modpack's own server files (a zip from its website): pick it, the app unpacks and starts it.
+const packRow = () => `<div class="setrow"><div><b>Server pack</b><small>${cur.server?.pack ? esc(cur.server.pack) : "The zip from the modpack's website (download it first)"}</small></div><button type="button" id="srvPack" class="${cur.server?.pack ? '' : 'primary'}">${ic('folder')} ${cur.server?.pack ? 'Replace…' : 'Choose zip…'}</button></div>`
 // Minecraft § color codes -> spans (MOTD preview).
 const MC_COLORS = '000000,0000AA,00AA00,00AAAA,AA0000,AA00AA,FFAA00,AAAAAA,555555,5555FF,55FF55,55FFFF,FF5555,FF55FF,FFFF55,FFFFFF'.split(',')
 const motdHtml = s => { const br = t => esc(t).replace(/\\n/g, '<br>'); return String(s).split(/[§&]([0-9a-fk-or])/i).map((part, i, a) => i % 2 ? '' : i ? `<span class="c${a[i - 1].toLowerCase()}">${br(part)}</span>` : br(part)).join('') }
@@ -1880,7 +1882,7 @@ async function showServer() {
       <div class="sic">${s.icon ? `<img src="${s.icon}" alt="">` : ic('server')}</div>
       <div class="sinfo"><div class="stitle"><b>${esc(cur.name)}</b><span class="pill"><span class="dot ${s.online ? 'on' : s.running ? 'mid' : ''}"></span>${state}</span></div>
         <small class="muted">${esc(KINDS[kind])}${kind === 'profile' ? ` · ${esc(cur.mc.loader)} ${esc(cur.mc.version)}` : ''}${s.online ? ` · ${s.players.length} player${s.players.length === 1 ? '' : 's'} · up ${uptime}` : ''}</small></div>
-      <button class="icon" data-srvdir="server" title="Open server files">${ic('folder')}</button>
+      <button class="icon" data-srvdir="${kind === 'bedrock' ? 'server-bedrock' : kind === 'pack' ? 'server-pack' : 'server'}" title="Open server files">${ic('folder')}</button>
       ${s.running ? `<button id="srvRestart">${ic('refresh')} Restart</button><button id="srvStop" class="danger">${ic('stop')} Stop</button>` : `<button id="srvStart" class="primary">${ic('play')} Start server</button>`}</div>
     ${!s.running && sy.lock && !sy.lock.mine ? `<div class="banner">${ic('globe')}<div><b>${esc(sy.lock.host.split('@')[0])} is hosting this world now</b><p>${sy.lock.address ? `Address: <code>${esc(sy.lock.address)}</code>` : 'Waiting for their public address…'}</p></div>${sy.lock.address ? `<button class="primary" data-joinhost="${esc(sy.lock.address)}">${ic('play')} Join</button>` : ''}</div>` : ''}
     ${!s.running && sy.dir && sy.meta && !sy.lock ? `<div class="banner">${ic('refresh')}<div><b>Shared world v${sy.meta.version}</b><p>Last saved by ${esc(String(sy.meta.by).split('@')[0])} · ${new Date(sy.meta.savedAt).toLocaleString()}${sy.meta.version > sy.local ? ' · newer than yours, downloads when you start' : ''}</p></div></div>` : ''}
@@ -1898,10 +1900,11 @@ async function showServer() {
   // First time: one setup screen (type, memory, who can join, EULA) instead of tabs, so Start works on the first click.
   if (!o.eula && !s.running) {
     $('.stabs').hidden = true
-    const kinds = { profile: [`Your mods`, `${cur.mods.filter(m => !m.disabled).length} mods · ${esc(cur.mc.loader)} ${esc(cur.mc.version)}`], paper: ['Paper', 'Plugins, fastest for plain Minecraft'], purpur: ['Purpur', 'Paper with more options'], bedrock: ['Bedrock', 'Phones, consoles, Windows edition'] }
+    const kinds = { profile: [`Your mods`, `${cur.mods.filter(m => !m.disabled).length} mods · ${esc(cur.mc.loader)} ${esc(cur.mc.version)}`], pack: ['Server pack', "A modpack's own server zip"], paper: ['Paper', 'Plugins, fastest for plain Minecraft'], purpur: ['Purpur', 'Paper with more options'], bedrock: ['Bedrock', 'Phones, consoles, Windows edition'] }
     pane.innerHTML = `<form id="srvForm" class="srvopts srvsetup"><div class="hero"><h3>Host ${esc(cur.name)} for your friends</h3><p class="muted">Runs on this PC. After it starts, press <b>Get public address</b> and send it to friends: no router setup needed.</p></div>
       <h4>1 · What to run</h4><div class="kinds">${Object.entries(kinds).filter(([k]) => !['vanilla', 'horizon'].includes(cur.mc.loader) || k !== 'profile').map(([k, [t, d]]) => `<label class="kindcard"><input type="radio" name="kind" value="${k}" ${kind === k ? 'checked' : ''}><b>${t}</b><small>${d}</small></label>`).join('')}</div>
       <h4>2 · Settings</h4><div class="setcard">
+        ${kind === 'pack' ? packRow() : ''}
         ${kind === 'bedrock' ? '' : `<div class="setrow"><div><b>Memory <span id="memOut" class="muted">${(o.maxMem / 1024).toFixed(1)} GB</span></b><small id="memHint">${memHint(o.maxMem, s.ram)}</small></div><input name="maxMem" type="range" min="1024" max="${Math.max(2048, s.ram - 1024)}" step="512" value="${+o.maxMem}" id="memRange" data-ram="${s.ram}"></div>`}
         <label class="setrow"><div><b>Only real Minecraft accounts</b><small>Recommended. Turn off only for offline / cracked players</small></div><input type="checkbox" class="switch" name="online" ${o.online ? 'checked' : ''}></label>
         ${kind === 'bedrock' ? '' : `<label class="setrow"><div><b>Bedrock players too</b><small>Friends on phones and consoles can join</small></div><input type="checkbox" class="switch" name="geyser" ${o.geyser ? 'checked' : ''}></label>`}
@@ -1977,6 +1980,7 @@ async function showServer() {
         <h4>Startup</h4><div class="setcard">
           ${row('Server type', 'What runs: your mods, plugins, or Bedrock', `<select name="kind" id="srvKind" ${s.running ? 'disabled' : ''}>${Object.entries(KINDS).map(([k, l]) => `<option value="${k}" ${kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}
           ${bedrock ? '' : row(`Memory <span id="memOut" class="muted">${(o.maxMem / 1024).toFixed(1)} GB</span>`, `<span id="memHint">${memHint(o.maxMem, ram)}</span>`, `<input name="maxMem" type="range" min="1024" max="${Math.max(2048, ram - 1024)}" step="512" value="${+o.maxMem}" id="memRange" data-ram="${ram}">`)}
+          ${kind === 'pack' ? packRow() : ''}
           ${row('Port', 'Change it only if another program uses this one', `<input name="port" type="number" class="num" min="1024" max="65535" value="${+o.port}">`)}
           ${kind === 'profile' && !['vanilla', 'horizon'].includes(cur.mc.loader) ? row(`${esc(cur.mc.loader)} loader`, 'Newest loader for this Minecraft version', `<button type="button" id="srvLoader">${ic('up')} Update${cur.mods.some(m => m.id === 'P7dR8mSH') ? ' + Fabric API' : ''}</button>`) : ''}
         </div>
@@ -2118,6 +2122,12 @@ $('#list').addEventListener('click', async e => {
   if (t.id === 'syncOff' && confirm('Stop syncing this server\'s world? Files in the shared folder stay.')) { await run(() => api.setSyncDir(id, null)); return showServer() }
   if (t.id === 'syncUp') { t.disabled = true; const v = await run(() => api.syncNow(id)); if (v) toast(`Uploaded world v${v}`); return showServer() }
   if (t.id === 'syncDown') { t.disabled = true; if (await run(() => api.syncPull(id))) toast('Downloaded the latest shared world'); return showServer() }
+  if (t.id === 'srvPack') {
+    const file = await api.openFile(['zip']); if (!file) return
+    t.disabled = true; toast('Unpacking the server pack…')
+    const sv = await run(() => api.importServerPack(cur.id, file)); if (sv) setProfile({ ...cur, server: sv }), toast('Server pack ready')
+    return showServer()
+  }
   if (t.id === 'srvLoader') {
     if (!confirm('Update the mod loader to the newest version? Make a backup first if this world matters.')) return
     const r = await run(() => api.updateLoader(id)); if (r) toast(`Loader ${r.from || 'auto'} → ${r.to}`), refresh(); return

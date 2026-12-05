@@ -250,6 +250,7 @@ module.exports = base => {
       await download(v.downloads.server.url, path.join(dir, 'server.jar'), v.downloads.server.sha1)
       return { java, args: ['-jar', 'server.jar', 'nogui'] }
     }
+    if (loader === 'pack') return packServer(dir, java, v, log)
     if (loader === 'paper' || loader === 'purpur') {
       const url = loader === 'paper' ? (await json(`https://fill.papermc.io/v3/projects/paper/versions/${mc}/builds/latest`)).downloads['server:default'].url
         : `https://api.purpurmc.org/v2/purpur/${mc}/latest/download`
@@ -279,6 +280,33 @@ module.exports = base => {
     const af = argsFile()
     if (!af) throw new Error(`${loader} server files not found after install`)
     return { java, args: [`@libraries/${af}`, 'nogui'] }
+  }
+
+  // A modpack's own server pack, already unpacked in dir: start what it ships with our Java, not its start script
+  // (scripts need Java on PATH and leave orphan processes on Windows). Forge/NeoForge args file (installer run once if needed), Fabric/Quilt launcher, else the jar.
+  async function packServer(dir, java, v, log) {
+    const argsFile = () => walk(path.join(dir, 'libraries')).filter(f => /(net\/minecraftforge\/forge|net\/neoforged\/neoforge)\/.*\/(win|unix)_args\.txt$/.test(f) && f.includes(process.platform === 'win32' ? 'win_args' : 'unix_args')).sort().pop()
+    const jars = () => fs.readdirSync(dir).filter(f => /\.jar$/i.test(f))
+    const installer = jars().find(f => /installer.*\.jar$/i.test(f))
+    if (!argsFile() && installer && /forge/i.test(installer)) {
+      log?.(`Installing the pack's server (${installer})…`)
+      await new Promise((ok, fail) => {
+        const p = spawn(java, ['-jar', installer, '--installServer'], { cwd: dir })
+        p.stdout.on('data', d => log?.(String(d).trimEnd())); p.stderr.on('data', d => log?.(String(d).trimEnd()))
+        p.on('exit', c => c === 0 ? ok() : fail(new Error(`${installer} failed (exit ${c})`)))
+      })
+    }
+    const af = argsFile()
+    if (af) return { java, args: [`@libraries/${af}`, 'nogui'] }
+    const launcher = jars().find(f => /^(fabric|quilt)-server.*\.jar$/i.test(f))
+    if (launcher) {
+      // Older Fabric launchers need the vanilla server.jar next to them.
+      if (!fs.existsSync(path.join(dir, 'server.jar'))) await download(v.downloads.server.url, path.join(dir, 'server.jar'), v.downloads.server.sha1)
+      return { java, args: ['-jar', launcher, 'nogui'] }
+    }
+    const jar = jars().find(f => /^(forge|server|minecraft_server).*\.jar$/i.test(f) && !/installer/i.test(f)) || (jars().length === 1 && jars()[0])
+    if (!jar) throw new Error("No server jar found in this server pack. Check the pack's README: it may need its start script once.")
+    return { java, args: ['-jar', jar, 'nogui'] }
   }
 
   return { prepareServer, versions, latestLoader, installLoader, prepare, launch, command, runtime, mavenPath, allowed }

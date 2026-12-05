@@ -1140,7 +1140,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const GEYSER = { fabric: ['geyser', 'floodgate'], neoforge: ['geyser', 'floodgate'], paper: ['geyser', 'floodgate'], purpur: ['geyser', 'floodgate'] }
   const PLUGIN_LOADERS = ['paper', 'purpur', 'spigot', 'bukkit']
   const kindOf = p => p.server?.kind || 'profile'
-  const sdirOf = (pid, kind = kindOf(load(pid))) => path.join(dir(pid), kind === 'bedrock' ? 'server-bedrock' : 'server')
+  const sdirOf = (pid, kind = kindOf(load(pid))) => path.join(dir(pid), kind === 'bedrock' ? 'server-bedrock' : kind === 'pack' ? 'server-pack' : 'server')
   const worldDirs = (pid, kind) => {
     const level = readProps(path.join(sdirOf(pid, kind), 'server.properties'))['level-name'] || (kind === 'bedrock' ? 'Bedrock level' : 'world')
     return kind === 'bedrock' ? [`worlds/${level}`] : [level, `${level}_nether`, `${level}_the_end`]
@@ -1236,6 +1236,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       log('Preparing server files…')
       let plan
       if (kind === 'bedrock') plan = await prepareBedrock(sdir, log)
+      else if (kind === 'pack' && !p.server?.pack) throw new Error('Choose the server pack zip first (Server → Settings)')
       else plan = await mcl.prepareServer({ mc: p.mc.version, loader: kind !== 'profile' ? kind : p.mc.loader === 'horizon' ? 'vanilla' : p.mc.loader, loaderVersion: kind === 'profile' ? p.mc.loaderVersion : null, dir: sdir, log })
       const loader = kind === 'profile' ? p.mc.loader : kind
       if (kind === 'profile') {
@@ -2252,9 +2253,23 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const s = servers[pid]; if (!s?.child) throw new Error('Server is not running')
       s.restart = true; s.stopping = true; s.child.stdin.write('stop\n'); return true
     },
+    // A modpack's server pack zip (e.g. from the pack's website): unpacked into its own server folder. The world and
+    // server.properties stay on re-import; the old mods folder goes, so mods the new version dropped don't linger.
+    // shortcut: unzips in memory (packs are a few hundred MB), stream it if packs get much bigger.
+    importServerPack: (pid, file) => {
+      if (servers[pid]) throw new Error('Stop the server first')
+      const files = Object.entries(unzipSync(fs.readFileSync(file))).filter(([f]) => !f.endsWith('/'))
+      if (!files.length) throw new Error('That zip is empty')
+      // Many packs wrap everything in one top folder.
+      const top = files[0][0].split('/')[0] + '/', strip = files.every(([f]) => f.startsWith(top)) ? top.length : 0
+      const sdir = sdirOf(pid, 'pack'), keep = ['server.properties']
+      fs.rmSync(path.join(sdir, 'mods'), { recursive: true, force: true })
+      for (const [f, d] of files) { const rel = f.slice(strip); if (rel && !(keep.includes(rel) && fs.existsSync(path.join(sdir, rel)))) write(sdir, rel, d) }
+      const p = load(pid); return save({ ...p, server: { ...p.server, pack: path.basename(file) } }).server
+    },
     setServerOpts: (pid, o = {}) => { const p = load(pid); return save({ ...p, server: { ...p.server, ...srvOpts(o) } }).server },
     setServerKind: (pid, kind) => {
-      if (!['profile', 'paper', 'purpur', 'bedrock'].includes(kind)) throw new Error('Unknown server type')
+      if (!['profile', 'paper', 'purpur', 'bedrock', 'pack'].includes(kind)) throw new Error('Unknown server type')
       if (servers[pid]) throw new Error('Stop the server first')
       const p = load(pid); return save({ ...p, server: { ...p.server, kind, port: kind === 'bedrock' ? 19132 : (p.server?.port === 19132 ? 25565 : p.server?.port) } }).server
     },
