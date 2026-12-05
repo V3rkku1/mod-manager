@@ -39,7 +39,15 @@ async function refresh(id, list = api.listProfiles()) {
   render()
 }
 
-const avatar = p => p.icon ? `<img src="${esc(p.icon)}" alt="">` : p.type === 'modrinth' ? ic('grass', '') : esc(p.name.slice(0, 2).toUpperCase())
+// Minecraft profiles without a picture: a mirrored pixel pattern and color from the profile id, so each one looks different.
+const blocky = id => {
+  let h = 2166136261; for (const c of id) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
+  h = Math.imul(h ^ h >>> 16, 0x85ebca6b); h = Math.imul(h ^ h >>> 13, 0xc2b2ae35); h ^= h >>> 16 // ids made the same second differ only at the end
+  const hue = (h >>> 16) % 360, d = []
+  for (let y = 0; y < 5; y++) for (let x = 0; x < 3; x++) if (h >>> (y * 3 + x) & 1) d.push(`M${x} ${y}h1v1h-1z`, x < 2 ? `M${4 - x} ${y}h1v1h-1z` : '')
+  return `<svg viewBox="-1 -1 7 7" shape-rendering="crispEdges" style="background:hsl(${hue} 40% 20%)"><path fill="hsl(${hue} 65% 60%)" d="${d.join('')}"/></svg>`
+}
+const avatar = p => p.icon ? `<img src="${esc(p.icon)}" alt="">` : p.type === 'modrinth' ? blocky(p.id) : esc(p.name.slice(0, 2).toUpperCase())
 const hours = s => s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m` : `${Math.floor(s / 60)}m`
 const ago = t => { const m = (Date.now() - t) / 60e3; return m < 60 ? 'just now' : m < 1440 ? `${Math.round(m / 60)}h ago` : m < 2 * 1440 ? 'yesterday' : `${Math.round(m / 1440)}d ago` }
 const meta = p => (p.type === 'modrinth' ? `Minecraft ${p.mc.version} · ${p.mc.loader}` : `${p.gameName || p.game} · ${SRC[p.type]}`) + (p.playtime ? ` · ${hours(p.playtime)} played` : '') + (p.lastPlayed ? ` · last ${ago(p.lastPlayed)}` : '')

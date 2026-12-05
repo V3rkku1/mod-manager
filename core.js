@@ -2829,8 +2829,11 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     modpackVersions: async id => (await json(`${MR}/project/${q(id)}/version`)).map(v => ({ vid: v.id, name: v.version_number, type: v.version_type, mc: v.game_versions[0], loader: v.loaders[0], date: v.date_published })),
     // New instance from a Modrinth modpack (chosen version, else newest release); p.modpack remembers which pack and version, for pack updates.
     installModpack: async (id, name, vid) => {
-      const v = vid ? await json(`${MR}/version/${q(vid)}`) : await packLatest(id), f = packFile(v), r = await packInstance(unzipSync(await lib.bytes(f.url)), f.filename, name)
-      r.profile = save({ ...r.profile, modpack: packRef(id, v) })
+      const [v, proj] = await Promise.all([vid ? json(`${MR}/version/${q(vid)}`) : packLatest(id), json(`${MR}/project/${q(id)}`).catch(() => ({}))])
+      const f = packFile(v), r = await packInstance(unzipSync(await lib.bytes(f.url)), f.filename, name)
+      // The pack's own icon, and its featured screenshot as the header banner.
+      const banner = (proj.gallery || []).find(g => g.featured)?.url || proj.gallery?.[0]?.url
+      r.profile = save({ ...r.profile, modpack: packRef(id, v), ...(proj.icon_url ? { icon: proj.icon_url } : {}), ...(banner ? { banner } : {}) })
       return r
     },
     modpackUpdate: async pid => packNewer(load(pid)),

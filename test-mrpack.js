@@ -54,6 +54,7 @@ const t0 = setTimeout; global.setTimeout = (f, ms, ...a) => t0(f, ms === 30e3 ? 
     url = String(url); seen.push(url)
     if (url.includes('/search?')) return Response.json({ hits: [{ project_id: 'PACKID01', title: 'Pack', icon_url: 'https://x/i.png', description: 'd', downloads: 5, versions: ['1.20.1', '1.21.1'], categories: ['fabric', 'adventure'] }] })
     if (url.endsWith('/project/PACKID01/version')) return Response.json(vers)
+    if (url.endsWith('/project/PACKID01')) return Response.json({ icon_url: 'https://cdn.modrinth.com/icon.png', gallery: [{ url: 'https://cdn.modrinth.com/a.png' }, { url: 'https://cdn.modrinth.com/f.png', featured: true }] })
     const v = url.match(/\/version\/(\w+)$/); if (v) return Response.json(vers.find(x => x.id === v[1]))
     if (url.endsWith('/version_files')) return Response.json({})
     const f = url.match(/cdn\.modrinth\.com\/(.+)$/)?.[1]
@@ -67,6 +68,7 @@ const t0 = setTimeout; global.setTimeout = (f, ms, ...a) => t0(f, ms === 30e3 ? 
   assert.deepEqual((await core.modpackVersions('PACKID01')).map(v => v.vid), ['B0', 'V1'])
   const mp = (await core.installModpack('PACKID01', '')).profile
   assert.equal(mp.modpack.vid, 'V1', 'newest release, not the newer beta')
+  assert.deepEqual([mp.icon, mp.banner], ['https://cdn.modrinth.com/icon.png', 'https://cdn.modrinth.com/f.png'], 'pack icon + featured banner')
   assert.equal(mp.name, 'Friends'); assert.deepEqual(mp.mc, { version: '1.21.1', loader: 'fabric', loaderVersion: '0.16.0' })
   assert.deepEqual(mp.mods.map(m => m.name).sort(), ['Friends configs', 'm'])
   assert.equal(await core.modpackUpdate(mp.id), null, 'beta not offered to a release install')
