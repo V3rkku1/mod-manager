@@ -57,7 +57,7 @@ module.exports = dataDir => {
     // Makes sure a tunnel named `name` points at localPort; returns its public address once allocated.
     tunnel: async (secret, { name, localPort, kind = 'java' }) => {
       const run = await call('/agents/rundata', {}, secret)
-      const type = { java: ['minecraft-java', 'tcp'], bedrock: ['minecraft-bedrock', 'udp'], udp: [null, 'udp'] }[kind]
+      const type = { java: ['minecraft-java', 'tcp'], bedrock: ['minecraft-bedrock', 'udp'], udp: [null, 'udp'], both: [null, 'both'] }[kind]
       let list = (await call('/tunnels/list', { tunnel_id: null, agent_id: null }, secret)).tunnels
       let t = list.find(t => t.name === name)
       if (t && (t.origin?.data?.local_port !== localPort || t.origin?.data?.agent_id !== run.agent_id)) {

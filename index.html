@@ -389,6 +389,14 @@
   <div id="detail"></div>
 </dialog>
 
+<dialog id="fivemDlg"><button type="button" class="icon close" data-close><svg class="i"><use href="#i-x"/></svg></button>
+  <h2>FiveM server</h2>
+  <p class="muted small center">Runs a FiveM server on this PC. First start: finish setup in txAdmin (log in with Cfx.re, paste a free license key from portal.cfx.re, pick a recipe). Every player needs their own GTA 5.</p>
+  <div class="row"><button type="button" id="fvStart" class="primary"></button><button type="button" id="fvPanel"><svg class="i"><use href="#i-compass"/></svg> Open txAdmin</button><button type="button" id="fvShare"><svg class="i"><use href="#i-share"/></svg> Get public address</button></div>
+  <div id="fvAddr" hidden></div>
+  <pre id="fvLog" class="console"></pre>
+  <input id="fvCmd" placeholder="Console command (Enter to send)" autocomplete="off">
+</dialog>
 <dialog id="crashDlg"><button type="button" class="icon close" data-close><svg class="i"><use href="#i-x"/></svg></button>
   <h2>Minecraft crashed</h2><div id="crashBody"></div></dialog>
 <div id="dlq" hidden></div>

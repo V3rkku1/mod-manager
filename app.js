@@ -108,6 +108,23 @@ function render() {
 // The rail is rebuilt on every render: a badge pops only when its number changed, not on each tab switch.
 const shownBadge = {}
 const rbadge = (key, n) => { const pop = shownBadge[key] !== n; shownBadge[key] = n; return n ? `<i class="rbadge${pop ? ' pop' : ''}">${n}</i>` : '' }
+// FiveM server window (rail button): the server runs in the main process, this only shows it.
+let fivemOn = false
+async function fivemRender() {
+  const s = await api.fivemStatus()
+  if (fivemOn !== s.running) fivemOn = s.running, renderRail()
+  $('#fvStart').innerHTML = s.running ? `${ic('x')} Stop` : `${ic('play')} Start`
+  $('#fvStart').className = s.running ? 'danger' : 'primary'
+  $('#fvPanel').disabled = !s.ready; $('#fvShare').disabled = !s.running || !!s.address
+  $('#fvAddr').hidden = !s.address
+  $('#fvAddr').innerHTML = s.address ? `<div class="row"><input id="fvAddrIn" readonly value="${esc(s.address)}"><button type="button" class="grow0" id="fvCopy">${ic('copy')} Copy</button></div><small class="muted">Friends: open FiveM, press F8, type <b>connect ${esc(s.address)}</b></small>` : ''
+  $('#fvLog').textContent = s.log.join('\n') + '\n'; $('#fvLog').scrollTop = 1e9
+}
+$('#fvStart').onclick = async () => { await run(() => fivemOn ? api.fivemStop() : api.fivemStart()); fivemRender() }
+$('#fvPanel').onclick = () => api.fivemPanel()
+$('#fvAddr').onclick = e => e.target.closest('#fvCopy') && navigator.clipboard.writeText($('#fvAddrIn').value).then(() => toast('Copied — send it to your friends'))
+$('#fvShare').onclick = async () => { $('#fvShare').disabled = true; await run(() => api.fivemShare()); fivemRender() }
+$('#fvCmd').onkeydown = e => { if (e.key === 'Enter' && e.target.value.trim()) api.fivemCmd(e.target.value), e.target.value = '' }
 function renderRail() {
   if (railDrag) return
   const groups = [...new Set(profiles.map(p => p.group || ''))].sort()
@@ -116,6 +133,7 @@ function renderRail() {
     + profiles.filter(p => (p.group || '') === g).map(p => `<button class="pfp ${p.id === cur?.id ? 'on' : ''} ${running.has(p.id) ? 'playing' : ''} ${p.shared ? 'shared' : ''} ${srvState[p.id]?.online ? 'srvon' : ''}" data-id="${p.id}" data-tip="${esc(p.name)}${p.shared ? ' · shared group' : ''}${srvState[p.id] ? ` · server ${srvState[p.id].online ? `online (${srvState[p.id].players.length} playing)` : 'starting'}` : ''}">${avatar(p)}${rbadge(p.id, Object.keys(updates[p.id] || {}).length)}</button>`).join('')).join('')
     + (profiles.length ? '<div class="sep"></div>' : '')
     + `<button class="pfp add" id="add" data-tip="New profile">${ic('plus')}</button>`
+    + `<button class="pfp ${fivemOn ? 'srvon' : ''}" id="fivemBtn" data-tip="FiveM server">${ic('server')}</button>`
     + `<button class="pfp gear" id="settings" data-tip="${setupLeft ? 'Finish setup' : 'Settings'}">${ic('gear')}${rbadge('setup', setupLeft)}</button>`
 }
 function renderMain() {
@@ -442,6 +460,7 @@ $('#rail').onclick = e => {
   const b = e.target.closest('button'); if (!b) return
   if (b.id === 'add') return openNew()
   if (b.id === 'friendsBtn') return friendsOpen() ? closeFriends() : openFriends()
+  if (b.id === 'fivemBtn') return $('#fivemDlg').showModal(), fivemRender()
   closeFriends()
   if (b.id === 'settings') return openSettings(setupLeft ? 'setup' : 'general')
   cur = profiles.find(p => p.id === b.dataset.id); tab = 'browse'; $('#q').value = ''; chips.clear(); $('#section').value = ''; fade(render)
@@ -1114,6 +1133,7 @@ function playButton() {
   b.innerHTML = isRun ? `${ic('stop')} Stop` : st ? `${ic('refresh', 'i spin')} <span id="pplay">${esc(st)}${pct == null ? '' : ` · ${pct}%`}</span><span class="cancel">${ic('x')} Cancel</span>` : `${ic('play')} Play`
 }
 window.onEvent?.((e, d) => {
+  if (e === 'fivem') return d.line ? ($('#fvLog').textContent += d.line + '\n', $('#fvLog').scrollTop = 1e9) : fivemRender()
   if (e === 'status') {
     if (d.text === null) {
       running.delete(d.pid); delete status[d.pid]

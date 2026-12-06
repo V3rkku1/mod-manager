@@ -124,6 +124,12 @@ Server tab (Minecraft profiles), a self-hosting panel similar to SquidServers:
 - App settings: start with Windows, turn automatic updates off.
 - Closing the window while a server runs keeps it running in the tray.
 
+## FiveM server (GTA 5, Windows)
+- Server icon on the left bar → **Start**: downloads the recommended FiveM server build (FXServer) and runs it. Later starts update it when a new recommended build is out.
+- **Open txAdmin**: first time, log in with Cfx.re, paste a free license key from portal.cfx.re and pick a recipe (CFX Default, QBCore, ESX). Players, resources and settings are managed there.
+- **Get public address**: a playit.gg tunnel with TCP and UDP on port 30120 (link a free account in Settings → Accounts). Friends press F8 in FiveM and type `connect <address>`.
+- Closing the window keeps the server running in the tray, like the Minecraft server.
+
 ## World sync (host when you're not around)
 
 Two ways to share the world:
