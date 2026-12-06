@@ -1,13 +1,12 @@
-## What's new in 0.37.2
+## What's new in 0.37.3
 
-**Modpacks that need CurseForge mods**
-- Some Modrinth packs (like Homestead with FTB Quests) can't include every mod and ask you to download them by hand. Installed now shows "N mods this modpack can't include" with **Get them**: installed at once with a CurseForge API key, otherwise each download opens in the built-in CurseForge browser and is added for you, one after another.
-- A shared group gets these mods too.
+**World sync fixes**
+- Friends now get the world you saved when you stop the server. The server shows "Saving world…" until the upload is done, and quitting Mod Manager (window, tray or taskbar) waits until a friend has received it.
+- A friend starting the server waits for your newest world instead of starting an older copy; if it can't arrive, they're told who needs to open Mod Manager.
+- "Syncthing stopped while starting … Failed to acquire lock": a Syncthing left running from earlier is now found and stopped reliably.
+- Server tab: switching between Console, Mods, Configs, Settings… no longer waits for Syncthing (it was very slow).
 
-**Servers**
-- **Public address on start** (Minecraft: Server → Settings → Automatic; FiveM: Settings): the public address is made every time the server starts, no button press. Also after automatic restarts.
+**Shared groups**
+- Re-sync no longer unpins every mod (or switches off-mods back on) for the whole group. If your group lost its pins, pin them again once.
 
-**Small fixes**
-- Clicking an icon on the left bar no longer leaves its tooltip over the page title.
-- Server icons on the left bar use word initials (My RP → MR).
-- Server → Backups: "Back up now" is a normal-size button.
+Everyone in the group should update.
