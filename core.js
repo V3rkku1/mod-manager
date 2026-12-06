@@ -1239,12 +1239,12 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const srvOpts = o => Object.fromEntries(Object.entries({
     kind: ['profile', 'paper', 'purpur', 'bedrock'].includes(o.kind) ? o.kind : undefined, maxMem: +o.maxMem >= 512 ? Math.round(+o.maxMem) : undefined,
     port: +o.port >= 1024 && +o.port <= 65535 ? +o.port : undefined, online: 'online' in o ? !!o.online : undefined, geyser: 'geyser' in o ? !!o.geyser : undefined,
-    autoRestart: 'autoRestart' in o ? !!o.autoRestart : undefined, backupOnStop: 'backupOnStop' in o ? !!o.backupOnStop : undefined,
+    autoRestart: 'autoRestart' in o ? !!o.autoRestart : undefined, autoPublic: 'autoPublic' in o ? !!o.autoPublic : undefined, backupOnStop: 'backupOnStop' in o ? !!o.backupOnStop : undefined,
     backupEvery: 'backupEvery' in o ? +o.backupEvery || 0 : undefined, restartEvery: 'restartEvery' in o ? +o.restartEvery || 0 : undefined,
     onStart: 'onStart' in o ? String(o.onStart).slice(0, 2000) : undefined, onStop: 'onStop' in o ? String(o.onStop).slice(0, 2000) : undefined, eula: o.eula ? true : undefined,
   }).filter(([, v]) => v !== undefined))
   async function startServer(pid, opts = {}) {
-    const { eula, maxMem = 2048, port, online = true, geyser = false, autoRestart = false, backupOnStop = false, kind = 'profile',
+    const { eula, maxMem = 2048, port, online = true, geyser = false, autoRestart = false, autoPublic = false, backupOnStop = false, kind = 'profile',
       backupEvery = 0, restartEvery = 0, onStart = '', onStop = '' } = opts
     if (!eula) throw new Error('Accept the Minecraft EULA first')
     if (servers[pid]) throw new Error('Server already running')
@@ -1322,6 +1322,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         log(l)
         if (!s.online && /Done \(|Server started\./.test(l)) {
           s.online = true; s.since = Date.now(); status(); run(onStart)
+          if (autoPublic) M.serverShare(pid).then(a => log(`Public address: ${a}`), e => log(`Public address failed: ${e.message}`))
           // Scheduler: periodic backups / restarts.
           if (+backupEvery) s.timers.push(setInterval(() => backupWorld(pid).then(n => log(`Scheduled backup: ${n}`)).catch(e => log(`Backup failed: ${e.message}`)), backupEvery * 3600e3))
           if (+restartEvery) s.timers.push(setInterval(() => { run(onStop); s.restart = true; s.stopping = true; run('stop') }, restartEvery * 3600e3))

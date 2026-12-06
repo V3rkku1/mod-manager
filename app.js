@@ -2150,6 +2150,7 @@ async function showServer() {
         </div>
         <h4>Automatic</h4><div class="setcard">
           <label class="setrow"><div><b>Restart after a crash</b><small>At most 3 times in 10 minutes</small></div>${sw('autoRestart', o.autoRestart)}</label>
+          <label class="setrow"><div><b>Public address on start</b><small>Gets the public address (playit.gg, router or bore) every time the server starts, no button press</small></div>${sw('autoPublic', o.autoPublic)}</label>
           <label class="setrow"><div><b>Back up when it stops</b><small>The world is saved to Backups every time</small></div>${sw('backupOnStop', o.backupOnStop)}</label>
           ${row('Back up every', '', `<select name="backupEvery">${[0, 1, 3, 6, 12, 24].map(h => `<option value="${h}" ${+o.backupEvery === h ? 'selected' : ''}>${h ? `${h} hour${h > 1 ? 's' : ''}` : 'Never'}</option>`).join('')}</select>`)}
           ${row('Restart every', 'Keeps big modpacks smooth', `<select name="restartEvery">${[0, 6, 12, 24].map(h => `<option value="${h}" ${+o.restartEvery === h ? 'selected' : ''}>${h ? `${h} hours` : 'Never'}</option>`).join('')}</select>`)}
@@ -2239,7 +2240,7 @@ function serverOpts() {
   if (!f) return saved
   const el = n => f.elements[n], on = (n, d) => el(n) ? el(n).checked : saved[n] ?? d, val = (n, d) => el(n)?.value ?? saved[n] ?? d
   return { ...saved, kind: val('kind'), maxMem: val('maxMem', saved.maxMem), port: val('port'), online: on('online', true), geyser: on('geyser', false),
-    autoRestart: on('autoRestart', false), backupOnStop: on('backupOnStop', false), eula: on('eula', false),
+    autoRestart: on('autoRestart', false), autoPublic: on('autoPublic', false), backupOnStop: on('backupOnStop', false), eula: on('eula', false),
     backupEvery: val('backupEvery', 0), restartEvery: val('restartEvery', 0), onStart: val('onStart', ''), onStop: val('onStop', '') }
 }
 async function serverStart(btn) {
