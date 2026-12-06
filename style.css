@@ -407,7 +407,7 @@ button .sicon { width: 20px; height: 20px; }
 .c0{color:#000}.c1{color:#00a}.c2{color:#0a0}.c3{color:#0aa}.c4{color:#a00}.c5{color:#a0a}.c6{color:#fa0}.c7{color:#aaa}.c8{color:#555}.c9{color:#55f}.ca{color:#5f5}.cb{color:#5ff}.cc{color:#f55}.cd{color:#f5f}.ce{color:#ff5}.cf{color:#fff}.cl{font-weight:700}.co{font-style:italic}.cn{text-decoration:underline}.cm{text-decoration:line-through}
 #memOut { color: var(--text); }
 input[type=range] { padding: 0; accent-color: var(--accent); }
-#plugList { display: grid; gap: 8px; }
+#plugList { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 #spane, .srv { grid-template-columns: minmax(0, 1fr); }
 #plugSrc { flex: none !important; width: 180px; }
 
@@ -725,6 +725,7 @@ details.adv > summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .tag.ok { background: color-mix(in srgb, var(--ok) 25%, transparent); color: var(--ok); } .tag.bad { background: color-mix(in srgb, var(--danger) 25%, transparent); color: #f87171; }
 .pbar .addp { align-items: center; } .pbar .addp button { flex: none; padding: 7px 12px; } .pbar .addp input { padding-block: 7px; }
 .smods .prow { grid-template-columns: auto 32px minmax(0, 1fr) auto; cursor: pointer; } .smods .prow small { font-size: 11px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.smods .prow:has([data-pmrm]) { grid-template-columns: auto 32px minmax(0, 1fr) auto auto; } #pmJar { flex: none; } .pbar #smodQ { flex: 1 1 240px; max-width: 360px; }
 .smods .noicon { width: 32px; height: 32px; border-radius: 6px; background: var(--rail); display: grid; place-items: center; } .smods .noicon .i { width: 16px; height: 16px; color: var(--muted); }
 .tag.warn { background: color-mix(in srgb, var(--warn) 25%, transparent); color: var(--warn); }
 #smodQ { max-width: 260px; }

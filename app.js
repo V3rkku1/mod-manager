@@ -1323,13 +1323,16 @@ $('#fixGo').onclick = async () => {
 }
 
 // ---- Configs: mod settings as forms (or text), search across every config ----
-let cfgFile = null, cfgQ = '', cfgData = null
-async function showConfigs() {
-  const id = cur.id, files = await api.configs(id).catch(() => [])
-  if (cur.id !== id || tab !== 'configs') return
-  if (!files.length) return $('#list').innerHTML = `<div class="hint">${ic('wrench')}<b>No config files yet</b><span>Mods write their configs the first time the game starts with them. Play once, then come back.</span></div>`
+// cfgWhere 'server': the same editor in Server > Configs, on a server pack's own config folder.
+let cfgFile = null, cfgQ = '', cfgData = null, cfgWhere = ''
+const cfgOn = () => cfgWhere ? tab === 'server' && srvTab === 'configs' : tab === 'configs'
+async function showConfigs(where = '') {
+  if (where !== cfgWhere) cfgWhere = where, cfgQ = '', cfgFile = null
+  const id = cur.id, files = await api.configs(id, where).catch(() => []), host = where ? $('#spane') : $('#list')
+  if (cur.id !== id || !cfgOn() || !host) return
+  if (!files.length) return host.innerHTML = `<div class="hint">${ic('wrench')}<b>No config files yet</b><span>${where ? 'Mods write their configs the first time the server starts. Start it once, then come back.' : 'Mods write their configs the first time the game starts with them. Play once, then come back.'}</span></div>`
   if (!files.some(f => f.rel === cfgFile)) cfgFile = files[0].rel, cfgData = null
-  $('#list').innerHTML = `<div class="cfg"><aside class="cfgside"><div class="search">${ic('search')}<input id="cfgQ" type="search" placeholder="Search all settings" value="${esc(cfgQ)}" autocomplete="off"></div>
+  host.innerHTML = `<div class="cfg"><aside class="cfgside"><div class="search">${ic('search')}<input id="cfgQ" type="search" placeholder="Search all settings" value="${esc(cfgQ)}" autocomplete="off"></div>
       <div id="cfgFiles" class="cfgfiles"></div></aside><section id="cfgPane" class="cfgpane"><div class="skel"></div></section></div>`
   $('#cfgFiles').dataset.files = JSON.stringify(files)
   cfgQ ? cfgSearch() : drawCfgFiles(files)
@@ -1341,13 +1344,13 @@ let cfgSearchT
 async function cfgSearch() {
   const id = cur.id, q = cfgQ.trim()
   if (!q) return drawCfgFiles(JSON.parse($('#cfgFiles').dataset.files))
-  const hits = await api.configSearch(id, q).catch(() => [])
-  if (cur.id !== id || tab !== 'configs' || cfgQ.trim() !== q) return
+  const hits = await api.configSearch(id, q, cfgWhere).catch(() => [])
+  if (cur.id !== id || !cfgOn() || cfgQ.trim() !== q) return
   $('#cfgFiles').innerHTML = hits.map(h => `<button type="button" class="cfgf" data-cfg="${esc(h.rel)}" ${h.id ? `data-fid="${esc(h.id)}"` : ''}><span>${esc(h.key)}<small>${esc(h.rel)}${h.section ? ' · ' + esc(h.section) : ''}${h.line ? ' · line ' + h.line : ''}</small></span></button>`).join('')
     || '<p class="muted small">Nothing found.</p>'
 }
 async function openCfg(rel, focusId) {
-  const id = cur.id, d = await run(() => api.configRead(id, rel)); if (!d || cur.id !== id || tab !== 'configs') return
+  const id = cur.id, d = await run(() => api.configRead(id, rel, cfgWhere)); if (!d || cur.id !== id || !cfgOn()) return
   cfgFile = rel; cfgData = d
   document.querySelectorAll('.cfgf').forEach(b => b.classList.toggle('on', b.dataset.cfg === rel && !b.dataset.fid))
   const control = f => {
@@ -1364,7 +1367,7 @@ async function openCfg(rel, focusId) {
         : notDef ? `<small class="was">Default <code>${esc(f.def)}</code> <button type="button" class="linkish" data-undo="${esc(f.id)}" data-v="${esc(f.def)}">Reset</button></small>` : ''}</div>${control(f)}</div>`
   }
   const groups = {}; for (const f of d.fields) (groups[f.section] ||= []).push(f)
-  const warn = running.has(id) ? '<div class="banner warn">' + ic('alert') + '<div><b>The game is running</b><p>Some games rewrite their configs when they close. Change settings while it is closed.</p></div></div>' : ''
+  const warn = cfgWhere ? '<p class="muted small">Changes apply the next time the server starts.</p>' : running.has(id) ? '<div class="banner warn">' + ic('alert') + '<div><b>The game is running</b><p>Some games rewrite their configs when they close. Change settings while it is closed.</p></div></div>' : ''
   $('#cfgPane').innerHTML = `<div class="cfghead"><b>${esc(rel)}</b><small class="muted">${d.fields.length ? `${d.fields.length} settings` : 'Edited as text'}</small></div>${warn}
     ${d.fields.length ? Object.entries(groups).map(([s, fs]) => `${s ? `<h4>${esc(s)}</h4>` : ''}<div class="setcard">${fs.map(row).join('')}</div>`).join('')
       : `<textarea id="cfgText" spellcheck="false">${esc(d.text)}</textarea>`}
@@ -1373,13 +1376,13 @@ async function openCfg(rel, focusId) {
 }
 const cfgVal = el => el.type === 'checkbox' ? String(el.checked) : el.value
 $('#list').addEventListener('input', e => {
-  if (tab !== 'configs') return
+  if (!cfgOn()) return
   if (e.target.id === 'cfgQ') { cfgQ = e.target.value; clearTimeout(cfgSearchT); cfgSearchT = setTimeout(cfgSearch, 250); return }
   if (e.target.closest('#cfgPane') && (e.target.dataset.fid || e.target.id === 'cfgText')) $('#cfgBar').hidden = false
 })
-$('#list').addEventListener('change', e => { if (tab === 'configs' && e.target.closest('#cfgPane') && e.target.dataset.fid) $('#cfgBar').hidden = false })
+$('#list').addEventListener('change', e => { if (cfgOn() && e.target.closest('#cfgPane') && e.target.dataset.fid) $('#cfgBar').hidden = false })
 $('#list').addEventListener('click', async e => {
-  if (tab !== 'configs') return
+  if (!cfgOn()) return
   const f = e.target.closest('[data-cfg]'); if (f) return openCfg(f.dataset.cfg, f.dataset.fid)
   const u = e.target.closest('[data-undo]')
   if (u) { const el = $(`#cfgPane [data-fid="${CSS.escape(u.dataset.undo)}"]`); if (el.type === 'checkbox') el.checked = /^true$/i.test(u.dataset.v); else el.value = u.dataset.v; $('#cfgBar').hidden = false; return }
@@ -1387,8 +1390,8 @@ $('#list').addEventListener('click', async e => {
   if (e.target.id === 'cfgSave') {
     const id = cur.id, changes = {}
     for (const el of document.querySelectorAll('#cfgPane [data-fid]')) { const was = cfgData.fields.find(x => x.id === el.dataset.fid); if (was && cfgVal(el) !== (was.type === 'bool' ? String(/^true$/i.test(was.value)) : was.value)) changes[el.dataset.fid] = cfgVal(el) }
-    const d = await run(() => api.configSave(id, cfgFile, $('#cfgText') ? { text: $('#cfgText').value } : { changes }))
-    if (d) toast('Config saved'), openCfg(cfgFile), $('.cfgf.on .dot') || api.configs(id).then(fs => { $('#cfgFiles').dataset.files = JSON.stringify(fs); if (!cfgQ) drawCfgFiles(fs) })
+    const d = await run(() => api.configSave(id, cfgFile, $('#cfgText') ? { text: $('#cfgText').value } : { changes }, cfgWhere))
+    if (d) toast('Config saved'), openCfg(cfgFile), $('.cfgf.on .dot') || api.configs(id, cfgWhere).then(fs => { $('#cfgFiles').dataset.files = JSON.stringify(fs); if (!cfgQ) drawCfgFiles(fs) })
   }
 })
 
@@ -2016,9 +2019,10 @@ async function showServer() {
   const o = { maxMem: recMem(s.ram), port: s.kind === 'bedrock' ? 19132 : 25565, online: true, ...s.opts }, kind = s.kind
   const state = !s.running ? 'Stopped' : s.online ? 'Online' : 'Starting…'
   const plugins = kind === 'paper' || kind === 'purpur'
-  const tabs = ['console', 'players', ...(kind === 'profile' && !['vanilla', 'horizon'].includes(cur.mc.loader) ? ['mods'] : []), ...(plugins ? ['plugins'] : []), 'settings', 'sync', 'backups', 'help'].map(t => `<button data-stab="${t}" class="${srvTab === t ? 'on' : ''}">${t === 'sync' ? 'World sync' : t[0].toUpperCase() + t.slice(1)}</button>`).join('')
+  const modded = kind === 'pack' || (kind === 'profile' && !['vanilla', 'horizon'].includes(cur.mc.loader))
+  const tabs = ['console', 'players', ...(modded ? ['mods'] : []), ...(kind === 'pack' ? ['configs'] : []), ...(plugins ? ['plugins'] : []), 'settings', 'sync', 'backups', 'help'].map(t => `<button data-stab="${t}" class="${srvTab === t ? 'on' : ''}">${t === 'sync' ? 'World sync' : t[0].toUpperCase() + t.slice(1)}</button>`).join('')
   if (srvTab === 'plugins' && !plugins) srvTab = 'console'
-  if (srvTab === 'mods' && !(kind === 'profile' && !['vanilla', 'horizon'].includes(cur.mc.loader))) srvTab = 'console'
+  if ((srvTab === 'mods' && !modded) || (srvTab === 'configs' && kind !== 'pack')) srvTab = 'console'
   const sy = await api.syncStatus(id)
   const up = s.online && s.since ? Math.round((Date.now() - s.since) / 60e3) : 0, uptime = up >= 60 ? `${Math.floor(up / 60)} h ${up % 60} min` : `${up} min`
   $('#list').innerHTML = `<div class="srv">
@@ -2088,7 +2092,19 @@ async function showServer() {
       <div class="plist">${groups[pfilter].map(row).join('') || `<p class="muted small">${pfilter === 'online' ? 'Nobody online right now.' : 'Nobody here yet.'}</p>`}</div>`
   }
   // Mods the server loads: switch one off for the server only (e.g. one that errors on a dedicated server); the game keeps it.
-  if (srvTab === 'mods') {
+  if (srvTab === 'configs') showConfigs('server')
+  // Server pack: its own mods folder. Add a .jar or a server-side mod from Modrinth, switch off, remove.
+  if (srvTab === 'mods' && kind === 'pack') {
+    const rows = await api.packMods(id).catch(e => (toast(e.message, true), []))
+    if (cur.id !== id || srvTab !== 'mods') return
+    pane.innerHTML = `${s.running ? `<div class="banner">${ic('alert')}<div><b>Stop the server to change mods</b></div></div>` : ''}
+      <div class="row pbar"><input id="smodQ" type="search" placeholder="Filter ${rows.length} mods" value="${esc(smodQ)}"><button id="pmJar" ${s.running ? 'disabled' : ''}>${ic('folder')} Add .jar…</button></div>
+      <div class="plist smods">${rows.map(r => `<label class="prow" data-q="${esc(r.file.toLowerCase())}"><input type="checkbox" class="switch" data-pmod="${esc(r.file)}" ${r.on ? 'checked' : ''} ${s.running ? 'disabled' : ''}>
+        <span class="noicon">${esc([...r.name][0] || '?')}</span><div class="pname"><b>${esc(r.name)}</b><span>${r.on ? '' : '<span class="tag bad">Off</span>'}</span></div><small class="muted">${(r.size / 1048576).toFixed(1)} MB</small>
+        <button type="button" class="icon" data-pmrm="${esc(r.file)}" title="Remove" ${s.running ? 'disabled' : ''}>${ic('trash')}</button></label>`).join('') || '<p class="muted small">No mods folder yet. Choose the server pack in Settings.</p>'}</div>
+      <h4>ADD FROM MODRINTH</h4><div class="search">${ic('search')}<input id="plugQ" type="search" placeholder="Search server mods for ${esc(cur.mc.loader)} ${esc(cur.mc.version)}"></div><div id="plugList"></div>`
+    filterSmods(); pluginSearch()
+  } else if (srvTab === 'mods') {
     pane.innerHTML = '<div class="skel"></div>'
     const rows = await api.serverMods(id).catch(e => (toast(e.message, true), []))
     if (cur.id !== id || srvTab !== 'mods') return
@@ -2208,12 +2224,12 @@ async function showServer() {
   }
 }
 async function pluginSearch() {
-  const id = cur.id, r = await run(() => api.pluginSearch(id, plugSrc, $('#plugQ')?.value || '', 1))
-  if (!r || srvTab !== 'plugins') return
+  const mods = srvTab === 'mods', id = cur.id, r = await run(() => api.pluginSearch(id, mods ? 'mods' : plugSrc, $('#plugQ')?.value || '', 1))
+  if (!r || srvTab !== (mods ? 'mods' : 'plugins')) return
   const have = new Set((profiles.find(p => p.id === id)?.server?.plugins || []).map(x => x.id))
   $('#plugList').innerHTML = r.items.map(m => `<div class="mod" data-pid="${esc(m.id)}">${m.icon ? `<img src="${esc(m.icon)}" alt="" loading="lazy" decoding="async">` : `<div class="noicon">${esc([...m.title || '?'][0])}</div>`}
     <div class="body"><div class="top"><b>${esc(m.title)}</b><small>by ${esc(m.author)}</small><small>${ic('download', 'i sm')} ${fmt(m.downloads)}</small></div><p>${esc(m.desc)}</p></div>
-    <div class="actions"><button class="act ${have.has(m.id) ? 'done' : ''}" data-pinst="${esc(m.id)}">${have.has(m.id) ? installedBtn : `${ic('download')} Install`}</button></div></div>`).join('') || '<p class="muted">No plugins found.</p>'
+    <div class="actions">${mods ? `<button class="act" data-pmadd="${esc(m.id)}">${ic('download')} Add</button>` : `<button class="act ${have.has(m.id) ? 'done' : ''}" data-pinst="${esc(m.id)}">${have.has(m.id) ? installedBtn : `${ic('download')} Install`}</button>`}</div></div>`).join('') || `<p class="muted">No ${mods ? 'mods' : 'plugins'} found.</p>`
 }
 // Memory for a new server: more mods, more memory; at most half the PC's RAM.
 const recMem = ram => { const n = cur.mods.filter(m => !m.disabled).length, want = n <= 20 ? 2048 : n <= 80 ? 4096 : n <= 160 ? 6144 : 8192; return Math.max(1024, Math.min(want, Math.floor(ram / 2 / 512) * 512)) }
@@ -2297,6 +2313,9 @@ $('#list').addEventListener('click', async e => {
     selPlayers.clear(); toast('Done'); return setTimeout(showServer, 800)
   }
   if (t.dataset.pinst) { t.disabled = true; t.innerHTML = `${ic('refresh', 'i spin')} Installing…`; const l = await run(() => api.pluginInstall(id, plugSrc, t.dataset.pinst)); if (l) setProfile({ ...cur, server: { ...cur.server, plugins: l } }), toast('Plugin installed — restart the server'); return showServer() }
+  if (t.dataset.pmadd) { t.disabled = true; t.innerHTML = `${ic('refresh', 'i spin')} Adding…`; const n = await run(() => api.packModAdd(id, { project: t.dataset.pmadd })); if (n) toast(`${n} added`); return showServer() }
+  if (t.dataset.pmrm) { e.preventDefault(); if (confirm(`Delete ${t.dataset.pmrm} from the server?`) && await run(() => api.packModRemove(id, t.dataset.pmrm))) toast('Mod removed'); return showServer() }
+  if (t.id === 'pmJar') { const f = await api.openFile(['jar']); if (f && await run(() => api.packModAdd(id, { file: f }))) toast('Mod added'); return showServer() }
   if (t.dataset.prm) { const l = await run(() => api.pluginRemove(id, t.dataset.prm)); if (l) setProfile({ ...cur, server: { ...cur.server, plugins: l } }); return showServer() }
   if (t.id === 'bkNow') { t.disabled = true; const n = await run(() => api.backup(id)); if (n) toast(`Backup saved: ${n}`); return showServer() }
   if (t.dataset.restore && confirm(`Restore ${t.dataset.restore}? The current world is replaced.`)) { if (await run(() => api.restoreBackup(id, t.dataset.restore))) toast('World restored'); return showServer() }
@@ -2304,6 +2323,7 @@ $('#list').addEventListener('click', async e => {
 })
 $('#list').addEventListener('change', async e => {
   if (tab !== 'server') return
+  if (e.target.dataset.pmod) { e.target.disabled = true; await run(() => api.packModSet(cur.id, e.target.dataset.pmod, e.target.checked)); return showServer() }
   if (e.target.dataset.psel) { e.target.checked ? selPlayers.add(e.target.dataset.psel) : selPlayers.delete(e.target.dataset.psel); return showServer() }
   if (e.target.id === 'srvKind' || (e.target.name === 'kind' && e.target.closest('.kinds'))) { const sv = await run(() => api.setServerKind(cur.id, e.target.value)); if (sv) setProfile({ ...cur, server: sv }); return showServer() }
   // Server settings save as you change them (before, they waited for Start and were lost on leaving the tab).

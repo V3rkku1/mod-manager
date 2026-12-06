@@ -116,6 +116,7 @@ Server tab (Minecraft profiles), a self-hosting panel similar to SquidServers:
 - **Pregenerate world** (Console): adds Chunky to the server and generates the area around spawn, so exploring doesn't lag.
 - "Get public address" checks the address from the internet the way a friend's game connects (Minecraft status ping) and says whether friends can join; also under Diagnostics.
 - Server types: this profile (mods), Paper or Purpur (plugins from Modrinth and Hangar), or Bedrock Dedicated Server.
+- **Server pack** (the modpack's own server zip): Server → **Mods** lists its jars (switch off, remove, add a `.jar`, or search Modrinth for server-side mods matching the loader and version; client-only mods are refused, downloads hash-checked; the server must be stopped). Server → **Configs** is the config editor (forms, search, undo) on the server's own `config/` folder; changes apply on the next start.
 - Scheduler: backups every N hours, restarts every N hours, commands on start and on stop.
 - Startup problem finder (port in use, missing dependency, client-only mod, wrong Java, out of memory) and one-click log sharing (mclo.gs).
 - Players: bulk op / whitelist / kick / ban, reset a player's inventory, stats and advancements.

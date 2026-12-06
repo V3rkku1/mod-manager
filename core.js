@@ -1592,18 +1592,22 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   }
   const serialDeploy = (id, o) => serial(deployRaw)(id, o)
   const parallel = ['listProfiles', 'getProfile', 'syncthingStop', 'syncthingState', 'games', 'modpacks', 'modpackVersions', 'modpackUpdate', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
-    'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'configs', 'configRead', 'configSearch', 'fixPlan', 'conflicts', 'orphans', 'serverStatus', 'serversState', 'serverDir', 'serverMods', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning', 'fivemList', 'fivemCreate', 'fivemUpdate', 'fivemRemove', 'fivemStatus', 'fivemStart', 'fivemStop', 'fivemRestart', 'fivemCmd', 'fivemPlayers', 'fivemKick', 'fivemResources', 'fivemSetResource', 'fivemRestartResource', 'fivemAddResource', 'fivemShare', 'fivemBuilds', 'fivemDbInfo',
+    'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'configs', 'configRead', 'configSearch', 'fixPlan', 'conflicts', 'orphans', 'serverStatus', 'serversState', 'serverDir', 'serverMods', 'packMods', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning', 'fivemList', 'fivemCreate', 'fivemUpdate', 'fivemRemove', 'fivemStatus', 'fivemStart', 'fivemStop', 'fivemRestart', 'fivemCmd', 'fivemPlayers', 'fivemKick', 'fivemResources', 'fivemSetResource', 'fivemRestartResource', 'fivemAddResource', 'fivemShare', 'fivemBuilds', 'fivemDbInfo',
     'serverProps', 'serverPlayers', 'playerAction', 'backups', 'backup', 'pluginSearch', 'shareLog', 'diagnostics', 'sha1Url', 'playitStatus', 'playitLinkStart', 'playitLinkFinish', 'syncStatus', 'snapshots', 'changelog', 'setupStatus', 'playOfficial', 'playPrism', 'watchGame', 'playCustom', 'loadOrder', 'collections', 'collectionMods', 'endorse', 'runTool', 'diskUsage', 'friends', 'presenceTick',
     'githubStatus', 'githubLogin', 'githubLoginFinish', 'githubLogout', 'accounts', 'loginStart', 'loginFinish', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending', 'steamCollections', 'steamCollectionItems', 'steamState', 'diskOverview']
 
   // ---- Config editor: the game folder's config files as forms. The original of a file is kept in the profile (config-orig/)
   // before the app's first edit, so "changed" and Undo work even for settings without a written default.
-  const cfgRoot = p => { const rel = CONFIG_DIR[p.type]; if (!rel || !p.target) throw new Error('This game has no config folder in Mod Manager'); return path.join(p.target, rel) }
-  const cfgOrig = (p, rel) => inside(path.join(dir(p.id), 'config-orig'), rel)
+  // where = 'server': the server pack's own config folder (only that server type owns its files; others get the profile's).
+  const cfgRoot = (p, where) => {
+    if (where === 'server') { if (kindOf(p) !== 'pack') throw new Error('Server configs are edited here for server packs only'); return path.join(sdirOf(p.id, 'pack'), 'config') }
+    const rel = CONFIG_DIR[p.type]; if (!rel || !p.target) throw new Error('This game has no config folder in Mod Manager'); return path.join(p.target, rel)
+  }
+  const cfgOrig = (p, rel, where) => inside(path.join(dir(p.id), where === 'server' ? 'config-orig-server' : 'config-orig'), rel)
   const CFG_EDIT = /\.(toml|cfg|properties|conf|ini|json5?|txt|ya?ml|snbt)$/i
-  const cfgRead = (p, rel) => {
+  const cfgRead = (p, rel, where) => {
     if (!CFG_EDIT.test(rel)) throw new Error('Not a config file')
-    const text = fs.readFileSync(inside(cfgRoot(p), rel), 'utf8'), { format, fields } = cfgedit.parse(text, rel), o = cfgOrig(p, rel)
+    const text = fs.readFileSync(inside(cfgRoot(p, where), rel), 'utf8'), { format, fields } = cfgedit.parse(text, rel), o = cfgOrig(p, rel, where)
     const was = fs.existsSync(o) && new Map(cfgedit.parse(fs.readFileSync(o, 'utf8'), rel).fields.map(x => [x.section + '\0' + x.key, x.value]))
     return { rel, format, text: fields.length ? undefined : text, fields: fields.map(x => ({ ...x, orig: was ? was.get(x.section + '\0' + x.key) : undefined })) }
   }
@@ -2107,28 +2111,28 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       return { profile: load(pid), done, failed }
     },
 
-    configs: pid => {
-      const p = load(pid); let d; try { d = cfgRoot(p) } catch { return [] }
-      return walk(d).filter(f => CFG_EDIT.test(f)).map(f => { const st = fs.statSync(path.join(d, f)); return { rel: f, size: st.size, mtime: st.mtimeMs, edited: fs.existsSync(cfgOrig(p, f)) } })
+    configs: (pid, where) => {
+      const p = load(pid); let d; try { d = cfgRoot(p, where) } catch { return [] }
+      return walk(d).filter(f => CFG_EDIT.test(f)).map(f => { const st = fs.statSync(path.join(d, f)); return { rel: f, size: st.size, mtime: st.mtimeMs, edited: fs.existsSync(cfgOrig(p, f, where)) } })
         .filter(x => x.size < 2e6).sort((a, b) => a.rel.localeCompare(b.rel))
     },
-    configRead: (pid, rel) => cfgRead(load(pid), String(rel)),
+    configRead: (pid, rel, where) => cfgRead(load(pid), String(rel), where),
     // changes: { [field id]: value } for a form, or text: the whole file (files that aren't forms).
-    configSave: (pid, rel, { changes, text } = {}) => {
+    configSave: (pid, rel, { changes, text } = {}, where) => {
       const p = load(pid); rel = String(rel); if (!CFG_EDIT.test(rel)) throw new Error('Not a config file')
-      const f = inside(cfgRoot(p), rel), now = fs.readFileSync(f, 'utf8'), o = cfgOrig(p, rel)
+      const f = inside(cfgRoot(p, where), rel), now = fs.readFileSync(f, 'utf8'), o = cfgOrig(p, rel, where)
       const next = text != null ? String(text) : cfgedit.apply(now, rel, changes || {})
       if (next.length > 2e6) throw new Error('File too big')
       if (!fs.existsSync(o)) fs.mkdirSync(path.dirname(o), { recursive: true }), fs.writeFileSync(o, now)
       writeAtomic(f, next)
-      return cfgRead(p, rel)
+      return cfgRead(p, rel, where)
     },
     // Search every config: setting names, sections, descriptions, file names (plain-text files: their lines).
-    configSearch: (pid, q) => {
+    configSearch: (pid, q, where) => {
       const p = load(pid), needle = String(q).toLowerCase().trim(), out = []
       if (!needle) return out
-      for (const { rel } of M.configs(pid)) {
-        let r; try { r = cfgRead(p, rel) } catch { continue }
+      for (const { rel } of M.configs(pid, where)) {
+        let r; try { r = cfgRead(p, rel, where) } catch { continue }
         for (const x of r.fields) if (`${rel} ${x.section} ${x.key} ${x.desc}`.toLowerCase().includes(needle)) out.push({ rel, id: x.id, key: x.key, section: x.section, value: x.value })
         if (r.text) r.text.split('\n').forEach((l, i) => l.toLowerCase().includes(needle) && out.push({ rel, line: i + 1, key: l.trim().slice(0, 80) }))
         if (out.length >= 200) break
@@ -2281,6 +2285,41 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       for (const [f, d] of files) { const rel = f.slice(strip); if (rel && !(keep.includes(rel) && fs.existsSync(path.join(sdir, rel)))) write(sdir, rel, d) }
       const p = load(pid); return save({ ...p, server: { ...p.server, pack: path.basename(file) } }).server
     },
+    // Server pack mods: the jars in its mods folder. Off = renamed to .jar.disabled (what the loaders skip).
+    packMods: pid => {
+      const d = path.join(sdirOf(pid, 'pack'), 'mods')
+      return (fs.existsSync(d) ? fs.readdirSync(d) : []).filter(f => /\.jar(\.disabled)?$/i.test(f))
+        .map(f => ({ file: f, name: f.replace(/\.jar(\.disabled)?$/i, ''), on: !/\.disabled$/i.test(f), size: fs.statSync(path.join(d, f)).size })).sort((a, b) => a.name.localeCompare(b.name))
+    },
+    packModSet: (pid, file, on) => {
+      if (servers[pid]) throw new Error('Stop the server first')
+      const d = path.join(sdirOf(pid, 'pack'), 'mods'), from = inside(d, String(file)), base = String(file).replace(/\.disabled$/i, '')
+      if (!/\.jar$/i.test(base) || !fs.existsSync(from)) throw new Error('Mod not found')
+      fs.renameSync(from, inside(d, on ? base : base + '.disabled')); return true
+    },
+    packModRemove: (pid, file) => {
+      if (servers[pid]) throw new Error('Stop the server first')
+      const f = inside(path.join(sdirOf(pid, 'pack'), 'mods'), String(file))
+      if (!/\.jar(\.disabled)?$/i.test(f)) throw new Error('Not a mod'); fs.rmSync(f, { force: true }); return true
+    },
+    // From your computer (a .jar), or from Modrinth for the profile's Minecraft version and loader (server packs are made
+    // for the same pack the profile plays). Client-only mods are refused: the server would crash or skip them.
+    packModAdd: async (pid, { file, project } = {}) => {
+      if (servers[pid]) throw new Error('Stop the server first')
+      const p = load(pid), d = path.join(sdirOf(pid, 'pack'), 'mods')
+      if (file) {
+        if (!/\.jar$/i.test(file)) throw new Error('Pick a .jar file')
+        fs.mkdirSync(d, { recursive: true }); fs.copyFileSync(file, inside(d, path.basename(file))); return path.basename(file)
+      }
+      if (!/^\w+$/.test(project)) throw new Error('Bad mod id')
+      const proj = await json(`${MR}/project/${q(project)}`)
+      if (proj.server_side === 'unsupported') throw new Error(`${proj.title} is client-only: it doesn't run on a server`)
+      const v = (await json(`${MR}/project/${q(project)}/version?loaders=${q([p.mc.loader])}&game_versions=${q([p.mc.version])}`))[0]
+      if (!v) throw new Error(`${proj.title} has no version for ${p.mc.loader} ${p.mc.version}`)
+      const f = v.files.find(f => f.primary) || v.files[0], data = await lib.bytes(f.url)
+      if (crypto.createHash('sha512').update(data).digest('hex') !== f.hashes.sha512) throw new Error('The download is damaged (checksum mismatch). Try again.')
+      write(d, path.basename(f.filename), data); return proj.title
+    },
     setServerOpts: (pid, o = {}) => { const p = load(pid); return save({ ...p, server: { ...p.server, ...srvOpts(o) } }).server },
     setServerKind: (pid, kind) => {
       if (!['profile', 'paper', 'purpur', 'bedrock', 'pack'].includes(kind)) throw new Error('Unknown server type')
@@ -2387,7 +2426,9 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         const r = await json(`https://hangar.papermc.io/api/v1/projects?q=${q(text)}&platform=PAPER&version=${q(p.mc.version)}&sort=-downloads&limit=20&offset=${(page - 1) * 20}`)
         return { pages: Math.ceil(r.pagination.count / 20), items: r.result.map(x => ({ id: `${x.namespace.owner}/${x.namespace.slug}`, title: x.name, author: x.namespace.owner, desc: x.description, icon: x.avatarUrl, downloads: x.stats.downloads })) }
       }
-      const facets = [['project_type:plugin'], PLUGIN_LOADERS.map(l => `categories:${l}`), [`versions:${p.mc.version}`]]
+      // src 'mods': mods for a server pack (its loader, server-side ones only).
+      const facets = src === 'mods' ? [['project_type:mod'], [`categories:${p.mc.loader}`], [`versions:${p.mc.version}`], ['server_side:required', 'server_side:optional']]
+        : [['project_type:plugin'], PLUGIN_LOADERS.map(l => `categories:${l}`), [`versions:${p.mc.version}`]]
       const r = await json(`${MR}/search?query=${q(text)}&facets=${q(facets)}&index=${text ? 'relevance' : 'downloads'}&limit=20&offset=${(page - 1) * 20}`)
       return { pages: Math.ceil(r.total_hits / 20), items: r.hits.map(m => ({ id: m.project_id, title: m.title, author: m.author, desc: m.description, icon: m.icon_url, downloads: m.downloads })) }
     },
