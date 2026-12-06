@@ -3,7 +3,7 @@
 // Skipped: the release's GPG signature (the archive hashes are pinned below instead), Syncthing's own web page.
 // shortcut: pinned to v2.0.0; to update, bump VERSION and copy the new hashes from that release's sha256sum.txt.asc.
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), zlib = require('zlib'), net = require('net')
-const { spawn } = require('child_process')
+const { spawn, execFile } = require('child_process')
 const { unzipSync } = require('fflate')
 const { bytes } = require('./lib')
 
@@ -53,20 +53,30 @@ module.exports = (dataDir, { kill = p => p.kill() } = {}) => {
     return /json/.test(r.headers.get('content-type') || '') ? r.json() : null
   }
 
-  // Starts Syncthing once (downloads it the first time); later calls wait for the same start.
-  const start = () => ready ||= (async () => {
-    const exe = await binary()
+  // A Syncthing left running by an earlier app run (crash, force close, update) holds the settings folder, so a new one
+  // exits at once. Only our own copy (matched by its full path) is stopped: never a Syncthing the user runs themselves.
+  const killStale = exe => new Promise(ok => process.platform === 'win32'
+    ? execFile('powershell', ['-NoProfile', '-Command', `Get-Process syncthing -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${exe.replace(/'/g, "''")}' } | Stop-Process -Force`], { windowsHide: true }, () => ok())
+    : execFile('pkill', ['-f', `${exe.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} serve`], () => ok()))
+  const launch = async exe => {
     key = crypto.randomBytes(18).toString('hex'); port = await freePort()
-    fs.mkdirSync(home, { recursive: true })
     const p = proc = spawn(exe, ['serve', `--home=${home}`, `--gui-address=127.0.0.1:${port}`, `--gui-apikey=${key}`, '--no-browser', '--no-upgrade', '--no-restart'],
-      { stdio: 'ignore', windowsHide: true, env: { ...process.env, STNODEFAULTFOLDER: '1' } })
+      { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, STNODEFAULTFOLDER: '1' } })
+    let out = ''; const keep = d => { out = (out + d).slice(-2000) }; p.stdout.on('data', keep); p.stderr.on('data', keep)
     p.on('exit', () => { if (proc === p) proc = null, ready = null })
     for (let i = 0; ; i++) {
-      if (proc !== p) throw new Error('Syncthing stopped while starting')
+      if (proc !== p) throw Object.assign(new Error(`Syncthing stopped while starting${out.trim() ? `: ${out.trim().split('\n').pop().slice(0, 200)}` : ''}`), { early: true })
       if (await api('GET', 'system/ping').then(() => true, () => false)) break
       if (i > 120) throw new Error('Syncthing did not start')
       await new Promise(r => setTimeout(r, 250))
     }
+    p.stdout.removeAllListeners('data').resume(); p.stderr.removeAllListeners('data').resume() // keep draining, stop keeping
+  }
+  // Starts Syncthing once (downloads it the first time); later calls wait for the same start.
+  const start = () => ready ||= (async () => {
+    const exe = await binary()
+    fs.mkdirSync(home, { recursive: true })
+    await launch(exe).catch(async e => { if (!e.early) throw e; await killStale(exe); await new Promise(r => setTimeout(r, 1500)); await launch(exe) })
     // No usage-report question, no browser, no self-update (the app pins the version), no crash reports.
     await api('PATCH', 'config/options', { urAccepted: -1, startBrowser: false, autoUpgradeIntervalH: 0, crashReportingEnabled: false })
     myID = (await api('GET', 'system/status')).myID
