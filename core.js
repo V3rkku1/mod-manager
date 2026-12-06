@@ -5,7 +5,7 @@ const net = require('net')
 const { zipSync, unzipSync, strToU8, strFromU8, Zip, ZipDeflate } = require('fflate')
 const { finished } = require('stream/promises')
 const { json, get, q, inside, write, remove, walk, pool } = require('./lib')
-const MC = require('./mc'), auth = require('./auth'), tunnel = require('./tunnel'), lib = require('./lib')
+const MC = require('./mc'), auth = require('./auth'), tunnel = require('./tunnel'), upnp = require('./upnp'), lib = require('./lib')
 const crypto = require('crypto')
 const Social = require('./social')
 
@@ -715,7 +715,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const pit = require('./playit')(path.join(root, '..'))
   const st = require('./syncthing')(path.join(root, '..'), { kill: p => killTree(p.pid) })
   const playitSecret = () => { const v = settings().playitSecret; try { return v ? decrypt(v) : null } catch { return null } }
-  const fivem = require('./fivem')(path.join(root, '..'), { emit, pit, playitSecret, encrypt, decrypt })
+  const fivem = require('./fivem')(path.join(root, '..'), { emit, pit, playitSecret, encrypt, decrypt, upnp: () => settings().tunnel === 'upnp' && upnp })
   lib.progress.hook = d => emit('dl', d)
   const diff = (p, d) => {
     const have = Object.fromEntries(p.mods.filter(m => m.src !== 'local').map(m => [m.id, vidOf(m)])), want = Object.fromEntries(d.m.map(([id, v]) => [id, v]))
@@ -1639,6 +1639,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       for (const [k, ok] of Object.entries(LOOK)) if (k in patch && !ok(patch[k])) delete patch[k]
       if ('launcher' in patch && !['official', 'prism', 'multimc', 'custom'].includes(patch.launcher)) delete patch.launcher
       if ('updateMode' in patch && !['auto', 'ask', 'manual'].includes(patch.updateMode)) delete patch.updateMode
+      if ('tunnel' in patch && !['auto', 'upnp', 'bore'].includes(patch.tunnel)) delete patch.tunnel
       if ('profileOrder' in patch && !(Array.isArray(patch.profileOrder) && patch.profileOrder.length < 1000 && patch.profileOrder.every(x => typeof x === 'string' && /^\w+$/.test(x)))) delete patch.profileOrder
       if ('presence' in patch) patch.presence = !!patch.presence
       const pick = ['presence', 'profileOrder', 'modioKey', 'curseforgeKey', 'nexusKey', 'nxmHandler', 'modrinthToken', 'msClientId', 'githubToken', 'prismPath', 'launcher', 'customCmd', 'autoStart', 'autoUpdate', 'updateMode', 'tunnel', 'deployMode', ...Object.keys(LOOK)].filter(k => k in patch)
@@ -2446,7 +2447,18 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       if (s.address) return s.address
       const port = +s.lan.split(':')[1], kind = kindOf(load(pid)), secret = playitSecret()
       const log = line => { s.log.push(line); emit('slog', { pid, line }) }
-      if (secret && settings().tunnel !== 'bore') {
+      if (settings().tunnel === 'upnp') {
+        // Router port forwarding: the same ports on the router's public IP. s.tunnel.close() removes them when the server stops.
+        log('Asking your router to forward the port (UPnP)…')
+        const sdir = sdirOf(pid, kind), voice = ['mods', 'plugins'].some(d => fs.existsSync(path.join(sdir, d)) && fs.readdirSync(path.join(sdir, d)).some(f => /voicechat/i.test(f)))
+        s.tunnel = await upnp.map([{ port, protocol: kind === 'bedrock' ? 'UDP' : 'TCP' }, ...kind !== 'bedrock' && s.bedrock ? [{ port: 19132, protocol: 'UDP' }] : [],
+          ...voice ? [{ port: 24454, protocol: 'UDP' }] : []], `Mod Manager: ${load(pid).name}`)
+        s.address = `${s.tunnel.ip}:${port}`
+        if (kind !== 'bedrock' && s.bedrock) s.bedrockPublic = `${s.tunnel.ip}:19132`
+        if (voice) s.voice = `${s.tunnel.ip}:24454`
+        s.upnp = true
+        log(`Port ${port} forwarded. If friends still can't join, allow Java (or the server) through Windows Firewall.`)
+      } else if (secret && settings().tunnel !== 'bore') {
         log('Opening playit.gg tunnel…')
         await pit.startAgent(secret, log)
         s.playit = true
@@ -2472,7 +2484,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       emit('sstatus', { pid })
       // Check from outside, the way a friend's game connects (in the background; a fresh tunnel can need a few seconds).
       if (kind !== 'bedrock') setTimeout(() => s.address && pingMc(s.address).then(r => log(`Friends can join ${s.address} ✓ (answered in ${r.ms} ms, ${r.online}/${r.max ?? '?'} players)`),
-        e => log(`Warning: ${s.address} did not answer from the internet (${e.message}). Check Server → Diagnostics in a minute.`)), 5000)
+        e => log(s.upnp ? `Could not reach ${s.address} from this PC (${e.message}). Many routers can't loop back to themselves: ask a friend to try joining.`
+          : `Warning: ${s.address} did not answer from the internet (${e.message}). Check Server → Diagnostics in a minute.`)), 5000)
       return s.address
     },
     // Snapshots / rollback

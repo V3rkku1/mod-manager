@@ -39,7 +39,7 @@ function cfgText(o, license, resources, dbPassword) {
   ].filter(Boolean).join('\n')
 }
 
-module.exports = (dataDir, { emit = () => {}, pit, playitSecret, encrypt = s => s, decrypt = s => s, fetchJson = json }) => {
+module.exports = (dataDir, { emit = () => {}, pit, playitSecret, upnp = () => null, encrypt = s => s, decrypt = s => s, fetchJson = json }) => {
   const base = path.join(dataDir, 'fivem'), art = path.join(base, 'server'), idir = id => path.join(base, 'instances', id)
   const run = {}, lastLog = {}, dbs = {}
   const checkId = id => { if (!/^[a-z0-9]+$/.test(id || '') || !fs.existsSync(path.join(idir(id), 'instance.json'))) throw new Error('Unknown FiveM server'); return id }
@@ -200,7 +200,7 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, encrypt = s => 
         s.child.stdout.on('data', out); s.child.stderr.on('data', out)
         s.child.on('error', e => log(id, e.message))
         s.child.on('exit', c => {
-          lastLog[id] = s.log; s.log.push(`FiveM server stopped (${c})`); delete run[id]; changed(id)
+          lastLog[id] = s.log; s.log.push(`FiveM server stopped (${c})`); delete run[id]; s.forward?.close(); changed(id)
           if (s.restart) return api.start(id).catch(e => (dbStop(id), log(id, e.message)))
           // Crash: start again, at most 3 times in 10 minutes. The database keeps running in between.
           const recent = s.crashes.filter(t => Date.now() - t < 600e3)
@@ -252,8 +252,18 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, encrypt = s => 
       const s = run[id], o = load(id)
       if (!s) throw new Error('Start the server first')
       if (s.address) return s.address
+      const router = upnp()
+      if (router) { // UPnP chosen in Settings → Accounts: the router forwards TCP and UDP on the same port
+        log(id, 'Asking your router to forward the port (UPnP)…')
+        s.forward = await router.map([{ port: o.port, protocol: 'TCP' }, { port: o.port, protocol: 'UDP' }], `Mod Manager: ${o.name}`)
+        if (!run[id]) { s.forward.close(); throw new Error('The server stopped') }
+        s.address = `${s.forward.ip}:${o.port}`
+        log(id, `Port ${o.port} forwarded. Friends join with F8 → connect ${s.address}. If they can't, allow FXServer through Windows Firewall.`)
+        changed(id)
+        return s.address
+      }
       const secret = playitSecret()
-      if (!secret) throw new Error('Link a free playit.gg account in Settings → Accounts first (FiveM needs TCP and UDP)')
+      if (!secret) throw new Error('Link a free playit.gg account, or choose router port forwarding (UPnP), in Settings → Accounts')
       log(id, 'Opening playit.gg tunnel…')
       await pit.startAgent(secret, l => log(id, l))
       s.address = await pit.tunnel(secret, { name: `mm-fivem-${id}`, localPort: o.port, kind: 'both' })

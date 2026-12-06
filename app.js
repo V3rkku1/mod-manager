@@ -1722,11 +1722,15 @@ const steamDlgClose = () => { $('#steamDlg').close(); $('#steamHost').replaceChi
 $('#steamDlgClose').onclick = steamDlgClose
 async function showPlayit() {
   const st = await api.playitStatus()
-  $('#pitBox').innerHTML = st.linked
+  const way = st.tunnel === 'upnp' || st.tunnel === 'bore' ? st.tunnel : 'auto'
+  $('#pitBox').innerHTML = (st.linked
     ? `<div class="acct on"><span class="dot on"></span><b>playit.gg linked</b>
-        <label class="check small"><input type="checkbox" class="switch" id="pitUse" ${st.tunnel !== 'bore' ? 'checked' : ''}> Use for public addresses</label>
         <button type="button" class="danger" id="pitUnlink">Unlink</button></div>`
-    : `<button type="button" id="pitLink" class="primary">${ic('globe')} Link playit.gg account (free)</button><div id="pitWait" class="muted small"></div>`
+    : `<button type="button" id="pitLink" class="primary">${ic('globe')} Link playit.gg account (free)</button><div id="pitWait" class="muted small"></div>`)
+    + `<label class="setrow"><div><b>Public address for servers</b><small>What "Get public address" uses for Minecraft and FiveM servers</small></div>
+      <select id="tunnelPick"><option value="auto" ${way === 'auto' ? 'selected' : ''}>${st.linked ? 'playit.gg (recommended)' : 'Automatic: playit.gg once linked, else bore.pub'}</option>
+      <option value="upnp" ${way === 'upnp' ? 'selected' : ''}>Router (UPnP)</option><option value="bore" ${way === 'bore' ? 'selected' : ''}>bore.pub (Java only, no account)</option></select></label>
+      ${way === 'upnp' ? '<p class="muted small">Your router forwards the server\'s port to this PC and friends join your own IP: fastest, no middleman. Needs UPnP turned on in the router and a public IP of your own (not shared by your provider). The port closes again when the server stops.</p>' : ''}`
 }
 $('#pitBox').addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return
@@ -1740,7 +1744,7 @@ $('#pitBox').addEventListener('click', async e => {
     try { await api.playitLinkFinish(c.code); toast('playit.gg linked') } finally { showPlayit() }
   })
 })
-$('#pitBox').addEventListener('change', e => { if (e.target.id === 'pitUse') run(() => api.saveSettings({ tunnel: e.target.checked ? 'auto' : 'bore' })) })
+$('#pitBox').addEventListener('change', async e => { if (e.target.id === 'tunnelPick') await run(() => api.saveSettings({ tunnel: e.target.value })), showPlayit() })
 
 // ---- Changelogs ----
 async function showChanges(src, id, name, vid, version) {

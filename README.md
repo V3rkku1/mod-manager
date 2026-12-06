@@ -134,6 +134,7 @@ Server tab (Minecraft profiles), a self-hosting panel similar to SquidServers:
 - **MySQL database** (Settings → Database): for ESX, QBCore and other frameworks. On the next start the app downloads MariaDB (MySQL-compatible, portable, checksum-checked) and the oxmysql resource, creates a `fivem` database with a random root password, writes `mysql_connection_string` and starts the database with the server (stopped cleanly with it, kept running through restarts). Reachable only from this PC (127.0.0.1); each server gets its own port from 3306 up. **Copy login** gives host, port, user and password for txAdmin's setup or HeidiSQL.
 - **Manage with txAdmin** (Settings): hands the instance to FiveM's web panel instead (recipes like QBCore and ESX, bans, admins). Only one txAdmin server runs at a time.
 - Closing the window keeps running servers in the tray, like the Minecraft server.
+- **Router port forwarding (UPnP)**: Settings → Accounts → Public address for servers → Router (UPnP). "Get public address" / "Public address" then asks the router to forward the server's port (FiveM: TCP and UDP; Minecraft: TCP, plus UDP for Bedrock/Geyser and voice chat) and friends join your own public IP. The forward is removed when the server stops. Needs UPnP on in the router and a public IP of your own: a shared provider IP (CGNAT) is detected and explained.
 
 ## World sync (host when you're not around)
 
