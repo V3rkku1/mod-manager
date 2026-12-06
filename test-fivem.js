@@ -27,6 +27,16 @@ const fivem = F(dir, { pit: {}, playitSecret: () => null, encrypt: s => 'enc:' +
   assert.match(cfg, /endpoint_add_udp "0\.0\.0\.0:1024"/); assert.match(cfg, /sv_maxclients 48/); assert.match(cfg, /set onesync off/)
   assert.match(cfg, /ensure cars/); assert.doesNotMatch(cfg, /ensure chat/); assert.match(cfg, /sv_licenseKey "cfxk_abc"/)
 
+  // MySQL: own port and password per server, password never sent to the window, oxmysql ensured first.
+  o = fivem.update(a.id, { db: true }); const o2 = fivem.update(b.id, { db: true })
+  assert.strictEqual(o.dbPort, 3306); assert.strictEqual(o2.dbPort, 3307); assert.strictEqual(o.dbPassword, undefined)
+  const login = fivem.dbInfo(a.id); assert.match(login.password, /^[0-9a-f]{32}$/); assert.notStrictEqual(login.password, fivem.dbInfo(b.id).password)
+  assert.strictEqual(fivem.update(a.id, { db: false }).dbPort, 3306); fivem.update(a.id, { db: true }); assert.strictEqual(fivem.dbInfo(a.id).password, login.password) // off/on keeps the database login
+  fs.mkdirSync(path.join(res, '[added]/oxmysql'), { recursive: true }); fs.writeFileSync(path.join(res, '[added]/oxmysql/fxmanifest.lua'), ''); fivem.setResource(a.id, 'oxmysql', true)
+  const dbcfg = F.cfgText(fivem.status(a.id), 'k', F.findResources(res), login.password)
+  assert.match(dbcfg, new RegExp(`set mysql_connection_string "mysql://root:${login.password}@127\\.0\\.0\\.1:3306/fivem`))
+  assert(dbcfg.indexOf('ensure oxmysql') < dbcfg.indexOf('ensure cars'))
+
   // Start: needs a license key (unless txAdmin), and Windows.
   await assert.rejects(fivem.start(b.id), /license key/)
   if (process.platform !== 'win32') { await assert.rejects(fivem.start(a.id), /Windows only/); assert.deepStrictEqual(fivem.running(), []) }

@@ -187,13 +187,18 @@ async function fvSettings(s) {
       ${row('Restart after a crash', 'At most 3 times in 10 minutes', sw('autoRestart', s.autoRestart))}
       ${row('Manage with txAdmin', 'FiveM\'s web panel with recipes (QBCore, ESX), bans and admins. Settings and resources here are then not used', sw('txadmin', s.txadmin))}
     </div>
+    <h4>Database</h4><div class="setcard">
+      ${row('MySQL database', 'Needed by ESX, QBCore and most frameworks. Downloads MariaDB (MySQL-compatible, about 90 MB) and oxmysql, and starts with the server. Only this PC can reach it', sw('db', s.db))}
+    </div>
     <div class="row fvsave"><button type="submit" class="primary grow0">${ic('check')} Save</button><span></span><button type="button" class="danger grow0" id="fvDelete">${ic('trash')} Delete server</button></div>
-  </fieldset></form>`
+  </fieldset>
+    ${s.db && s.dbPort ? `<div class="setcard">${row('Database login', `127.0.0.1:${s.dbPort} · user root · database fivem. For txAdmin's setup or a database tool like HeidiSQL`, `<button type="button" class="grow0" data-fvdb>${ic('copy')} Copy login</button>`)}</div>` : ''}
+  </form>`
   $('#fvForm').onsubmit = async e => {
     e.preventDefault()
     const f = e.target.elements, v = { gameBuild: f.gameBuild.value }
     for (const k of ['name', 'hostname', 'desc', 'tags', 'maxPlayers', 'port']) v[k] = f[k].value
-    for (const k of ['onesync', 'private', 'autoRestart', 'txadmin']) v[k] = f[k].checked
+    for (const k of ['onesync', 'private', 'autoRestart', 'txadmin', 'db']) v[k] = f[k].checked
     if (f.license.value.trim()) v.license = f.license.value
     if (await run(() => api.fivemUpdate(fvSel, v))) toast('Saved'), fvDraw()
   }
@@ -209,13 +214,14 @@ $('#fivemPage').addEventListener('click', async e => {
   const t = e.target.closest('button, input.switch'); if (!t) return
   if (t.dataset.fvtab) return fvTab = t.dataset.fvtab, fvDraw()
   if ('fvnew' in t.dataset) return $('#fvNew').click()
+  if ('fvdb' in t.dataset) { e.preventDefault(); const d = await run(() => api.fivemDbInfo(fvSel)); if (d) navigator.clipboard.writeText(`Host: ${d.host}\nPort: ${d.port}\nUser: ${d.user}\nPassword: ${d.password}\nDatabase: ${d.database}`).then(() => toast('Database login copied')); return }
   if (t.dataset.fvcopy) return navigator.clipboard.writeText(t.dataset.fvcopy).then(() => toast('Copied — send it to your friends'))
   if (t.dataset.kick) { const r = await ask(`Kick ${t.dataset.name}? Reason:`, 'Kicked by the host'); if (r !== null) api.fivemKick(fvSel, t.dataset.kick, r), toast(`${t.dataset.name} kicked`) }
   if (t.dataset.resrestart) return e.preventDefault(), api.fivemRestartResource(fvSel, t.dataset.resrestart), toast(`Restarting ${t.dataset.resrestart}`)
   if (t.dataset.res) return run(() => api.fivemSetResource(fvSel, t.dataset.res, t.checked))
   if (t.id === 'fvAddRes') { const f = await api.openFile(['zip', '7z', 'rar']); if (!f) return; const added = await run(() => api.fivemAddResource(fvSel, f)); if (added) toast(`Added ${added.join(', ')}`), fvDraw() }
   if (t.id === 'fvDelete') {
-    if (!confirm(`Delete "${$('#fvName').textContent}"?\n\nIts resources, settings and txAdmin data are deleted for good.`)) return
+    if (!confirm(`Delete "${$('#fvName').textContent}"?\n\nIts resources, settings, MySQL database and txAdmin data are deleted for good.`)) return
     if (await run(() => api.fivemRemove(fvSel))) fvSel = null, toast('Server deleted'), fvDraw()
   }
 })

@@ -1,11 +1,14 @@
 // FiveM servers: instances that share one downloaded FXServer build. Each instance has its own folder with resources and a
 // server.cfg the app writes from its settings (own lines go in custom.cfg). An instance can be handed to txAdmin instead.
 // Skipped: Linux builds (fx.tar.xz), bans/permissions UI (txAdmin has them), resource store.
-const fs = require('fs'), path = require('path'), crypto = require('crypto'), { spawn } = require('child_process')
+const fs = require('fs'), path = require('path'), crypto = require('crypto'), net = require('net'), { spawn, execFile } = require('child_process'), { unzipSync } = require('fflate')
 const { json, bytes, extract, write } = require('./lib')
 const VERSIONS = 'https://changelogs-live.fivem.net/api/changelog/versions/win32/server'
 const BASE_RES = 'https://codeload.github.com/citizenfx/cfx-server-data/zip/refs/heads/master'
 const PANEL_PORT = 40120
+// MySQL for frameworks (ESX, QBCore…): MariaDB's portable Windows zip (checksum from its API) and the oxmysql resource.
+const MARIADB = 'https://downloads.mariadb.org/rest-api/mariadb/11.4/latest/'
+const OXMYSQL = 'https://github.com/overextended/oxmysql/releases/latest/download/oxmysql.zip'
 const DEFAULT_ON = ['mapmanager', 'chat', 'spawnmanager', 'sessionmanager', 'basic-gamemode', 'hardcap', 'rconlog']
 const BUILDS = ['', '2189', '2372', '2545', '2612', '2699', '2802', '2944', '3095', '3258', '3323', '3407']
 const str = (v, max) => String(v ?? '').replace(/["\r\n]/g, '').slice(0, max) // cfg values: no quotes or line breaks
@@ -20,7 +23,7 @@ function findResources(dir, cat = '') {
   })
 }
 
-function cfgText(o, license, resources) {
+function cfgText(o, license, resources, dbPassword) {
   const on = new Set(o.enabled)
   return [
     '# Written by Mod Manager on every start. Put your own lines in custom.cfg.',
@@ -29,18 +32,20 @@ function cfgText(o, license, resources) {
     o.tags && `sets tags "${str(o.tags, 200)}"`, `sv_maxclients ${o.maxPlayers}`, `set onesync ${o.onesync ? 'on' : 'off'}`,
     o.gameBuild && `sv_enforceGameBuild ${o.gameBuild}`, o.private && 'sv_master1 ""', license && `sv_licenseKey "${str(license, 200)}"`,
     'add_ace group.admin command allow', 'add_ace resource.mm command allow',
-    ...resources.filter(r => on.has(r.name)).map(r => `ensure ${r.name}`),
+    dbPassword && `set mysql_connection_string "mysql://root:${dbPassword}@127.0.0.1:${o.dbPort}/fivem?charset=utf8mb4"`,
+    // oxmysql first: resources that use the database need it running.
+    ...resources.filter(r => on.has(r.name)).sort((a, b) => (b.name === 'oxmysql') - (a.name === 'oxmysql')).map(r => `ensure ${r.name}`),
     'exec custom.cfg', '',
   ].filter(Boolean).join('\n')
 }
 
 module.exports = (dataDir, { emit = () => {}, pit, playitSecret, encrypt = s => s, decrypt = s => s, fetchJson = json }) => {
   const base = path.join(dataDir, 'fivem'), art = path.join(base, 'server'), idir = id => path.join(base, 'instances', id)
-  const run = {}, lastLog = {}
+  const run = {}, lastLog = {}, dbs = {}
   const checkId = id => { if (!/^[a-z0-9]+$/.test(id || '') || !fs.existsSync(path.join(idir(id), 'instance.json'))) throw new Error('Unknown FiveM server'); return id }
   const load = id => JSON.parse(fs.readFileSync(path.join(idir(checkId(id)), 'instance.json'), 'utf8'))
   const save = o => (fs.writeFileSync(path.join(idir(o.id), 'instance.json'), JSON.stringify(o, null, 1)), o)
-  const pub = o => ({ ...o, license: undefined, hasLicense: !!o.license }) // the key never goes back to the window
+  const pub = o => ({ ...o, license: undefined, hasLicense: !!o.license, dbPassword: undefined }) // secrets never go back to the window
   const log = (id, line) => { const l = run[id]?.log || (lastLog[id] ||= []); l.push(line); if (l.length > 2000) l.shift(); emit('fivem', { id, line }) }
   const changed = id => emit('fivem', { id })
 
@@ -66,6 +71,67 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, encrypt = s => 
     for (const [f, d] of Object.entries(files)) { const m = f.match(/^[^/]+\/resources\/(.+)$/); if (m) write(res, m[1], d) }
   }
 
+  const exec = (file, args, env = {}) => new Promise((ok, no) => execFile(file, args, { windowsHide: true, timeout: 60e3, env: { ...process.env, ...env } },
+    (e, out, err) => e ? no(new Error(`${path.basename(file)}: ${(err || e.message).trim().split('\n').pop()}`)) : ok(out)))
+  const waitPort = async (port, ms) => {
+    for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 500)))
+      if (await new Promise(ok => net.connect(port, '127.0.0.1').on('connect', function () { this.destroy(); ok(true) }).on('error', () => ok(false)))) return
+    throw new Error('The database did not start in time')
+  }
+  const dbBin = path.join(base, 'mariadb', 'bin')
+  async function mariadb(id) {
+    if (fs.existsSync(path.join(dbBin, 'mariadbd.exe'))) return
+    const [ver, rel] = Object.entries((await fetchJson(MARIADB)).releases || {})[0] || [], f = rel?.files.find(f => /winx64\.zip$/.test(f.file_name))
+    if (!f) throw new Error('Could not find MariaDB for Windows. Check your internet connection.')
+    log(id, `Downloading MariaDB ${ver} (MySQL database)…`)
+    const data = await bytes(f.file_download_url.replace(/^http:/, 'https:'))
+    if (crypto.createHash('sha256').update(data).digest('hex') !== f.checksum?.sha256sum) throw new Error('The MariaDB download is damaged (checksum mismatch). Try again.')
+    // Only the programs and their data files: the zip also holds tests and debug files.
+    const files = unzipSync(data, { filter: e => /^[^/]+\/(bin|share)\//.test(e.name) && !/\.pdb$/.test(e.name) })
+    for (const [n, d] of Object.entries(files)) if (!n.endsWith('/')) write(path.join(base, 'mariadb'), n.split('/').slice(1).join('/'), d)
+  }
+  // The instance's own database: created on first use, reachable only from this PC.
+  async function dbStart(id, o) {
+    if (dbs[id]) return
+    await mariadb(id)
+    const data = path.join(idir(id), 'mysql'), pw = decrypt(o.dbPassword)
+    if (!fs.existsSync(path.join(data, 'my.ini'))) {
+      log(id, 'Creating the MySQL database…')
+      await exec(path.join(dbBin, 'mariadb-install-db.exe'), [`--datadir=${data}`, `--port=${o.dbPort}`, `--password=${pw}`])
+    }
+    log(id, `Starting MySQL on 127.0.0.1:${o.dbPort}…`)
+    const child = dbs[id] = spawn(path.join(dbBin, 'mariadbd.exe'), [`--defaults-file=${path.join(data, 'my.ini')}`, '--bind-address=127.0.0.1', `--port=${o.dbPort}`, '--console'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const out = d => String(d).split(/\r?\n/).filter(Boolean).forEach(l => log(id, `[mysql] ${l}`))
+    child.stdout.on('data', out); child.stderr.on('data', out)
+    child.on('error', e => log(id, `[mysql] ${e.message}`))
+    child.on('exit', () => { if (dbs[id] === child) delete dbs[id] })
+    await waitPort(o.dbPort, 30e3)
+    await exec(path.join(dbBin, 'mariadb.exe'), ['-h127.0.0.1', `-P${o.dbPort}`, '-uroot', '-e', 'CREATE DATABASE IF NOT EXISTS fivem CHARACTER SET utf8mb4'], { MYSQL_PWD: pw })
+  }
+  // Clean shutdown (no recovery on next start); killed if it hasn't stopped after 20 s.
+  function dbStop(id) {
+    const c = dbs[id]; if (!c) return
+    delete dbs[id]
+    const o = load(id)
+    execFile(path.join(dbBin, 'mariadb-admin.exe'), ['-h127.0.0.1', `-P${o.dbPort}`, '-uroot', 'shutdown'], { windowsHide: true, env: { ...process.env, MYSQL_PWD: decrypt(o.dbPassword) } }, e => e && c.kill())
+    setTimeout(() => c.exitCode === null && c.kill(), 20e3)
+  }
+  // Resource folders (with an fxmanifest.lua) from an unpacked archive go to resources/[added] and are turned on.
+  function addFiles(id, fallbackName, files) {
+    const o = load(id), res = path.join(idir(id), 'resources', '[added]')
+    const roots = [...new Set(Object.keys(files).filter(f => /(^|\/)(fxmanifest|__resource)\.lua$/.test(f)).map(f => f.split('/').slice(0, -1).join('/')))]
+    if (!roots.length) throw new Error('No FiveM resource (fxmanifest.lua) in this file')
+    const added = []
+    for (const r of roots) {
+      const name = (r.split('/').pop() || fallbackName).replace(/-(main|master)$/, '').replace(/[^\w.-]/g, '') || 'resource'
+      for (const [f, d] of Object.entries(files)) if (r ? f.startsWith(r + '/') : true) write(path.join(res, name), r ? f.slice(r.length + 1) : f, d)
+      added.push(name)
+    }
+    o.enabled = [...new Set([...o.enabled, ...added])]; save(o)
+    if (run[id]?.ready && !o.txadmin) api.cmd(id, 'refresh'), added.forEach(n => api.cmd(id, `ensure ${n}`))
+    return added
+  }
+
   const api = {
     list: () => fs.existsSync(path.join(base, 'instances')) ? fs.readdirSync(path.join(base, 'instances')).filter(id => { try { return checkId(id) } catch { return false } })
       .map(id => ({ ...pub(load(id)), running: !!run[id], ready: !!run[id]?.ready })).sort((a, b) => a.created - b.created) : [],
@@ -88,6 +154,11 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, encrypt = s => 
       if (!o.onesync) o.maxPlayers = Math.min(o.maxPlayers, 48) // more than 48 needs OneSync
       if ('gameBuild' in p && BUILDS.includes(String(p.gameBuild))) o.gameBuild = String(p.gameBuild)
       if (p.license !== undefined) o.license = String(p.license).trim() ? encrypt(String(p.license).trim()) : ''
+      if ('db' in p) o.db = !!p.db
+      if (o.db && !o.dbPassword) { // first time on: own port and a random root password, kept with the database
+        const used = new Set(api.list().map(x => x.dbPort)); let port = 3306; while (used.has(port)) port++
+        o.dbPort = port; o.dbPassword = encrypt(crypto.randomBytes(16).toString('hex'))
+      }
       return pub(save(o))
     },
     remove: id => {
@@ -96,7 +167,9 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, encrypt = s => 
     },
     dir: id => idir(checkId(id)),
     builds: () => BUILDS,
-    status: id => { const o = load(id), s = run[id]; return { ...pub(o), running: !!s, ready: !!s?.ready, since: s?.since, address: s?.address, log: s?.log || lastLog[id] || [], panel: o.txadmin ? `http://localhost:${PANEL_PORT}` : null, playit: !!playitSecret() } },
+    // For txAdmin's setup or a database tool such as HeidiSQL.
+    dbInfo: id => { const o = load(id); if (!o.dbPassword) throw new Error('Turn on the MySQL database in Settings first'); return { host: '127.0.0.1', port: o.dbPort, user: 'root', password: decrypt(o.dbPassword), database: 'fivem' } },
+    status: id => { const o = load(id), s = run[id]; return { ...pub(o), dbOn: !!dbs[id], running: !!s, ready: !!s?.ready, since: s?.since, address: s?.address, log: s?.log || lastLog[id] || [], panel: o.txadmin ? `http://localhost:${PANEL_PORT}` : null, playit: !!playitSecret() } },
 
     start: async id => {
       const o = load(id)
@@ -108,10 +181,15 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, encrypt = s => 
       try {
         const exe = await binary(id)
         if (!o.txadmin) await baseResources(id)
-        if (run[id] !== s) return false // stopped while downloading
+        if (o.db) {
+          if (!o.txadmin && !findResources(path.join(idir(id), 'resources')).some(r => r.name === 'oxmysql'))
+            log(id, 'Downloading oxmysql…'), addFiles(id, 'oxmysql', await extract('oxmysql.zip', await bytes(OXMYSQL)))
+          await dbStart(id, o)
+        }
+        if (run[id] !== s) return dbStop(id), false // stopped while downloading
         let args = [], env = process.env
         if (o.txadmin) env = { ...process.env, TXHOST_DATA_PATH: path.join(idir(id), 'txData'), TXHOST_TXA_PORT: String(PANEL_PORT) }
-        else fs.writeFileSync(path.join(idir(id), 'server.cfg'), cfgText(o, decrypt(o.license), findResources(path.join(idir(id), 'resources')))), args = ['+exec', 'server.cfg']
+        else fs.writeFileSync(path.join(idir(id), 'server.cfg'), cfgText(load(id), decrypt(o.license), findResources(path.join(idir(id), 'resources')), o.db && decrypt(o.dbPassword))), args = ['+exec', 'server.cfg']
         log(id, o.txadmin ? `Starting with txAdmin: http://localhost:${PANEL_PORT}` : `Starting on port ${o.port}…`)
         s.child = spawn(exe, args, { cwd: idir(id), env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
         s.since = Date.now()
@@ -123,22 +201,23 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, encrypt = s => 
         s.child.on('error', e => log(id, e.message))
         s.child.on('exit', c => {
           lastLog[id] = s.log; s.log.push(`FiveM server stopped (${c})`); delete run[id]; changed(id)
-          if (s.restart) return api.start(id).catch(e => log(id, e.message))
-          // Crash: start again, at most 3 times in 10 minutes.
+          if (s.restart) return api.start(id).catch(e => (dbStop(id), log(id, e.message)))
+          // Crash: start again, at most 3 times in 10 minutes. The database keeps running in between.
           const recent = s.crashes.filter(t => Date.now() - t < 600e3)
-          if (!s.stopping && c && load(id).autoRestart && recent.length < 3) {
+          if (!(!s.stopping && c && load(id).autoRestart && recent.length < 3)) return dbStop(id)
+          {
             log(id, 'The server crashed. Starting it again in 5 seconds…')
             setTimeout(() => !run[id] && api.start(id).then(() => run[id] && (run[id].crashes = [...recent, Date.now()])).catch(e => log(id, e.message)), 5000)
           }
         })
-      } catch (e) { s.log.push(e.message); lastLog[id] = s.log; delete run[id]; changed(id); throw e }
+      } catch (e) { s.log.push(e.message); lastLog[id] = s.log; delete run[id]; dbStop(id); changed(id); throw e }
       return true
     },
     // txAdmin runs the game server as a child process: stop the whole tree.
     stop: (id, restart = false) => {
       const s = run[id]; if (!s) return true
       s.stopping = true; s.restart = restart
-      if (!s.child) { delete run[id]; changed(id); return true }
+      if (!s.child) { delete run[id]; dbStop(id); changed(id); return true }
       if (process.platform === 'win32') spawn('taskkill', ['/pid', String(s.child.pid), '/T', '/F'], { windowsHide: true })
       else s.child.kill()
       return true
@@ -166,20 +245,7 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, encrypt = s => 
     },
     restartResource: (id, name) => api.cmd(id, `restart ${str(name, 80).replace(/\s/g, '')}`),
     // A resource .zip: every folder in it with an fxmanifest.lua is copied in and turned on.
-    addResource: async (id, file) => {
-      const o = load(id), res = path.join(idir(id), 'resources', '[added]'), files = await extract(path.basename(file), fs.readFileSync(file))
-      const roots = [...new Set(Object.keys(files).filter(f => /(^|\/)(fxmanifest|__resource)\.lua$/.test(f)).map(f => f.split('/').slice(0, -1).join('/')))]
-      if (!roots.length) throw new Error('No FiveM resource (fxmanifest.lua) in this file')
-      const added = []
-      for (const r of roots) {
-        const name = (r.split('/').pop() || path.basename(file, path.extname(file))).replace(/-(main|master)$/, '').replace(/[^\w.-]/g, '') || 'resource'
-        for (const [f, d] of Object.entries(files)) if (r ? f.startsWith(r + '/') : true) write(path.join(res, name), r ? f.slice(r.length + 1) : f, d)
-        added.push(name)
-      }
-      o.enabled = [...new Set([...o.enabled, ...added])]; save(o)
-      if (run[id]?.ready && !o.txadmin) api.cmd(id, 'refresh'), added.forEach(n => api.cmd(id, `ensure ${n}`))
-      return added
-    },
+    addResource: async (id, file) => addFiles(id, path.basename(file, path.extname(file)), await extract(path.basename(file), fs.readFileSync(file))),
 
     // FiveM needs TCP and UDP on one port: a playit.gg "both" tunnel keeps them on the same public port.
     share: async id => {
