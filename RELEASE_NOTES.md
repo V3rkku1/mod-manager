@@ -1,18 +1,9 @@
-## What's new in 0.37.0
+## What's new in 0.37.1
 
-**Servers in one place**
-- **+ → Servers → FiveM** makes a new server. Each hosted server gets its own icon on the left bar (green dot while running); click it to open. More server kinds can be added to this list later.
-
-**Router port forwarding (UPnP)**
-- Settings → Accounts → Public address for servers → **Router (UPnP)**. "Get public address" asks your router to forward the port, and friends join your own public IP. Works for Minecraft (Java, Bedrock/Geyser, voice chat) and FiveM.
-- The router confirms the forward points at this PC. Forwards are removed when the server stops, renewed hourly while it runs, and cleaned up after a crash.
-- A shared provider IP (CGNAT) is detected and explained; use playit.gg then.
-
-**Minecraft server packs**
-- **Server → Mods**: see the pack's mods, switch off, remove, add a `.jar`, or add server mods from Modrinth (matching loader and version; client-only mods refused; downloads checked).
-- **Server → Configs**: the config editor (forms, search, undo) on the server's own configs.
-- **World sync** now carries the pack's mods and configs too: whoever in the group hosts next runs the same set.
+**Shared groups with Modrinth modpacks**
+- Friends now get every file of the modpack, also jars that are not on Modrinth (CurseForge-only mods, files inside the pack) and its configs. The group shares the modpack itself; each friend's app installs the same pack version, then the group's own changes on top.
+- When anyone updates the modpack, the others follow on their next sync.
+- Everyone in the group needs this update.
 
 **Fixes**
-- Two friends starting the same synced world at once: the host lock is no longer taken over, and both get a warning to stop and join one server.
-- Plugin search results no longer push the Install button off-screen.
+- "Syncthing stopped while starting": a Syncthing left running by an earlier app run (crash, force close, update) is now stopped and started again. Only Mod Manager's own copy is touched. If it still fails, the error shows Syncthing's own message.
