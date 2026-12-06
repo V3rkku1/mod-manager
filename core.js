@@ -453,6 +453,18 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     if (m.files.length) p.mods.push({ ...m, id: `local:${m.name} configs`, src: 'local', name: `${m.name} configs`, vid: undefined, icon: undefined, fromPack: true })
     return p
   }
+  // Mods a pack can't include (CurseForge-only, e.g. FTB Quests) but links for manual download from its own files
+  // (title screen layouts, readmes): curseforge.com/minecraft/mc-mods/<slug>/download/<fileId>.
+  const CF_NEED = /curseforge\.com\/minecraft\/mc-mods\/([\w-]+)\/download\/(\d+)/g
+  const scanNeeds = p => {
+    const out = new Map()
+    for (const m of p.mods.filter(m => m.fromPack)) for (const f of m.files) {
+      if (!/\.(txt|json5?|toml|md|snbt|cfg|ya?ml)$/i.test(f)) continue
+      let t; try { const full = mf(p, m, f); if (fs.statSync(full).size > 1e6) continue; t = fs.readFileSync(full, 'utf8') } catch { continue }
+      for (const [, slug, file] of t.matchAll(CF_NEED)) if (!out.has(slug)) out.set(slug, file)
+    }
+    return [...out].map(([slug, file]) => ({ slug, file }))
+  }
   // Install / update the profile to Modrinth modpack version v (also how a group member gets the pack a friend has).
   async function setPack(pid, id, v) {
     const p = load(pid), f = packFile(v)
@@ -520,6 +532,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     p.mods.push({ ...r.mod, src: 'local', stage })
     await splitPack(p, p.mods.at(-1))
     for (const m of p.mods) shareMod(p, m)
+    p.cfNeeds = scanNeeds(p)
     for (const m of p.mods) if (before.get(m.id)?.disabled) m.disabled = true // mods you turned off stay off after an update
     // Modrinth modpack profiles: the pack's mods come pinned, so only pack updates move them; one you unpinned stays unpinned.
     for (const m of p.mods) if (before.has(m.id) ? before.get(m.id).pinned : p.modpack && m.fromPack && !/ configs$/.test(m.id)) m.pinned = true
@@ -1630,7 +1643,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     return r
   }
   const serialDeploy = (id, o) => serial(deployRaw)(id, o)
-  const parallel = ['listProfiles', 'getProfile', 'syncthingStop', 'syncthingState', 'games', 'modpacks', 'modpackVersions', 'modpackUpdate', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
+  const parallel = ['listProfiles', 'getProfile', 'syncthingStop', 'syncthingState', 'games', 'modpacks', 'modpackVersions', 'modpackUpdate', 'cfNeeds', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
     'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'configs', 'configRead', 'configSearch', 'fixPlan', 'conflicts', 'orphans', 'serverStatus', 'serversState', 'serverDir', 'serverMods', 'packMods', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning', 'fivemList', 'fivemCreate', 'fivemUpdate', 'fivemRemove', 'fivemStatus', 'fivemStart', 'fivemStop', 'fivemRestart', 'fivemCmd', 'fivemPlayers', 'fivemKick', 'fivemResources', 'fivemSetResource', 'fivemRestartResource', 'fivemAddResource', 'fivemShare', 'fivemBuilds', 'fivemDbInfo',
     'serverProps', 'serverPlayers', 'playerAction', 'backups', 'backup', 'pluginSearch', 'shareLog', 'diagnostics', 'sha1Url', 'playitStatus', 'playitLinkStart', 'playitLinkFinish', 'syncStatus', 'snapshots', 'changelog', 'setupStatus', 'playOfficial', 'playPrism', 'watchGame', 'playCustom', 'loadOrder', 'collections', 'collectionMods', 'endorse', 'runTool', 'diskUsage', 'friends', 'presenceTick',
     'githubStatus', 'githubLogin', 'githubLoginFinish', 'githubLogout', 'accounts', 'loginStart', 'loginFinish', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending', 'steamCollections', 'steamCollectionItems', 'steamState', 'diskOverview']
@@ -2923,6 +2936,23 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     // Add files from disk (drag and drop) as untracked "local" mods.
     // A file downloaded on the CurseForge site (its link names the mod and file): added, then kept as that CurseForge mod
     // instead of a plain file, so groups can share it.
+    // The pack's CurseForge-only mods still missing here (scanned once for packs installed before this existed).
+    cfNeeds: pid => {
+      let p = load(pid)
+      if (!p.cfNeeds) p = save({ ...p, cfNeeds: scanNeeds(p) })
+      return p.cfNeeds.filter(n => !p.mods.some(m => m.vid === n.file))
+    },
+    // With a CurseForge API key: install them all here. Without one the window opens each download page instead.
+    cfNeedsInstall: async pid => {
+      if (!settings().curseforgeKey) throw Object.assign(new Error('No CurseForge API key'), { code: 'NOKEY' })
+      const failed = []
+      for (const n of M.cfNeeds(pid)) {
+        const r = await S.curseforge.search(load(pid), n.slug.replace(/-/g, ' '), 1, { kind: 'mod' }).catch(() => null), hit = r?.items.find(i => i.slug === n.slug)
+        if (!hit) { failed.push(`${n.slug}: not found on CurseForge`); continue }
+        await install(pid, 'curseforge', hit.id, n.file, undefined, false).catch(e => failed.push(`${n.slug}: ${e.message}`))
+      }
+      return { profile: load(pid), failed }
+    },
     cfAdopt: (pid, name, modId, fileId) => {
       const p = load(pid), m = p.mods.find(m => m.src === 'local' && m.stage === stageKey('local', path.basename(name)))
       if (!m || !/^\d+$/.test(modId) || !/^\d+$/.test(fileId) || p.mods.some(x => x.id === modId)) return p

@@ -529,12 +529,15 @@ $('#list').addEventListener('click', async e => {
 })
 // Conflicts + "friend updated the pack" banners above the installed list.
 async function banners() {
-  const id = cur.id, [all, f, pu] = await Promise.all([api.conflicts(id).catch(() => []), cur.follow ? api.checkFollow(id).catch(() => null) : null, cur.modpack ? api.modpackUpdate(id).catch(() => null) : null])
+  const id = cur.id, [all, f, pu, need] = await Promise.all([api.conflicts(id).catch(() => []), cur.follow ? api.checkFollow(id).catch(() => null) : null, cur.modpack ? api.modpackUpdate(id).catch(() => null) : null,
+    cur.type === 'modrinth' ? api.cfNeeds(id).catch(() => []) : []])
   if (cur?.id !== id || tab !== 'installed') return
   const c = all.filter(x => !x.ignored), hidden = all.length - c.length
   const unhide = hidden ? `<small class="muted">${hidden} ignored <button class="linkish" data-unign>Show</button></small>` : ''
   const d = f?.diff, n = d ? d.add.length + d.change.length + d.remove.length : 0
-  $('#banners').innerHTML = bisectBox() + (c.length && !cur.bisect ? `<div class="banner warn">${ic('alert')}<div><b>${c.length} problem${c.length > 1 ? 's' : ''}</b> <button class="primary sm" id="fixAll">${ic('wrench')} Fix everything</button> <button class="linkish" data-ignall>Ignore all</button>${c.map((x, i) => `${i === 4 ? `<details><summary>${c.length - 4} more</summary>` : ''}<p>${x.type === 'file' ? `${esc(x.mods.join(' + '))} both write <code>${esc(x.file)}</code> — <b>${esc(x.winner)}</b> wins ${x.ids.slice(0, -1).map((id, i) => `<button class="linkish" data-win="${esc(id)}" data-after="${esc(x.ids.at(-1))}">Use ${esc(x.mods[i])}</button>`).join(' ')}` : x.type === 'missing' ? `${esc(x.mods.join(', '))} need${x.mods.length > 1 ? '' : 's'} <b>${esc(x.depName)}</b> ${x.disabled ? `(switched off) <button class="linkish" data-depon="${esc(x.dep)}">Turn on</button>` : `<button class="linkish" data-depadd="${esc(x.dep)}">Install it</button>`}`
+  $('#banners').innerHTML = bisectBox() + (need.length ? `<div class="banner warn">${ic('download')}<div><b>${need.length} mod${need.length > 1 ? 's' : ''} this modpack can't include</b>
+      <p>${esc(need.map(n => cfName(n.slug)).join(', '))}: CurseForge only, so the pack asks you to download ${need.length > 1 ? 'them' : 'it'}. Mod Manager gets ${need.length > 1 ? 'them' : 'it'} for you.</p></div>
+      <button class="primary" id="cfNeedGet">${ic('download')} Get ${need.length > 1 ? 'them' : 'it'}</button></div>` : '') + (c.length && !cur.bisect ? `<div class="banner warn">${ic('alert')}<div><b>${c.length} problem${c.length > 1 ? 's' : ''}</b> <button class="primary sm" id="fixAll">${ic('wrench')} Fix everything</button> <button class="linkish" data-ignall>Ignore all</button>${c.map((x, i) => `${i === 4 ? `<details><summary>${c.length - 4} more</summary>` : ''}<p>${x.type === 'file' ? `${esc(x.mods.join(' + '))} both write <code>${esc(x.file)}</code> — <b>${esc(x.winner)}</b> wins ${x.ids.slice(0, -1).map((id, i) => `<button class="linkish" data-win="${esc(id)}" data-after="${esc(x.ids.at(-1))}">Use ${esc(x.mods[i])}</button>`).join(' ')}` : x.type === 'missing' ? `${esc(x.mods.join(', '))} need${x.mods.length > 1 ? '' : 's'} <b>${esc(x.depName)}</b> ${x.disabled ? `(switched off) <button class="linkish" data-depon="${esc(x.dep)}">Turn on</button>` : `<button class="linkish" data-depadd="${esc(x.dep)}">Install it</button>`}`
       : x.type === 'duplicate' ? `${esc(x.files.join(' and '))} look like the same mod twice — switch one off`
       : x.type === 'broken' ? `<b>${esc(x.mods[0])}</b>: <code>${esc(x.file)}</code> is ${x.missing ? 'missing' : 'damaged'}${x.local ? ' — add the file again' : ''}`
       : x.type === 'bundled' ? `<b>${esc(x.mods[0])}</b> already contains ${esc(x.mods.slice(1).join(', '))} — switch those off`
@@ -655,6 +658,7 @@ $('#list').onclick = async e => {
   if (fx) { fx.disabled = true; const r = await run(() => api.resolveConflict(cur.id, ...fx.dataset.fixinc.split('|'))); if (r) setProfile(r.profile), showInstalled(), toast(r.text); else fx.disabled = false; return }
   const w = e.target.closest('[data-win]'); if (w) { const p = await run(() => api.moveMod(cur.id, w.dataset.win, w.dataset.after)); if (p) setProfile(p), showInstalled(), toast('Order changed — Deploy to apply'); return }
   if (e.target.id === 'unfollow') return confirm('Stop following? The pack stays, with your changes, and no longer gets your friend\'s updates.') && run(async () => { setProfile(await api.unfollow(cur.id)); render(); toast('Unfollowed — this pack is yours now') })
+  if (e.target.id === 'cfNeedGet') return cfNeedGet(e.target)
   if (e.target.id === 'packUpd') return run(async () => { e.target.disabled = true; e.target.textContent = 'Updating…'; const p = await api.updateModpack(cur.id, e.target.dataset.vid); setProfile(p); render(); toast(packMsg(p.packUpdate)) }).finally(() => e.target.disabled = false)
   if (e.target.id === 'syncFollow') return run(async () => { e.target.disabled = true; const r = await api.sync(cur.id, `gist:${cur.follow.gist}`, { remove: true }); setProfile(r.profile); render(); toast(r.failed.length ? `Synced, ${r.failed.length} failed` : 'Synced with your friend', !!r.failed.length) })
   const el = e.target.closest('.mod'); if (!el || tab === 'server') return
@@ -1282,7 +1286,7 @@ window.onEvent?.((e, d) => {
   if (e === 'toast') toast(d.text, d.error, d.updates && cur?.id === d.pid && { label: 'Check updates', fn: async () => { tab = 'installed'; await render(); checkUpdates() } })
   if (e === 'steamLogin' && $('#steamDlg').open) { steamDlgClose(); toast('Connected to Steam') }
   if (e === 'profileGone') refresh(cur?.id === d.id ? null : cur?.id) // a modpack download that failed or was cancelled
-  if (e === 'profile') { setProfile(d); if (cur?.id === d.id && tab === 'installed') render() } // the Workshop window's button shows progress
+  if (e === 'profile') { setProfile(d); if (cur?.id === d.id && cfQueue) cfNext(); else if (cur?.id === d.id && tab === 'installed') render() } // the Workshop window's button shows progress
   if (e === 'appUpdate') appUpdateProgress(d)
   if (e === 'sstatus') loadServers()
   if (e === 'sstats' && cur?.id === d.pid && tab === 'server' && $('#sstats')) $('#sstats').innerHTML = statsHtml(d.stats, +$('#sstats').dataset.max)
@@ -1812,6 +1816,27 @@ function toggleFav(src, el, id) {
   try { localStorage.setItem('mm.favs', JSON.stringify(all)) } catch {}
 }
 const favList = () => Object.values(favs()[favKey(curSrc())] || {}).filter(m => !$('#q').value || m.title.toLowerCase().includes($('#q').value.toLowerCase()))
+// A pack's CurseForge-only mods: installed directly with an API key; otherwise each file's download page opens in the
+// built-in CurseForge browser, the download is caught and kept as that CurseForge mod (so a group shares it), then the next.
+const cfName = slug => slug.replace(/-(fabric|forge|neoforge|quilt)$/, '').split('-').map(w => w.length <= 3 ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).join(' ')
+let cfQueue = null, cfLast = ''
+async function cfNeedGet(btn) {
+  btn.disabled = true
+  const r = await api.cfNeedsInstall(cur.id).catch(e => e)
+  if (!(r instanceof Error)) { setProfile(r.profile); r.failed.forEach(f => toast(f, true)); r.failed.length || toast('All CurseForge mods added'); return render() }
+  if (!/No CurseForge API key/.test(r.message)) { btn.disabled = false; return toast(r.message, true) }
+  cfQueue = cur.id; cfNext(true)
+}
+async function cfNext(first) {
+  const id = cfQueue, need = await api.cfNeeds(id).catch(() => [])
+  if (cur?.id !== id) return cfQueue = null
+  if (!need.length) { cfQueue = null; siteClose(); toast('All CurseForge mods added'); return render() }
+  const url = `https://www.curseforge.com/minecraft/mc-mods/${need[0].slug}/download/${need[0].file}`, v = $('#site webview')
+  if (!first && url === cfLast) return // another change to the profile while this download runs
+  cfLast = url
+  if (first || !v) await openSite('curseforge', url); else v.loadURL(url)
+  toast(`${cfName(need[0].slug)}: the download starts by itself (${need.length} left)`)
+}
 // The site opens in the Browse area as a <webview>; main.js turns its buttons into installs for this profile.
 $('#wsBrowse').onclick = () => openSite(SITE_OF[curSrc()])
 $('#list').addEventListener('click', e => { if (e.target.closest('#cfSite')) openSite('curseforge'); else if (e.target.closest('[data-key]')) openSettings('sites') })
@@ -1825,7 +1850,7 @@ async function openSite(kind, start) {
   $('#site').append(v); $('#site').classList.add('on'); $('#list').style.display = 'none'
 }
 function siteClose() { $('#site webview')?.remove(); $('#site').classList.remove('on'); $('#list').style.display = '' }
-$('#siteClose').onclick = () => { siteClose(); if (tab === 'collections') showCollections() } // a collection made on Steam shows up
+$('#siteClose').onclick = () => { cfQueue = null; siteClose(); if (tab === 'collections') showCollections() } // a collection made on Steam shows up
 $('#siteBack').onclick = () => $('#site webview')?.canGoBack() && $('#site webview').goBack()
 $('#siteFwd').onclick = () => $('#site webview')?.canGoForward() && $('#site webview').goForward()
 $('#siteReload').onclick = () => $('#site webview')?.reload()

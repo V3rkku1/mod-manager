@@ -200,7 +200,7 @@ app.whenReady().then(() => {
   }
   // Built-in CurseForge browser. Its layout is not relied on: the site's own Install button (a curseforge://install link)
   // and any Download are caught; mod pages also get a floating Install button (project looked up by the URL's slug).
-  SITES.curseforge = async (wc, pid) => {
+  SITES.curseforge = async (wc, pid, start) => {
     const p = (await core.listProfiles()).find(p => p.id === pid)
     if (!p || !['modrinth', 'curseforge'].includes(p.type)) throw new Error('CurseForge browsing is for Minecraft and CurseForge profiles')
     const mc = p.type === 'modrinth', game = mc ? 'minecraft' : (await core.games('curseforge').catch(() => [])).find(g => g.id === p.game)?.slug
@@ -238,7 +238,7 @@ app.whenReady().then(() => {
     wc.on('will-frame-navigate', e => { if (cfLink(e.url)) e.preventDefault() })
     wc.setWindowOpenHandler(({ url }) => { if (!cfLink(url)) site(url) ? wc.loadURL(url) : /^https?:/.test(url) && shell.openExternal(url); return { action: 'deny' } })
     catchDownloads(wc, pid, button)
-    wc.loadURL(`https://www.curseforge.com/${game || ''}`)
+    wc.loadURL(start || `https://www.curseforge.com/${game || ''}`)
   }
   // Built-in Modrinth browser: the real site (its search, filters, pages); project pages get an Install button for this
   // profile (the slug in the URL is looked up), and files downloaded on the site are added as local mods.
@@ -301,7 +301,8 @@ app.whenReady().then(() => {
   // start: a Steam page to open instead of the Workshop home (Collections tab: create / edit a collection).
   ipcMain.handle('siteOpen', (_, pid, kind, start) => {
     if (!PART[kind]) throw new Error('Unknown site')
-    pending = { pid, kind, start: kind === 'steam' && /^https:\/\/steamcommunity\.com\//.test(start || '') ? start : null }
+    pending = { pid, kind, start: kind === 'steam' && /^https:\/\/steamcommunity\.com\//.test(start || '') ? start
+      : kind === 'curseforge' && /^https:\/\/www\.curseforge\.com\/minecraft\/mc-mods\/[\w-]+\/download\/\d+$/.test(start || '') ? start : null }
     return PART[kind]
   })
   ipcMain.handle('pickFolder', async () => (await dialog.showOpenDialog({ properties: ['openDirectory'] })).filePaths[0])
