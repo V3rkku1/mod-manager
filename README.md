@@ -133,7 +133,7 @@ Server tab (Minecraft profiles), a self-hosting panel similar to SquidServers:
 - **Resources**: the standard ones (chat, spawn, map manager…) download on the first start. Turn resources on/off (applied live while running), restart one, or **Add resource** from a .zip (every folder with an `fxmanifest.lua` is added and turned on).
 - **Players**: who is online with ID, ping and identifiers; **Kick** with a reason.
 - **Console** with commands, Start / Stop / Restart, open the server folder.
-- **Public address**: a playit.gg tunnel with TCP and UDP on the server's port (link a free account in Settings → Accounts). Friends press F8 in FiveM and type `connect <address>`.
+- **Public address**: a playit.gg tunnel with TCP and UDP on the server's port (link a free account in Settings → Accounts). Settings → **Public address on start** gets it by itself every start. Friends press F8 in FiveM and type `connect <address>`.
 - **MySQL database** (Settings → Database): for ESX, QBCore and other frameworks. On the next start the app downloads MariaDB (MySQL-compatible, portable, checksum-checked) and the oxmysql resource, creates a `fivem` database with a random root password, writes `mysql_connection_string` and starts the database with the server (stopped cleanly with it, kept running through restarts). Reachable only from this PC (127.0.0.1); each server gets its own port from 3306 up. **Copy login** gives host, port, user and password for txAdmin's setup or HeidiSQL.
 - **Manage with txAdmin** (Settings): hands the instance to FiveM's web panel instead (recipes like QBCore and ESX, bans, admins). Only one txAdmin server runs at a time.
 - Closing the window keeps running servers in the tray, like the Minecraft server.

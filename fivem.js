@@ -149,7 +149,7 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
       if ('name' in p) o.name = str(p.name, 40) || o.name
       for (const k of ['hostname', 'desc', 'tags']) if (k in p) o[k] = str(p[k], k === 'hostname' ? 120 : 200)
       if ('port' in p) o.port = n(p.port, 1024, 65535)
-      for (const k of ['onesync', 'private', 'autoRestart', 'txadmin']) if (k in p) o[k] = !!p[k]
+      for (const k of ['onesync', 'private', 'autoRestart', 'autoPublic', 'txadmin']) if (k in p) o[k] = !!p[k]
       if ('maxPlayers' in p) o.maxPlayers = n(p.maxPlayers, 1, 2048)
       if (!o.onesync) o.maxPlayers = Math.min(o.maxPlayers, 48) // more than 48 needs OneSync
       if ('gameBuild' in p && BUILDS.includes(String(p.gameBuild))) o.gameBuild = String(p.gameBuild)
@@ -195,7 +195,10 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
         s.since = Date.now()
         const out = d => String(d).split(/\r?\n/).filter(Boolean).forEach(l => {
           log(id, l)
-          if (!s.ready && (o.txadmin ? /txAdmin|40120/i : /Started resource|Server license key authentication succeeded/i).test(l)) s.ready = true, changed(id)
+          if (!s.ready && (o.txadmin ? /txAdmin|40120/i : /Started resource|Server license key authentication succeeded/i).test(l)) {
+            s.ready = true, changed(id)
+            if (o.autoPublic && !s.address) api.share(id).catch(e => log(id, `Public address failed: ${e.message}`))
+          }
         })
         s.child.stdout.on('data', out); s.child.stderr.on('data', out)
         s.child.on('error', e => log(id, e.message))

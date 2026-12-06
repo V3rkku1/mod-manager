@@ -190,6 +190,7 @@ async function fvSettings(s) {
       ${row('Port', 'TCP and UDP. Each server needs its own', `<input name="port" type="number" class="num" min="1024" max="65535" value="${s.port}">`)}
       ${row('OneSync', 'Server-side game state: needed for more than 48 players and most frameworks', sw('onesync', s.onesync))}
       ${row('Hide from the server list', 'Friends still join with connect &lt;address&gt;', sw('private', s.private))}
+      ${row('Public address on start', 'Gets the public address every time the server starts, no button press', sw('autoPublic', s.autoPublic))}
     </div>
     <h4>Game</h4><div class="setcard">
       ${row('Game build', 'Newer builds unlock newer GTA DLC cars and maps; players download it on join', `<select name="gameBuild">${builds.map(b => `<option value="${b}" ${b === s.gameBuild ? 'selected' : ''}>${b || 'Default'}</option>`).join('')}</select>`)}
@@ -207,7 +208,7 @@ async function fvSettings(s) {
     e.preventDefault()
     const f = e.target.elements, v = { gameBuild: f.gameBuild.value }
     for (const k of ['name', 'hostname', 'desc', 'tags', 'maxPlayers', 'port']) v[k] = f[k].value
-    for (const k of ['onesync', 'private', 'autoRestart', 'txadmin', 'db']) v[k] = f[k].checked
+    for (const k of ['onesync', 'private', 'autoRestart', 'autoPublic', 'txadmin', 'db']) v[k] = f[k].checked
     if (f.license.value.trim()) v.license = f.license.value
     if (await run(() => api.fivemUpdate(fvSel, v))) toast('Saved'), fvDraw()
   }
@@ -243,7 +244,7 @@ function renderRail() {
     + profiles.filter(p => (p.group || '') === g).map(p => `<button class="pfp ${p.id === cur?.id ? 'on' : ''} ${running.has(p.id) ? 'playing' : ''} ${p.shared ? 'shared' : ''} ${srvState[p.id]?.online ? 'srvon' : ''}" data-id="${p.id}" data-tip="${esc(p.name)}${p.shared ? ' · shared group' : ''}${srvState[p.id] ? ` · server ${srvState[p.id].online ? `online (${srvState[p.id].players.length} playing)` : 'starting'}` : ''}">${avatar(p)}${rbadge(p.id, Object.keys(updates[p.id] || {}).length)}</button>`).join('')).join('')
     + (profiles.length ? '<div class="sep"></div>' : '')
     + hosted.map(h => `<button class="pfp hosted ${h.running ? 'srvon' : ''} ${$('#app').classList.contains(h.kind) && h.id === fvSel ? 'on' : ''}" data-srv="${h.kind}:${h.id}"
-        data-tip="${esc(h.name)} · ${SERVER_KINDS.find(k => k.id === h.kind)?.name} server${h.running ? h.ready ? ' · online' : ' · starting' : ''}">${esc(h.name.slice(0, 2).toUpperCase())}</button>`).join('')
+        data-tip="${esc(h.name)} · ${SERVER_KINDS.find(k => k.id === h.kind)?.name} server${h.running ? h.ready ? ' · online' : ' · starting' : ''}">${esc((h.name.trim().split(/\s+/).length > 1 ? h.name.trim().split(/\s+/).map(w => [...w][0]).join('') : h.name).slice(0, 2).toUpperCase())}</button>`).join('')
     + (hosted.length ? '<div class="sep"></div>' : '')
     + `<button class="pfp add" id="add" data-tip="New profile or server">${ic('plus')}</button>`
     + `<button class="pfp gear" id="settings" data-tip="${setupLeft ? 'Finish setup' : 'Settings'}">${ic('gear')}${rbadge('setup', setupLeft)}</button>`
@@ -560,16 +561,23 @@ async function checkUpdates(quiet) {
 }
 
 // Rail: Discord-style tooltips + navigation
+// A clicked icon's tooltip stays hidden until the mouse moves to another icon (it would cover the opened page's title;
+// the rail redraws under the mouse after a click, which fires mouseover again).
+let tipOff = null
 $('#rail').onmouseover = e => {
   const b = e.target.closest('[data-tip]'), tip = $('#tip')
-  if (!b) return tip.hidden = true
+  if (!b || b.dataset.tip === tipOff) return tip.hidden = true
+  tipOff = null
   const r = b.getBoundingClientRect()
   tip.textContent = b.dataset.tip; tip.hidden = false
   tip.style.left = r.right + 14 + 'px'; tip.style.top = r.top + r.height / 2 + 'px'
 }
 $('#rail').onmouseleave = () => $('#tip').hidden = true
+// Reset only on a real move off the rail: redrawing the page after the click fires a mouseleave too.
+document.addEventListener('mousemove', e => { if (tipOff && !e.target.closest?.('#rail')) tipOff = null }, { passive: true })
 $('#rail').onclick = e => {
   const b = e.target.closest('button'); if (!b) return
+  $('#tip').hidden = true; tipOff = b.dataset.tip
   if (b.id === 'add') return openNew()
   if (b.id === 'friendsBtn') return closeFivem(), friendsOpen() ? closeFriends() : openFriends()
   if (b.dataset.srv) { const [k, id] = b.dataset.srv.split(':'); return SERVER_KINDS.find(x => x.id === k)?.open(id) }
@@ -2210,7 +2218,7 @@ async function showServer() {
   }
   if (srvTab === 'backups') {
     const list = await api.backups(id)
-    pane.innerHTML = `<div class="row"><button id="bkNow" class="primary">${ic('download')} Back up now</button><button type="button" class="grow0" data-srvdir="server-backups">${ic('folder')} Open backups folder</button></div>
+    pane.innerHTML = `<div class="row"><button id="bkNow" class="primary grow0">${ic('download')} Back up now</button><button type="button" class="grow0" data-srvdir="server-backups">${ic('folder')} Open backups folder</button></div>
       ${list.map(b => `<div class="acct"><b>${esc(b.name)}</b><span class="muted small">${(b.size / 1e6).toFixed(1)} MB · ${new Date(b.time).toLocaleString()}</span>
         <button data-restore="${esc(b.name)}" ${s.running ? 'disabled title="Stop the server first"' : ''}>Restore</button><button class="icon" data-delbk="${esc(b.name)}">${ic('trash')}</button></div>`).join('') || '<p class="muted small">No backups yet.</p>'}`
   }
