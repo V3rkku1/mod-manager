@@ -2186,7 +2186,7 @@ async function showServer() {
   }
   if (srvTab === 'sync') {
     const stc = sy.syncthing, pct = x => `${Math.floor(x)}%`
-    pane.innerHTML = `<div class="section"><h4>SHARED WORLD FOLDER</h4>
+    pane.innerHTML = `<div class="section"><h4>SHARED WORLD FOLDER</h4>${kind === 'pack' ? '<p class="muted small">The server pack\'s mods and configs go with the world: whoever hosts next runs the same ones. Everyone picks the same server pack zip once.</p>' : ''}
       ${stc ? `<div class="acct">${ic('refresh')}<b>Built-in Syncthing with your group</b>${stc.error ? `<span class="tag upd">${esc(stc.error)}</span>` : `<span class="tag">${stc.needBytes ? `getting ${pct((1 - stc.needBytes / (stc.globalBytes || 1)) * 100)}` : 'up to date'}</span>`}
           <button id="syncGroup" ${s.running ? 'disabled' : ''} title="Add group members who turned it on since">${ic('refresh')} Update members</button><button class="icon" id="syncOff" ${s.running ? 'disabled' : ''} title="Stop syncing">${ic('x')}</button></div>
         ${(stc.peers || []).map(p => `<div class="acct"><img src="${avatarOf(p.name)}" alt="" class="av"><b>${esc(p.name)}</b><span class="muted small">${p.connected ? 'online' : 'offline'} · ${p.completion >= 100 ? 'has your latest world' : `has ${pct(p.completion)}`}</span></div>`).join('')

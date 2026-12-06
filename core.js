@@ -1149,6 +1149,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     const level = readProps(path.join(sdirOf(pid, kind), 'server.properties'))['level-name'] || (kind === 'bedrock' ? 'Bedrock level' : 'world')
     return kind === 'bedrock' ? [`worlds/${level}`] : [level, `${level}_nether`, `${level}_the_end`]
   }
+  // World sync also carries a server pack's mods and configs, so whoever hosts runs the same ones.
+  const syncDirs = (pid, kind) => [...worldDirs(pid, kind), ...(kind === 'pack' ? ['mods', 'config'] : [])]
   const portFree = port => new Promise(ok => { const t = net.createServer().once('error', () => ok(false)).once('listening', () => t.close(() => ok(true))).listen(port) })
 
   async function backupWorld(pid) {
@@ -1403,10 +1405,11 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       if (man && !Object.values(man.files || {}).every(h => /^[0-9a-f]{40}$/.test(h))) throw new Error('The shared world list is damaged')
       const missing = man ? man.version !== meta.version ? 1 : Object.values(man.files).filter(h => !fs.existsSync(path.join(dir, 'objects', h))).length : +!fs.existsSync(zipFile)
       if (missing) throw new Error('The shared folder is still syncing (some world files are missing) — wait for your cloud app to finish, then start again')
+      if (meta.pack && p.server?.pack && meta.pack !== p.server.pack) log(`Note: ${String(meta.by).split('@')[0]} used server pack ${meta.pack}, you have ${p.server.pack}. Choose the same zip if the server fails to start.`)
       if (fs.existsSync(path.join(sdir, worldDirs(pid, kind)[0]))) await backupWorld(pid).then(n => log(`Backed up your old copy: ${n}`))
       log(`Downloading shared world v${meta.version} (saved by ${String(meta.by).split('@')[0]} ${new Date(meta.savedAt).toLocaleString()})…`)
       // The new world is built next to the old one and swapped in at the end: a crash or full disk midway keeps the old world.
-      const dirs = worldDirs(pid, kind), top = rel => dirs.find(d => rel.startsWith(d + '/'))
+      const world = worldDirs(pid, kind), dirs = syncDirs(pid, kind), top = rel => dirs.find(d => rel.startsWith(d + '/'))
       const dest = rel => { const t = top(rel); return inside(sdir, t ? `${t}.mm-new/${rel.slice(t.length + 1)}` : rel) }
       for (const d of dirs) fs.rmSync(inside(sdir, `${d}.mm-new`), { recursive: true, force: true })
       if (man) {
@@ -1420,6 +1423,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       } else for (const [f, data] of Object.entries(unzipSync(fs.readFileSync(zipFile)))) if (!f.endsWith('/')) write(path.dirname(dest(f)), path.basename(f), data)
       for (const d of dirs) {
         const cur = inside(sdir, d), fresh = `${cur}.mm-new`, old = `${cur}.mm-old`
+        if (!world.includes(d) && !fs.existsSync(fresh)) continue // mods/config not in the upload (older app): keep ours
         fs.rmSync(old, { recursive: true, force: true })
         if (fs.existsSync(cur)) fs.renameSync(cur, old)
         if (fs.existsSync(fresh)) fs.renameSync(fresh, cur)
@@ -1446,12 +1450,12 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         const h = files[rel] = fileSha(full), o = path.join(objs, h)
         if (!fs.existsSync(o)) fs.mkdirSync(objs, { recursive: true }), fs.copyFileSync(full, o + '.tmp'), fs.renameSync(o + '.tmp', o)
       }
-      for (const d of worldDirs(pid, kind)) for (const f of walk(path.join(sdir, d))) if (!f.endsWith('session.lock')) add(`${d}/${f}`, path.join(sdir, d, f))
+      for (const d of syncDirs(pid, kind)) for (const f of walk(path.join(sdir, d))) if (!f.endsWith('session.lock')) add(`${d}/${f}`, path.join(sdir, d, f))
       for (const f of SYNC_FILES) if (fs.existsSync(path.join(sdir, f))) add(f, path.join(sdir, f))
       const version = Math.max(p.server?.syncVersion || 0, readJson(path.join(dir, 'meta.json'))?.version || 0) + 1
       writeAtomic(path.join(dir, 'world.json'), JSON.stringify({ version, files }))
       fs.rmSync(path.join(dir, 'world.zip'), { force: true }) // an older app must not load a stale zip under the new version number
-      writeAtomic(path.join(dir, 'meta.json'), JSON.stringify({ version, format: 2, savedAt: Date.now(), by: me(), mc: p.mc.version, kind }))
+      writeAtomic(path.join(dir, 'meta.json'), JSON.stringify({ version, format: 2, savedAt: Date.now(), by: me(), mc: p.mc.version, kind, pack: p.server?.pack }))
       // Objects the previous version used stay one round, in case a friend's cloud app has only the older world.json yet.
       const keep = new Set([...Object.values(files), ...Object.values(prev?.files || {})])
       // Only our own object names: a cloud or Syncthing app's temporary files there are still being written.
