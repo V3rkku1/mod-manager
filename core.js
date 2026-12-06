@@ -1347,7 +1347,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       }, 10e3))
       // Heartbeat keeps the host lock fresh; periodic upload protects against a crash losing the shared world.
       if (syncDirOf(p)) {
-        s.timers.push(setInterval(() => { try { writeLock(syncDirOf(load(pid)), { heartbeat: Date.now(), address: s.address || null }) } catch {} }, 30e3))
+        s.timers.push(setInterval(() => beat(pid, { address: s.address || null }, log), 30e3))
         s.timers.push(setInterval(() => syncPush(pid, log).catch(e => log(`World sync failed: ${e.message}`)), 30 * 60e3))
       }
       s.lan = `${lanIp()}:${sport}`
@@ -1471,6 +1471,19 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const fileSha = f => { const st = fs.statSync(f), k = `${f}|${st.size}|${st.mtimeMs}`
     if (!shaCache.has(k)) { if (shaCache.size > 50000) shaCache.clear(); shaCache.set(k, crypto.createHash('sha1').update(fs.readFileSync(f)).digest('hex')) }
     return shaCache.get(k) }
+  // Keep our host lock fresh, but never take it over: two friends who started within the cloud/Syncthing delay both
+  // hold a lock (Syncthing keeps the other as lock.sync-conflict-*.json). Then each is told; only the lock owner uploads.
+  const beat = (pid, extra, log) => {
+    const dir = syncDirOf(load(pid)); if (!dir) return
+    try {
+      const other = fs.readdirSync(dir).filter(f => /^lock(\.sync-conflict.*)?\.json$/.test(f)).map(f => readJson(path.join(dir, f)))
+        .find(l => l?.host && l.host !== me() && Date.now() - l.heartbeat < LOCK_STALE)
+      if (!other || lockInfo(dir)?.mine) writeLock(dir, { heartbeat: Date.now(), ...extra }) // the lock.json owner keeps it
+      if (!other) return
+      const s = servers[pid]
+      if (s && !s.dupWarned) s.dupWarned = true, log(`WARNING: ${other.host.split('@')[0]} is hosting this world at the same time${other.address ? ` (${other.address})` : ''}. Only one copy of the world can be kept: ${lockInfo(dir)?.mine ? 'yours (you started first). Ask them to stop and join you.' : 'theirs. Stop your server and join them: yours will not be uploaded.'}`), emit('toast', { text: `${other.host.split('@')[0]} is hosting this world at the same time. See the server console.`, error: true })
+    } catch {}
+  }
   const releaseLock = pid => { const dir = syncDirOf(load(pid)); if (dir && lockInfo(dir)?.mine) fs.rmSync(path.join(dir, 'lock.json'), { force: true }) }
 
   const lanIp = () => Object.values(os.networkInterfaces()).flat().find(i => i.family === 'IPv4' && !i.internal)?.address || 'localhost'
@@ -2528,7 +2541,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         s.tunnel = await tunnel.open(port, { onError: () => { s.address = null; emit('sstatus', { pid }) } })
         s.address = `${s.tunnel.host}:${s.tunnel.port}`
       }
-      const sd = syncDirOf(load(pid)); if (sd) try { writeLock(sd, { heartbeat: Date.now(), address: s.address }) } catch {}
+      beat(pid, { address: s.address }, line => emit('slog', { pid, line }))
       emit('sstatus', { pid })
       // Check from outside, the way a friend's game connects (in the background; a fresh tunnel can need a few seconds).
       if (kind !== 'bedrock') setTimeout(() => s.address && pingMc(s.address).then(r => log(`Friends can join ${s.address} ✓ (answered in ${r.ms} ms, ${r.online}/${r.max ?? '?'} players)`),
