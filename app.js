@@ -1529,7 +1529,7 @@ $('#list').addEventListener('click', async e => {
   })
   if (t.id === 'srvStart') serverStart(t)
   if (t.id === 'srvStop') api.serverStop(id)
-  if (t.id === 'srvShare') { t.disabled = true; const a = await run(() => api.serverShare(id)); t.disabled = false; if (a) showServer() }
+  if (t.id === 'srvShare') { t.disabled = true; const a = await run(() => api.serverShare(id)); t.disabled = false; if (a) { const sp = profiles.find(p => p.id === id); if (sp) sp.server = { ...sp.server, autoPublic: true }; showServer() } }
   if (t.id === 'srvInvite') { const c = await run(() => api.inviteCode(id)); if (c) navigator.clipboard.writeText(LINK + c).then(() => toast('Invite link copied — friends get the mods and the server in their list')) }
   if (t.dataset.copyText) navigator.clipboard.writeText(t.dataset.copyText).then(() => toast('Copied'))
 })

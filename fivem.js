@@ -255,6 +255,7 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
       const s = run[id], o = load(id)
       if (!s) throw new Error('Start the server first')
       if (s.address) return s.address
+      if (!o.autoPublic) save({ ...o, autoPublic: true }) // pressed once = wanted every start (Settings switch turns it off)
       const router = forward()
       if (router) { // UPnP chosen in Settings → Accounts: the router forwards TCP and UDP on the same port
         log(id, 'Asking your router to forward the port (UPnP)…')

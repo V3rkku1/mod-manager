@@ -40,11 +40,12 @@ const ping = (host, port) => new Promise((ok, fail) => {
   const mods = fs.readdirSync(path.join(tmp, 'profiles', p.id, 'server', 'mods'))
   assert(mods.some(f => /lithium/i.test(f)) && !mods.some(f => /modmenu/i.test(f)), 'server-side mods only: ' + mods)
   const local = await ping('127.0.0.1', 25599)
-  // Tunnel through fake bore (host override)
-  const t = await tunnel.open(25599, { host: '127.0.0.1' })
-  const remote = await ping('127.0.0.1', t.port)
+  // Get public address through fake bore (host override); pressed once = on by itself at every later start
+  const open = tunnel.open; tunnel.open = (port, o) => open(port, { ...o, host: '127.0.0.1' })
+  const addr = await core.serverShare(p.id); tunnel.open = open
+  const remote = await ping('127.0.0.1', +addr.split(':')[1])
   assert.strictEqual(remote.version.name, local.version.name, 'ping via tunnel')
-  t.close()
+  assert.strictEqual((await core.getProfile(p.id)).server.autoPublic, true, 'share remembered')
   core.serverCmd(p.id, 'say hello')
   await new Promise(r => setTimeout(r, 1500))
   assert((await core.serverStatus(p.id)).log.some(l => l.includes('hello')), 'console command')

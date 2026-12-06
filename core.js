@@ -2605,6 +2605,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         s.address = `${s.tunnel.host}:${s.tunnel.port}`
       }
       beat(pid, { address: s.address }, line => emit('slog', { pid, line }))
+      // Pressed once = wanted every time: later starts and restarts open it by themselves (Settings switch turns it off).
+      { const p = load(pid); if (!p.server?.autoPublic) save({ ...p, server: { ...p.server, autoPublic: true } }) }
       emit('sstatus', { pid })
       // Check from outside, the way a friend's game connects (in the background; a fresh tunnel can need a few seconds).
       if (kind !== 'bedrock') setTimeout(() => s.address && pingMc(s.address).then(r => log(`Friends can join ${s.address} ✓ (answered in ${r.ms} ms, ${r.online}/${r.max ?? '?'} players)`),
