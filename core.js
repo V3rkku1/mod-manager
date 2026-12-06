@@ -2038,9 +2038,13 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const failedIds = []
       try {
         const p = load(pid), want = Object.entries(p.shared.state.mods).filter(([, e]) => !e.del && !e.mp)
+        // The fresh copies keep each mod's switches (pin, off, note, from the modpack): otherwise the next sync would send
+        // "unpinned" / "switched on" for every mod to the whole group.
+        const flags = Object.fromEntries(p.mods.map(m => [m.id, { disabled: m.disabled, pinned: m.pinned, note: m.note, fromPack: m.fromPack }]))
         for (const m of p.mods.filter(m => want.some(([id]) => id === m.id))) rmMod(p, m)
         p.mods = p.mods.filter(m => !want.some(([id]) => id === m.id)); save(p)
         await installMany(p, want.map(([id, e]) => ({ id, v: e.v, src: e.src, extra: e.f ? { file: e.f, name: e.n } : undefined })), undefined, x => failedIds.push(x.id))
+        for (const m of p.mods) if (flags[m.id]) for (const [k, v] of Object.entries(flags[m.id])) v === undefined ? delete m[k] : m[k] = v
         p.shared.failed = [...new Set([...(p.shared.failed || []), ...failedIds])]; save(p)
       } finally { delete inGroupSync[pid] }
       const r = await groupSync(pid)

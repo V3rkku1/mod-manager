@@ -83,8 +83,11 @@ const ids = c => c.listProfiles()[0].mods.map(m => m.id).sort()
   assert.deepStrictEqual(ids(B), ['AANobbMI', 'gvQqBUqZ'], 'friend got the mod added as a file')
   // Check: nothing differs. Re-sync: every mod downloaded again, still the same list, still nothing differs.
   assert.deepStrictEqual((await B.groupCheck(pb.id)).diff, { missing: [], version: [], onlyHere: [] })
+  await B.updateMod(pb.id, 'gvQqBUqZ', { pinned: true }); await B.groupSync(pb.id); await A.groupSync(pa.id)
   const rs = await B.groupResync(pb.id)
   assert.deepStrictEqual(rs.diff, { missing: [], version: [], onlyHere: [] }); assert.deepStrictEqual(ids(B), ['AANobbMI', 'gvQqBUqZ'])
+  assert(B.listProfiles()[0].mods.find(m => m.id === 'gvQqBUqZ').pinned, 're-sync keeps the pin'); await A.groupSync(pa.id)
+  assert(A.listProfiles()[0].mods.find(m => m.id === 'gvQqBUqZ').pinned, 're-sync does not unpin it for the group')
   assert.deepStrictEqual(ids(A), ['AANobbMI', 'gvQqBUqZ'], 're-sync on one PC removes nothing from the group')
   // Carol never added Alice: Alice's invite still reaches her (mailbox), and she can join.
   const C = require('./core')(path.join(tmp, 'c', 'profiles')); await C.setSettings({ githubToken: 'tok-c', presence: false }); await C.presenceTick()
