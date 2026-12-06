@@ -991,8 +991,10 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     const s = settings()
     if (!s.githubToken) return false
     // Status off: still keep an (empty) status gist, it is the mailbox for friend requests and invites.
-    const stId = s.syncthingId ? { st: s.syncthingId } : {} // built-in Syncthing device id: group members add each other with it
-    if (s.presence === false) { if (!await social.hasMailbox() || presenceKey !== 'off' + s.syncthingId) await social.setPresence({ v: 1, ...stId }), presenceKey = 'off' + s.syncthingId; return false }
+    // st: built-in Syncthing device id (group members add each other with it); wv: newest world version I saved per group
+    // (a friend waits for it instead of starting an older copy that Syncthing hasn't replaced yet).
+    const stId = { ...s.syncthingId ? { st: s.syncthingId } : {}, ...s.worldVersions ? { wv: s.worldVersions } : {} }
+    if (s.presence === false) { const k = 'off' + JSON.stringify(stId); if (!await social.hasMailbox() || presenceKey !== k) await social.setPresence({ v: 1, ...stId }), presenceKey = k; return false }
     const week = Date.now() - 7 * 86400e3, d = { v: 1, playing: Object.keys(running).map(id => { try { return load(id).name } catch { return null } }).filter(Boolean),
       friends: s.friends || [], invites: (s.sentInvites || []).filter(i => i.t > week), ...stId }, key = JSON.stringify(d)
     // The app ticks every 30 s; the status gist is rewritten only when it changed or every 2 minutes (online = seen in the last 6).
@@ -1350,11 +1352,15 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         s.timers.forEach(clearInterval); s.tunnel?.close(); log(`Server stopped (code ${code})`)
         for (const n of Object.keys(s.joined)) seen(n, false)
         if (s.playit && !Object.values(servers).some(x => x !== s && x.playit)) pit.stopAgent()
-        lastLogs[pid] = s.log; delete servers[pid]
+        lastLogs[pid] = s.log
         if (!s.stopping) lastIssues[pid] = analyzeServer(s.log)
         const o = load(pid).server || {}
-        if (syncDirOf(load(pid))) { await syncPush(pid, log).catch(e => log(`World sync failed: ${e.message}`)); if (!s.restart) releaseLock(pid) }
-        if (o.backupOnStop) await backupWorld(pid).then(n => log(`Backup saved: ${n}`)).catch(e => log(`Backup failed: ${e.message}`))
+        // Still listed as running while the world uploads and backs up: quitting the app waits for it.
+        s.online = false; s.saving = true; status()
+        try {
+          if (syncDirOf(load(pid))) { await syncPush(pid, log).catch(e => log(`World sync failed: ${e.message}`)); if (!s.restart) releaseLock(pid) }
+          if (o.backupOnStop) await backupWorld(pid).then(n => log(`Backup saved: ${n}`)).catch(e => log(`Backup failed: ${e.message}`))
+        } finally { delete servers[pid] }
         status()
         // Auto-restart after a crash, or after Restart. At most 3 crash restarts within 10 minutes, so a broken mod doesn't loop forever.
         const recent = (crashes[pid] = [...(crashes[pid] || []), Date.now()].filter(t => Date.now() - t < 600e3))
@@ -1411,7 +1417,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     const mine = String(await social.me()).toLowerCase()
     const users = Object.entries(p.shared?.state?.members || {}).filter(([u, m]) => !m.del && u.toLowerCase() !== mine).map(([u]) => u)
     const ps = await Promise.all(users.map(u => social.presence(u).catch(() => null)))
-    return { devices: users.map((u, i) => ({ id: ps[i]?.st, name: u })).filter(d => st.DEVICE.test(d.id || '')), waiting: users.filter((u, i) => !st.DEVICE.test(ps[i]?.st || '')) }
+    const gid = p.server?.syncthing, newest = users.map((u, i) => ({ by: u, v: +ps[i]?.wv?.[gid] || 0 })).reduce((a, b) => b.v > a.v ? b : a, { v: 0 })
+    return { devices: users.map((u, i) => ({ id: ps[i]?.st, name: u })).filter(d => st.DEVICE.test(d.id || '')), waiting: users.filter((u, i) => !st.DEVICE.test(ps[i]?.st || '')), newest }
   }
   const stShare = async pid => {
     const p = load(pid), g = await groupDevices(p)
@@ -1428,6 +1435,13 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const g = await stShare(pid).catch(e => (log(`Syncthing: ${e.message}`), null))
       if (g?.waiting.length) log(`Not in the shared world yet: ${g.waiting.join(', ')} (they need to turn on Sync with my group once)`)
       if ((await st.waitSynced(stFolder(p), log).catch(e => (log(`Syncthing: ${e.message}`), { offline: true }))).offline) log('No friend is online in Syncthing right now: using the newest world this PC has.')
+      // A friend saved a newer world than the one here: wait for it (Syncthing can take a moment to even announce it).
+      const want = g?.newest, have = () => readJson(path.join(p.server.syncDir, 'meta.json'))?.version || 0
+      if (want?.v > have()) {
+        log(`Waiting for ${want.by}'s newest world (v${want.v})…`)
+        for (const end = Date.now() + 5 * 60e3; want.v > have() && Date.now() < end;) await new Promise(r => setTimeout(r, 3000))
+        if (want.v > have()) throw new Error(`${want.by} saved a newer world (v${want.v}) that hasn't reached this PC. ${want.by} needs Mod Manager open so Syncthing can send it; then start again.`)
+      }
       p = load(pid)
     }
     const dir = syncDirOf(p)
@@ -1495,7 +1509,11 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const keep = new Set([...Object.values(files), ...Object.values(prev?.files || {})])
       // Only our own object names: a cloud or Syncthing app's temporary files there are still being written.
       for (const o of fs.readdirSync(objs)) if (/^[0-9a-f]{40}(\.tmp)?$/.test(o) && !keep.has(o)) fs.rmSync(path.join(objs, o), { force: true })
-      if (stFolder(p)) st.scan(stFolder(p)).catch(() => {}) // send it now, not after Syncthing's next look at the folder
+      if (stFolder(p)) {
+        st.scan(stFolder(p)).catch(() => {}) // send it now, not after Syncthing's next look at the folder
+        pushedAt[stFolder(p)] = Date.now()
+        setSettingsRaw({ worldVersions: { ...settings().worldVersions, [p.server.syncthing]: version } }); presenceTick().catch(() => {})
+      }
       save({ ...load(pid), server: { ...load(pid).server, syncVersion: version } })
       log?.(`World uploaded to the shared folder (v${version})`)
       return version
@@ -1519,6 +1537,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       if (s && !s.dupWarned) s.dupWarned = true, log(`WARNING: ${other.host.split('@')[0]} is hosting this world at the same time${other.address ? ` (${other.address})` : ''}. Only one copy of the world can be kept: ${lockInfo(dir)?.mine ? 'yours (you started first). Ask them to stop and join you.' : 'theirs. Stop your server and join them: yours will not be uploaded.'}`), emit('toast', { text: `${other.host.split('@')[0]} is hosting this world at the same time. See the server console.`, error: true })
     } catch {}
   }
+  const pushedAt = {} // Syncthing folder -> when this PC last saved a world into it
   const releaseLock = pid => { const dir = syncDirOf(load(pid)); if (dir && lockInfo(dir)?.mine) fs.rmSync(path.join(dir, 'lock.json'), { force: true }) }
 
   const lanIp = () => Object.values(os.networkInterfaces()).flat().find(i => i.family === 'IPv4' && !i.internal)?.address || 'localhost'
@@ -2275,14 +2294,14 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     // ---- Minecraft server (local, optional public address through bore.pub) ----
     serverStatus: pid => {
       const s = servers[pid], p = load(pid), icon = path.join(sdirOf(pid), 'server-icon.png')
-      return { running: !!s, online: !!s?.online, address: s?.address, lan: s?.lan, bedrock: s?.bedrock, bedrockPublic: s?.bedrockPublic, voice: s?.voice, playit: !!playitSecret() && settings().tunnel !== 'bore', players: s ? [...s.players] : [],
+      return { running: !!s, online: !!s?.online, saving: !!s?.saving, address: s?.address, lan: s?.lan, bedrock: s?.bedrock, bedrockPublic: s?.bedrockPublic, voice: s?.voice, playit: !!playitSecret() && settings().tunnel !== 'bore', players: s ? [...s.players] : [],
         since: s?.since, stats: s?.stats || [], log: s?.log || lastLogs[pid] || [], issues: s ? [] : lastIssues[pid] || [], opts: p.server || {}, kind: kindOf(p),
         icon: fs.existsSync(icon) ? 'data:image/png;base64,' + fs.readFileSync(icon).toString('base64') : null, ram: Math.round(os.totalmem() / 1048576) }
     },
     serverCmd: (pid, cmd) => { servers[pid]?.child?.stdin.write(String(cmd).replace(/\n/g, ' ') + '\n'); return true },
     serverStop: pid => {
       if (String(pid).startsWith('fivem:')) return fivem.stop(pid.slice(6)) // so tray and quit stop FiveM like the Minecraft servers
-      const s = servers[pid]; if (!s) return true
+      const s = servers[pid]; if (!s || s.saving) return true
       s.stopping = true
       if (!s.child) throw new Error('The server is still preparing — wait a moment')
       String(s.stopCmds || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).forEach(c => s.child.stdin.write(c + '\n'))
@@ -2299,6 +2318,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       let out = null
       for (const id of ids) {
         const s = await st.status(id).catch(() => null); if (!s?.peers.length) continue
+        // Just saved: friends may not even know about the new version yet (their completion still reads 100%).
+        if (Date.now() - (pushedAt[id] || 0) < 60e3) { if (s.peers.some(p => p.connected)) return 'sending'; out = 'unsent'; continue }
         if (s.peers.some(p => p.connected && p.completion < 100)) return 'sending'
         if (!s.peers.some(p => p.completion >= 100) && !s.peers.some(p => p.connected)) out = 'unsent'
       }

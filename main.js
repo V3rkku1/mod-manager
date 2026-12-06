@@ -1,7 +1,7 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Tray, Menu, nativeImage, screen, session } = require('electron')
 const path = require('path')
 
-let win, tray, quitting
+let win, tray, quitting, sent = false, sendThenQuit = async () => { sent = true; app.quit() } // replaced once the window exists
 // electron-updater takes ~75 ms to load: loaded on first use (3 s after start), not before the window opens.
 let au
 const updater = () => {
@@ -383,11 +383,7 @@ app.whenReady().then(() => {
       tray.on('click', () => win.show())
       tray.setContextMenu(Menu.buildFromTemplate([
         { label: 'Open Mod Manager', click: () => win.show() },
-        { label: 'Stop servers and quit', click: () => {
-          quitting = true; core.serversRunning().forEach(id => core.serverStop(id))
-          const t = setInterval(() => { if (!core.serversRunning().length) clearInterval(t), app.quit() }, 500)
-          setTimeout(() => app.quit(), 30000)
-        } },
+        { label: 'Stop servers and quit', click: () => app.quit() }, // before-quit stops them, uploads, waits for Syncthing
       ]))
     }
     tray.setToolTip(tip)
@@ -401,18 +397,20 @@ app.whenReady().then(() => {
     if (core.serversRunning().length) return toTray('Mod Manager — server running')
     if (closing) return
     closing = true
-    core.syncthingState().catch(() => null).then(s => {
-      closing = false
-      if (s === 'unsent' && dialog.showMessageBoxSync(win, { type: 'warning', buttons: ['Keep running in the tray', 'Quit anyway'], defaultId: 0, cancelId: 0,
-        message: 'Nobody has your newest world yet', detail: 'No friend is online in Syncthing to receive it. Mod Manager can wait in the tray and send it when a friend comes online.' }) === 0) s = 'sending'
-      if (s !== 'sending') return quitting = true, app.quit()
-      toTray('Mod Manager — sending your world to friends')
-      const t = setInterval(async () => {
-        if (win.isVisible() || core.serversRunning().length) return
-        if (!await core.syncthingState().catch(() => null)) clearInterval(t), quitting = true, app.quit()
-      }, 10e3)
-    })
+    sendThenQuit().finally(() => closing = false)
   })
+  // Built-in Syncthing: quit only once friends have the newest world (or nobody is online and you choose to quit).
+  sendThenQuit = async () => {
+    let s = await core.syncthingState().catch(() => null)
+    if (s === 'unsent' && dialog.showMessageBoxSync(...win.isVisible() ? [win] : [], { type: 'warning', buttons: ['Keep running in the tray', 'Quit anyway'], defaultId: 0, cancelId: 0,
+      message: 'Nobody has your newest world yet', detail: 'No friend is online in Syncthing to receive it. Mod Manager can wait in the tray and send it when a friend comes online.' }) === 0) s = 'sending'
+    if (s !== 'sending') return sent = true, quitting = true, app.quit()
+    toTray('Mod Manager — sending your world to friends')
+    const t = setInterval(async () => {
+      if (win.isVisible() || core.serversRunning().length) return
+      if (!await core.syncthingState().catch(() => null)) clearInterval(t), sent = true, quitting = true, app.quit()
+    }, 10e3)
+  }
   win.webContents.once('did-finish-load', () => {
     const l = nxmArg(process.argv); if (l) win.webContents.send('nxm', l)
     const m = linkArg(process.argv); if (m) win.webContents.send('link', m)
@@ -426,13 +424,14 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => app.quit())
 app.on('before-quit', () => { quitting = true }) // an explicit Quit (menu, taskbar, Cmd+Q) closes the window for real
 app.on('will-quit', () => global.mmCore?.syncthingStop()) // the built-in Syncthing runs only with the app
-// Quitting with servers running (e.g. from the taskbar): stop them cleanly so worlds are saved and synced.
+// Quitting with servers running (taskbar, tray): stop them cleanly so worlds are saved and uploaded (they stay listed
+// until the upload is done), then wait until Syncthing has sent the world to a friend.
 let stopping = false
 app.on('before-quit', e => {
   const core = global.mmCore
-  if (stopping || !core?.serversRunning().length) return
+  if (sent || stopping || !core) return
   e.preventDefault(); stopping = true; quitting = true
   core.serversRunning().forEach(id => { try { core.serverStop(id) } catch {} })
-  const t = setInterval(() => { if (!core.serversRunning().length) clearInterval(t), app.quit() }, 500)
-  setTimeout(() => app.exit(0), 60000)
+  const t = setInterval(() => { if (!core.serversRunning().length) clearInterval(t), stopping = false, sendThenQuit() }, 500)
+  setTimeout(() => app.exit(0), 5 * 60e3) // a server that never stops must not keep the app forever
 })

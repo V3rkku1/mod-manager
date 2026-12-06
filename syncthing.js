@@ -56,7 +56,8 @@ module.exports = (dataDir, { kill = p => p.kill() } = {}) => {
   // A Syncthing left running by an earlier app run (crash, force close, update) holds the settings folder, so a new one
   // exits at once. Only our own copy (matched by its full path) is stopped: never a Syncthing the user runs themselves.
   const killStale = exe => new Promise(ok => process.platform === 'win32'
-    ? execFile('powershell', ['-NoProfile', '-Command', `Get-Process syncthing -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${exe.replace(/'/g, "''")}' } | Stop-Process -Force`], { windowsHide: true }, () => ok())
+    // Matched by the program's folder or the --home it was started with (an exact path compare missed it on some PCs).
+    ? execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', `Get-CimInstance Win32_Process -Filter "Name='syncthing.exe'" | Where-Object { ($_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith('${dir.toLowerCase().replace(/'/g, "''")}')) -or ($_.CommandLine -and $_.CommandLine.ToLower().Contains('${home.toLowerCase().replace(/'/g, "''")}')) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`], { windowsHide: true, timeout: 20e3 }, () => ok())
     : execFile('pkill', ['-f', `${exe.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} serve`], () => ok()))
   const launch = async exe => {
     key = crypto.randomBytes(18).toString('hex'); port = await freePort()
@@ -76,7 +77,13 @@ module.exports = (dataDir, { kill = p => p.kill() } = {}) => {
   const start = () => ready ||= (async () => {
     const exe = await binary()
     fs.mkdirSync(home, { recursive: true })
-    await launch(exe).catch(async e => { if (!e.early) throw e; await killStale(exe); await new Promise(r => setTimeout(r, 1500)); await launch(exe) })
+    // Up to 3 tries: the lock of a stopped copy can take a moment to be released.
+    for (let i = 0; ; i++) {
+      const e = await launch(exe).then(() => null, e => e)
+      if (!e) break
+      if (!e.early || i === 2) throw /acquire lock/i.test(e.message) ? new Error('Another Syncthing is using Mod Manager\'s Syncthing folder and could not be stopped. Restart the PC, or end syncthing.exe in Task Manager, then try again.') : e
+      await killStale(exe); await new Promise(r => setTimeout(r, 2000 * (i + 1)))
+    }
     // No usage-report question, no browser, no self-update (the app pins the version), no crash reports.
     await api('PATCH', 'config/options', { urAccepted: -1, startBrowser: false, autoUpgradeIntervalH: 0, crashReportingEnabled: false })
     myID = (await api('GET', 'system/status')).myID

@@ -2050,7 +2050,7 @@ async function showServer() {
   const id = cur.id, [s, sy] = await Promise.all([api.serverStatus(id), api.syncStatus(id, srvTab === 'sync')])
   if (cur.id !== id || tab !== 'server') return
   const o = { maxMem: recMem(s.ram), port: s.kind === 'bedrock' ? 19132 : 25565, online: true, ...s.opts }, kind = s.kind
-  const state = !s.running ? 'Stopped' : s.online ? 'Online' : 'Starting…'
+  const state = !s.running ? 'Stopped' : s.saving ? 'Saving world…' : s.online ? 'Online' : 'Starting…'
   const plugins = kind === 'paper' || kind === 'purpur'
   const modded = kind === 'pack' || (kind === 'profile' && !['vanilla', 'horizon'].includes(cur.mc.loader))
   const tabs = ['console', 'players', ...(modded ? ['mods'] : []), ...(kind === 'pack' ? ['configs'] : []), ...(plugins ? ['plugins'] : []), 'settings', 'sync', 'backups', 'help'].map(t => `<button data-stab="${t}" class="${srvTab === t ? 'on' : ''}">${t === 'sync' ? 'World sync' : t[0].toUpperCase() + t.slice(1)}</button>`).join('')
