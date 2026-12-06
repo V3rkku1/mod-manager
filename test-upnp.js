@@ -4,6 +4,7 @@ assert(upnp.privateIp('100.72.1.5') && upnp.privateIp('192.168.1.2') && !upnp.pr
 const calls = [], router = { permanentOnly: false, forwardsTo: null }
 const tag = (b, t) => b.match(new RegExp(`<${t}>([^<]*)`))?.[1]
 const srv = http.createServer((req, res) => {
+  if (req.method === 'GET' && req.url === '/tv.xml') return res.end('<root><device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType></device></root>')
   if (req.method === 'GET') return res.end(`<root><device><serviceList><service><serviceType>urn:schemas-upnp-org:service:Layer3Forwarding:1</serviceType><controlURL>/l3</controlURL></service>
     <service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType><controlURL>/ctl/IPConn</controlURL></service></serviceList></device></root>`)
   let b = ''; req.on('data', d => b += d); req.on('end', () => {
@@ -47,6 +48,23 @@ const srv = http.createServer((req, res) => {
     calls.length = 0
     assert.strictEqual(await upnp.cleanup(journal), 2); assert.deepStrictEqual(dels(), ['30120TCP', '30120UDP']); assert(!fs.existsSync(journal))
     const p2 = await upnp.map([{ port: 30121, protocol: 'TCP' }], 'test', { journal }); await p2.close(); assert(!fs.existsSync(journal)) // a clean close empties it
+    // Real networks: a TV answers first (upnp:rootdevice), the router answers only its own IGD v2 search.
+    const loc = f => `http://127.0.0.1:${srv.address().port}/${f}`, reply = (sock, st, f) => setImmediate(() => sock.emit('message', Buffer.from(`HTTP/1.1 200 OK\r\nST: ${st}\r\nLOCATION: ${loc(f)}\r\n\r\n`)))
+    const searched = new Set()
+    dgram.Socket.prototype.send = function (m) {
+      const st = String(m).match(/\nST: (\S+)/)[1]; searched.add(st)
+      if (st === 'upnp:rootdevice') reply(this, st, 'tv.xml')
+      if (st.endsWith('InternetGatewayDevice:2')) reply(this, st, 'desc.xml')
+    }
+    router.permanentOnly = false
+    const v2 = await upnp.map([{ port: 25566, protocol: 'TCP' }]); assert.strictEqual(v2.ip, '84.12.3.4'); await v2.close()
+    assert(searched.has('urn:schemas-upnp-org:device:InternetGatewayDevice:2'), 'IGD v2 searched')
+    // Only root-device answers (router included): every answer is tried at the end, the TV is skipped.
+    dgram.Socket.prototype.send = function (m) { if (/upnp:rootdevice/.test(String(m))) reply(this, 'upnp:rootdevice', 'tv.xml'), reply(this, 'upnp:rootdevice', 'desc.xml') }
+    const rd = await upnp.map([{ port: 25567, protocol: 'TCP' }]); assert.strictEqual(rd.ip, '84.12.3.4'); await rd.close()
+    // Nobody answers: the usual message.
+    dgram.Socket.prototype.send = function () {}
+    await assert.rejects(upnp.map([{ port: 25568, protocol: 'TCP' }]), /No router answered/)
     console.log('upnp ok')
   } finally { dgram.Socket.prototype.send = send; srv.close() }
 })

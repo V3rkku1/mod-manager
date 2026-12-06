@@ -3,18 +3,32 @@
 const dgram = require('dgram'), http = require('http')
 const SERVICES = ['WANIPConnection:2', 'WANIPConnection:1', 'WANPPPConnection:1'].map(s => `urn:schemas-upnp-org:service:${s}`)
 
-// Router's address of its description XML, from an SSDP M-SEARCH answer.
-function discover(ms = 3000) {
+// Addresses of description XMLs of routers that answered an SSDP M-SEARCH: the search goes out on every network adapter
+// (Windows otherwise picks one, often a VPN / VirtualBox / Hyper-V / WSL adapter), twice, for IGD v1 and v2. An answer
+// for a gateway type ends the search at once; other answers (upnp:rootdevice: TVs, printers too) are tried at the end.
+const TARGETS = ['urn:schemas-upnp-org:device:InternetGatewayDevice:2', 'urn:schemas-upnp-org:device:InternetGatewayDevice:1', ...SERVICES, 'upnp:rootdevice']
+function discover(ms = 4000) {
   return new Promise((ok, no) => {
-    let over = false // the router answers each search: only the first answer counts
-    const sock = dgram.createSocket('udp4'), done = (e, v) => { if (over) return; over = true; clearTimeout(t); sock.close(); e ? no(e) : ok(v) }
-    const t = setTimeout(() => done(new Error('No router answered. Turn on UPnP in your router settings, or use playit.gg.')), ms)
-    sock.on('message', m => { const loc = String(m).match(/^location:\s*(\S+)/im)?.[1]; if (loc) done(null, loc) })
-    sock.on('error', done)
-    sock.bind(() => {
-      const msg = st => Buffer.from(`M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\nMX: 2\r\nST: ${st}\r\n\r\n`)
-      for (const st of ['urn:schemas-upnp-org:device:InternetGatewayDevice:1', ...SERVICES]) sock.send(msg(st), 1900, '239.255.255.250')
-    })
+    const found = new Set(), socks = [], timers = []
+    let over = false // the router answers each search: only the first gateway answer counts
+    const done = (e, v) => { if (over) return; over = true; timers.forEach(clearTimeout); socks.forEach(s => { try { s.close() } catch {} }); e ? no(e) : ok(v) }
+    const msg = st => Buffer.from(`M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\nMX: 2\r\nST: ${st}\r\n\r\n`)
+    const addrs = [undefined, ...Object.values(require('os').networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal).map(i => i.address)]
+    for (const addr of addrs) {
+      const sock = dgram.createSocket('udp4'); socks.push(sock)
+      sock.on('message', m => {
+        const t = String(m), loc = t.match(/^location:\s*(\S+)/im)?.[1], st = t.match(/^st:\s*(\S+)/im)?.[1] || ''
+        if (!loc) return
+        if (!st || /InternetGatewayDevice|WAN(IP|PPP)Connection/i.test(st)) done(null, [loc, ...[...found].filter(l => l !== loc)])
+        else found.add(loc)
+      })
+      sock.on('error', () => {}) // one adapter failing (no multicast route) must not end the search
+      sock.bind(0, addr, () => {
+        const send = () => { if (!over) for (const st of TARGETS) sock.send(msg(st), 1900, '239.255.255.250', () => {}) }
+        send(); timers.push(setTimeout(send, 1000))
+      })
+    }
+    timers.push(setTimeout(() => found.size ? done(null, [...found]) : done(new Error('No router answered. Check that UPnP is on in the router, turn off any VPN, and allow Mod Manager in Windows Firewall when asked. A second router or mesh system can also block it. Or use playit.gg.')), ms))
   })
 }
 
@@ -63,8 +77,11 @@ const writeJournal = (f, list) => { try { list.length ? fs.writeFileSync(f, JSON
 // Forwards each { port, protocol } to this PC. Resolves { ip, close() }; close() removes the forwards again.
 // journal: file listing forwards that never expire (routers without timed leases), removed by cleanup() after a crash.
 async function map(ports, description = 'Mod Manager', { journal } = {}) {
-  const loc = await discover()
-  const desc = await request(loc), svc = service(desc.data, loc)
+  let desc, svc
+  for (const loc of await discover()) {
+    desc = await request(loc).catch(() => null); svc = desc && service(desc.data, loc)
+    if (svc) break
+  }
   if (!svc) throw new Error('Your router has UPnP but no port forwarding service')
   const ip = (await soap(svc, 'GetExternalIPAddress')).match(/<NewExternalIPAddress>([^<]*)/)?.[1]
   if (!ip) throw new Error('The router did not say its public IP address')
