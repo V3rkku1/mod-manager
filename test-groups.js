@@ -73,6 +73,10 @@ const ids = c => c.listProfiles()[0].mods.map(m => m.id).sort()
   assert.deepStrictEqual(ids(B), ['AANobbMI'], 'removal synced')
   // Nothing changed: a sync writes nothing.
   const before = JSON.stringify(gists); await A.groupSync(pa.id); assert.strictEqual(JSON.stringify(gists), before, 'idle sync is read-only')
+  // Play, the 30 s tick and Sync now: calls while a sync still waits in the queue share that one run.
+  const s1 = A.groupSync(pa.id), s2 = A.groupSync(pa.id), s3 = A.groupSync(pa.id)
+  assert(s1 === s2 && s2 === s3, 'queued syncs share one run'); await s1
+  assert(A.groupSync(pa.id) !== s1, 'a later call runs again'); await A.groupSync(pa.id)
   // A jar Alice added as a file (here: Lithium's own jar) is found on Modrinth by its hash, so Bob gets it too (no mismatch).
   const lith = path.join(tmp, 'my-lithium.jar'); await A.install(pa.id, 'modrinth', 'gvQqBUqZ')
   const la = A.listProfiles()[0], lm = la.mods.find(m => m.id === 'gvQqBUqZ')

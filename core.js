@@ -337,7 +337,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     // Live share: changes reach friends only when the owner presses Send update, and friends only when they press Sync.
     // Shared group: push my mod changes to the group (debounced); syncs themselves don't re-trigger.
     if (p.shared && !inGroupSync[p.id] && modsKey(p) !== p.shared.key) {
-      clearTimeout(groupT[p.id]); groupT[p.id] = setTimeout(() => serial(groupSync)(p.id).then(r => r && emit('group', { pid: p.id, changes: r.changes, failed: r.failed }), () => {}), 4000)
+      clearTimeout(groupT[p.id]); groupT[p.id] = setTimeout(() => groupSync(p.id).then(r => r && emit('group', { pid: p.id, changes: r.changes, failed: r.failed }), () => {}), 4000)
     }
     return p
   }
@@ -918,7 +918,17 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     }
   }
   // edit.members: invites / kicks / leaving, as member entries. Returns { profile, changes: [{ by, text }], failed, left }.
-  async function groupSync(pid, edit = {}) {
+  // Play, the 30 s tick, Sync now and the save debounce each queued a full sync behind the profile's other jobs, so Play
+  // waited for one sync and then ran another. A call while one is still waiting in the queue joins it instead.
+  const groupNext = {}
+  const groupSync = (pid, step) => {
+    if (groupNext[pid]) return step && groupNext[pid].steps.push(step), groupNext[pid].p
+    const steps = step ? [step] : []
+    const p = serial(id => (delete groupNext[pid], groupSyncRaw(id, {}, t => steps.forEach(f => f(t)))))(pid)
+    groupNext[pid] = { p, steps }
+    return p
+  }
+  async function groupSyncRaw(pid, edit = {}, step = () => {}) {
     if (!load(pid).shared) return null
     inGroupSync[pid] = true
     try {
@@ -938,6 +948,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const members = Social.lww(g.state?.members, edit.members)
       if (!members[me]) members[me] = { t: now, by: me }
       const others = Object.keys(members).filter(u => !members[u].del && u.toLowerCase() !== me.toLowerCase())
+      step('Checking the group…')
       const got = await Promise.all(others.map(u => social.group(u, g.id).then(s => cleanGroup(s, p), () => null)))
       const remote = got.filter(Boolean), joined = others.filter((u, i) => got[i])
       const merged = { members: Social.lww(members, ...remote.map(r => r.members)), mods: Social.lww(mods, ...remote.map(r => r.mods)) }
@@ -950,10 +961,14 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       // The modpack first: it brings most mods, the loop below only adds what the group changed on top.
       const mp = Object.entries(merged.mods).find(([, e]) => e.mp && !e.del)
       if (mp && cur[mp[0]]?.v !== mp[1].v) {
+        step('Installing the group modpack…')
         await setPack(pid, mp[0], await json(`${MR}/version/${q(mp[1].v)}`)).then(() => changes.push({ by: mp[1].by, text: `installed modpack version ${load(pid).modpack.version}` }),
           err => (failed.push(`modpack: ${err.message}`), failedIds.push(mp[0])))
         cur = localMods(load(pid))
       }
+      const todo = Object.entries(merged.mods).filter(([id, e]) => !e.mp && (e.del ? cur[id] : cur[id]?.v !== e.v)).length
+      let done = 0
+      const tick = () => step(`Syncing group ${++done}/${todo}`)
       for (const [id, e] of Object.entries(merged.mods)) {
         const have = cur[id]
         if (e.mp) continue
@@ -961,15 +976,16 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
           if (!have) continue
           if (!snapped) snapped = true, snapshot(pid, 'Before group sync') // History can bring back what friends removed
           await uninstall(pid, id).then(() => changes.push({ by: e.by, text: `removed ${name(id)}` }), err => (failed.push(`${id}: ${err.message}`), failedIds.push(id)))
-          continue
+          tick(); continue
         }
         if (have && have.v === e.v) continue
         const extra = e.f ? { file: e.f, name: e.n } : undefined
         if (!have) { fresh.push({ id, v: e.v, src: e.src, by: e.by, extra }); continue }
         await install(pid, e.src, id, e.v, extra, false).then(() => changes.push({ by: e.by, text: `updated ${name(id)}` }),
           err => (failed.push(`${id}: ${err.message}`), failedIds.push(id)))
+        tick()
       }
-      await installMany(load(pid), fresh, x => changes.push({ by: x.by, text: `added ${name(x.id)}` }), (x, err) => (failed.push(`${x.id}: ${err.message}`), failedIds.push(x.id)))
+      await installMany(load(pid), fresh, x => (tick(), changes.push({ by: x.by, text: `added ${name(x.id)}` })), (x, err) => (tick(), failed.push(`${x.id}: ${err.message}`), failedIds.push(x.id)))
       p = load(pid)
       for (const m of p.mods) { const e = merged.mods[m.id]; if (e && !e.del && !!m.disabled !== !!e.off) m.disabled = e.off || undefined, changes.push({ by: e.by, text: `switched ${e.off ? 'off' : 'on'} ${m.name}` }) }
       // Version locks too: a mod pinned by anyone in the group is pinned for everyone, so nobody's Update all moves it.
@@ -1665,7 +1681,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     return r
   }
   const serialDeploy = (id, o) => serial(deployRaw)(id, o)
-  const parallel = ['listProfiles', 'getProfile', 'syncthingStop', 'syncthingState', 'games', 'modpacks', 'modpackVersions', 'modpackUpdate', 'cfNeeds', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'setSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
+  const parallel = ['groupSync', 'listProfiles', 'getProfile', 'syncthingStop', 'syncthingState', 'games', 'modpacks', 'modpackVersions', 'modpackUpdate', 'cfNeeds', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'setSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
     'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'configs', 'configRead', 'configSearch', 'fixPlan', 'conflicts', 'orphans', 'serverStatus', 'serversState', 'serverDir', 'serverMods', 'packMods', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning', 'fivemList', 'fivemCreate', 'fivemUpdate', 'fivemRemove', 'fivemStatus', 'fivemStart', 'fivemStop', 'fivemRestart', 'fivemCmd', 'fivemPlayers', 'fivemKick', 'fivemResources', 'fivemSetResource', 'fivemRestartResource', 'fivemAddResource', 'fivemShare', 'fivemBuilds', 'fivemDbInfo',
     'serverProps', 'serverPlayers', 'playerAction', 'backups', 'backup', 'pluginSearch', 'shareLog', 'diagnostics', 'sha1Url', 'playitStatus', 'playitLinkStart', 'playitLinkFinish', 'syncStatus', 'snapshots', 'changelog', 'setupStatus', 'playOfficial', 'playPrism', 'watchGame', 'playCustom', 'loadOrder', 'collections', 'collectionMods', 'endorse', 'runTool', 'diskUsage', 'friends', 'presenceTick',
     'githubStatus', 'githubLogin', 'githubLoginFinish', 'githubLogout', 'accounts', 'loginStart', 'loginFinish', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending', 'steamCollections', 'steamCollectionItems', 'steamState', 'diskOverview']
@@ -2038,24 +2054,24 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const p = load(pid)
       if (p.follow) throw new Error('Unfollow this pack first: a followed pack can only be changed by its owner')
       if (!p.shared) save({ ...p, shared: { id: crypto.randomBytes(6).toString('hex'), key: modsKey(p) } })
-      return groupSync(pid)
+      return groupSyncRaw(pid)
     },
-    groupSync: pid => groupSync(pid),
+    groupSync: (pid, show) => groupSync(pid, show && (text => emit('status', { pid, text }))),
     // The invite (in my status gist) and the group change go out at the same time.
     groupInvite: async (pid, user) => {
       if (!Social.USER.test(user)) throw new Error('Unknown user')
       const p = load(pid), s = settings()
       if (!p.shared) throw new Error('Make this profile a shared group first')
       setSettingsRaw({ sentInvites: [...(s.sentInvites || []).filter(i => !(i.to === user && i.group === p.shared.id)), { to: user, group: p.shared.id, name: p.name, t: Date.now() }].slice(-50) })
-      const [r] = await Promise.all([groupSync(pid, { members: await member(user) }), presenceTick().catch(() => {}),
+      const [r] = await Promise.all([groupSyncRaw(pid, { members: await member(user) }), presenceTick().catch(() => {}),
         social.notify(user, { type: 'invite', group: p.shared.id, name: p.name }).catch(() => {})]) // reaches them even if they haven't added me
       return r
     },
     // Check: sync, then list what still differs from the group (mods only on this PC, missing ones, other versions).
-    groupCheck: async pid => { const r = await groupSync(pid); return { ...r, diff: groupDiff(r.profile) } },
+    groupCheck: async pid => { const r = await groupSyncRaw(pid); return { ...r, diff: groupDiff(r.profile) } },
     // Re-sync: download every group mod again (broken or half-downloaded files), then sync. Mods that fail stay in the group.
     groupResync: async pid => {
-      await groupSync(pid)
+      await groupSyncRaw(pid)
       inGroupSync[pid] = true // the files are gone for a moment: that must not count as removing them from the group
       const failedIds = []
       try {
@@ -2069,11 +2085,11 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         for (const m of p.mods) if (flags[m.id]) for (const [k, v] of Object.entries(flags[m.id])) v === undefined ? delete m[k] : m[k] = v
         p.shared.failed = [...new Set([...(p.shared.failed || []), ...failedIds])]; save(p)
       } finally { delete inGroupSync[pid] }
-      const r = await groupSync(pid)
+      const r = await groupSyncRaw(pid)
       return { ...r, diff: groupDiff(r.profile) }
     },
-    groupKick: async (pid, user) => groupSync(pid, { members: await member(user, true) }),
-    groupLeave: async pid => groupSync(pid, { members: await member(await social.me(), true) }),
+    groupKick: async (pid, user) => groupSyncRaw(pid, { members: await member(user, true) }),
+    groupLeave: async pid => groupSyncRaw(pid, { members: await member(await social.me(), true) }),
     groupJoin: async (from, gid, name) => {
       if (!Social.USER.test(from) || !/^[0-9a-f]{12}$/.test(gid)) throw new Error('Invalid invite')
       const raw = await social.group(from, gid)
@@ -2081,7 +2097,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const p = create({ name: name || raw.n, type: raw.t, game: raw.g, gameId: raw.gi, gameName: raw.gn, mc: raw.mc, icon: raw.i, banner: raw.b })
       const c = cleanGroup(raw, p)
       save({ ...p, shared: { id: gid, state: { members: c.members, mods: {} }, key: modsKey(p) } })
-      return groupSync(p.id)
+      return groupSyncRaw(p.id)
     },
     cleanup: async pid => {
       const { orphans } = await diskUsage(pid)

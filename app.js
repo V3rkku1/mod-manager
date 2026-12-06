@@ -853,7 +853,7 @@ async function startGame(id, quick = {}) {
     } finally { delete status[id]; playButton() }
   }
   // Shared group: get everyone's latest changes first so all members play with the same mods.
-  if (p.shared) { status[id] = 'Syncing group…'; playButton(); try { groupResult(await api.groupSync(id).catch(() => null), true) } finally { delete status[id]; playButton() } }
+  if (p.shared) { status[id] = 'Syncing group…'; playButton(); try { groupResult(await run(() => api.groupSync(id, true))) } finally { delete status[id]; playButton() } }
   // Missing required mods, incompatible pairs or a mod twice usually crash the game: ask first.
   const bad = p.bisect ? [] : (await api.conflicts(id).catch(() => [])).filter(x => x.type !== 'file' && !x.ignored) // crash finder: mods are off on purpose
   if (bad.length) {
