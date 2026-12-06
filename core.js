@@ -1272,6 +1272,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     const log = line => { s.log.push(line); if (s.log.length > 3000) s.log.shift(); emit('slog', { pid, line }) }
     const status = () => emit('sstatus', { pid })
     delete lastIssues[pid]
+    const t0 = Date.now()
     status() // the window switches to "Starting…" and the console now, not after the files are ready (first start downloads Java)
     try {
       await syncPull(pid, log)
@@ -1319,7 +1320,9 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       writeProps(propsFile, kind === 'bedrock'
         ? { 'server-name': p.name.replace(/[\r\n;]/g, ''), 'max-players': 10, ...props, 'server-port': sport, 'online-mode': !!online }
         : { motd: p.name.replace(/[\r\n]/g, ''), 'max-players': 10, ...props, 'server-port': sport, 'online-mode': !!online })
-      const args = kind === 'bedrock' ? [] : [`-Xmx${+maxMem}M`, '-Dlog4j2.formatMsgNoLookups=true', ...plan.args]
+      // Same G1 flags as the game; -Xms = -Xmx so the heap isn't regrown in steps while a big pack loads.
+      const args = kind === 'bedrock' ? [] : [`-Xms${+maxMem}M`, `-Xmx${+maxMem}M`, ...GC_FLAGS.split(' '), '-XX:+ParallelRefProcEnabled', '-XX:+DisableExplicitGC', '-Dlog4j2.formatMsgNoLookups=true', ...plan.args]
+      log(`Server files ready in ${((Date.now() - t0) / 1000).toFixed(1)} s, starting Minecraft…`)
       const child = s.child = spawn(plan.java, args, { cwd: sdir, env: { ...process.env, ...plan.env } })
       const run = text => String(text).split(/\r?\n/).map(l => l.trim()).filter(Boolean).forEach(c => child.stdin.write(c + '\n'))
       // Player history (first / last seen, joins, play time) in the server folder; play time counts on leave and on stop.
