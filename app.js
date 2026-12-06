@@ -2047,7 +2047,7 @@ const packRow = () => `<div class="setrow"><div><b>Server pack</b><small>${cur.s
 const MC_COLORS = '000000,0000AA,00AA00,00AAAA,AA0000,AA00AA,FFAA00,AAAAAA,555555,5555FF,55FF55,55FFFF,FF5555,FF55FF,FFFF55,FFFFFF'.split(',')
 const motdHtml = s => { const br = t => esc(t).replace(/\\n/g, '<br>'); return String(s).split(/[§&]([0-9a-fk-or])/i).map((part, i, a) => i % 2 ? '' : i ? `<span class="c${a[i - 1].toLowerCase()}">${br(part)}</span>` : br(part)).join('') }
 async function showServer() {
-  const id = cur.id, s = await api.serverStatus(id)
+  const id = cur.id, [s, sy] = await Promise.all([api.serverStatus(id), api.syncStatus(id, srvTab === 'sync')])
   if (cur.id !== id || tab !== 'server') return
   const o = { maxMem: recMem(s.ram), port: s.kind === 'bedrock' ? 19132 : 25565, online: true, ...s.opts }, kind = s.kind
   const state = !s.running ? 'Stopped' : s.online ? 'Online' : 'Starting…'
@@ -2056,7 +2056,6 @@ async function showServer() {
   const tabs = ['console', 'players', ...(modded ? ['mods'] : []), ...(kind === 'pack' ? ['configs'] : []), ...(plugins ? ['plugins'] : []), 'settings', 'sync', 'backups', 'help'].map(t => `<button data-stab="${t}" class="${srvTab === t ? 'on' : ''}">${t === 'sync' ? 'World sync' : t[0].toUpperCase() + t.slice(1)}</button>`).join('')
   if (srvTab === 'plugins' && !plugins) srvTab = 'console'
   if ((srvTab === 'mods' && !modded) || (srvTab === 'configs' && kind !== 'pack')) srvTab = 'console'
-  const sy = await api.syncStatus(id)
   const up = s.online && s.since ? Math.round((Date.now() - s.since) / 60e3) : 0, uptime = up >= 60 ? `${Math.floor(up / 60)} h ${up % 60} min` : `${up} min`
   $('#list').innerHTML = `<div class="srv">
     <div class="srvcard ${s.online ? 'on' : s.running ? 'mid' : ''}">

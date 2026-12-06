@@ -2666,8 +2666,9 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     },
 
     // World sync API
-    syncStatus: async pid => {
-      const p = load(pid), dir = syncDirOf(p), id = stFolder(p)
+    // full: also ask Syncthing (only the World sync tab shows it; it can take seconds, or start Syncthing first).
+    syncStatus: async (pid, full) => {
+      const p = load(pid), dir = syncDirOf(p), id = full && stFolder(p)
       return { dir: p.server?.syncDir || null, missing: !!p.server?.syncDir && !dir, meta: dir && readJson(path.join(dir, 'meta.json')), lock: dir && lockInfo(dir), local: p.server?.syncVersion || 0, me: me(),
         syncthing: id ? await st.status(id).catch(e => ({ error: e.message })) : null, shared: !!p.shared }
     },
