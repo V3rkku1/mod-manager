@@ -88,7 +88,8 @@ module.exports = dataDir => {
     startAgent: async (secret, onLog) => {
       if (agent && agent.exitCode === null) return
       agent = spawn(await binary(), ['--secret', secret.trim(), '-s', 'start'], { stdio: ['ignore', 'pipe', 'pipe'] })
-      const log = d => String(d).split(/\r?\n/).filter(Boolean).forEach(l => onLog?.(`[playit] ${l.replaceAll(secret.trim(), '<secret>')}`))
+      // The agent's ping monitor gets rate-limited and logs it every few seconds; the tunnel keeps working, so hide it.
+      const log = d => String(d).split(/\r?\n/).filter(l => l && !/TooManyRequests/.test(l)).forEach(l => onLog?.(`[playit] ${l.replaceAll(secret.trim(), '<secret>')}`))
       agent.stdout.on('data', log); agent.stderr.on('data', log)
       agent.on('exit', c => onLog?.(`[playit] agent stopped (${c})`))
     },
