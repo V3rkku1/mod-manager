@@ -120,7 +120,7 @@ async function fvDraw() {
   if (!fivemOpen()) return
   if (!list.some(o => o.id === fvSel)) fvSel = list[0]?.id ?? null
   $('#fvList').innerHTML = list.map(o => `<button type="button" class="fvitem ${o.id === fvSel ? 'on' : ''}" data-fv="${o.id}"><i class="dot ${o.running ? o.ready ? 'on' : 'mid' : ''}"></i><span><b>${esc(o.name)}</b><small>${o.txadmin ? 'txAdmin' : `Port ${o.port}`}</small></span></button>`).join('')
-  $('.fvmain').hidden = !fvSel
+  $('.fvmain').hidden = $('#fvSideSel').hidden = !fvSel
   $('#fvNone').hidden = !!fvSel
   clearInterval(fvTimer)
   if (!fvSel) return
@@ -129,11 +129,12 @@ async function fvDraw() {
   $('#fvState').textContent = s.running ? s.ready ? 'Online' : 'Starting…' : 'Offline'
   $('#fvState').className = 'tag ' + (s.running ? s.ready ? 'ok' : 'upd' : '')
   $('#fvStart').innerHTML = s.running ? `${ic('x')} Stop` : `${ic('play')} Start`
-  $('#fvStart').className = s.running ? 'danger' : 'play'
+  $('#fvStart').className = 'big ' + (s.running ? 'danger' : 'play')
   $('#fvRestart').disabled = !s.running
   $('#fvShare').disabled = !s.running || !!s.address
   $('#fvPanel').hidden = !s.txadmin; $('#fvPanel').disabled = !s.ready
   document.querySelectorAll('#fvTabs [data-fvtab]').forEach(b => b.classList.toggle('on', b.dataset.fvtab === fvTab))
+  $('#fvTabName').textContent = $('#fvTabs .on').textContent.trim()
   ;({ console: fvConsole, players: fvPlayers, resources: fvResources, settings: fvSettings })[fvTab](s)
 }
 function fvConsole(s) {
@@ -207,6 +208,7 @@ $('#fvFolder').onclick = () => fvSel && api.fivemFolder(fvSel)
 $('#fivemPage').addEventListener('click', async e => {
   const t = e.target.closest('button, input.switch'); if (!t) return
   if (t.dataset.fvtab) return fvTab = t.dataset.fvtab, fvDraw()
+  if ('fvnew' in t.dataset) return $('#fvNew').click()
   if (t.dataset.fvcopy) return navigator.clipboard.writeText(t.dataset.fvcopy).then(() => toast('Copied — send it to your friends'))
   if (t.dataset.kick) { const r = await ask(`Kick ${t.dataset.name}? Reason:`, 'Kicked by the host'); if (r !== null) api.fivemKick(fvSel, t.dataset.kick, r), toast(`${t.dataset.name} kicked`) }
   if (t.dataset.resrestart) return e.preventDefault(), api.fivemRestartResource(fvSel, t.dataset.resrestart), toast(`Restarting ${t.dataset.resrestart}`)

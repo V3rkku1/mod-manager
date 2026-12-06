@@ -128,20 +128,29 @@
     <!-- Friends page (Discord-like): opens from the rail, replaces the profile view until a profile is picked. -->
     <section id="fivemPage">
       <aside class="fvside">
-        <header class="fbar"><b><svg class="i"><use href="#i-server"/></svg> FiveM servers</b></header>
+        <header class="fbar"><b><svg class="i"><use href="#i-server"/></svg> FiveM servers</b>
+          <button type="button" id="fvNew" class="icon" title="New server"><svg class="i"><use href="#i-plus"/></svg></button></header>
         <div id="fvList"></div>
-        <button type="button" id="fvNew" class="primary"><svg class="i"><use href="#i-plus"/></svg> New server</button>
+        <div id="fvSideSel">
+          <nav id="fvTabs">
+            <button data-fvtab="console" class="on"><svg class="i"><use href="#i-terminal"/></svg> Console</button>
+            <button data-fvtab="players"><svg class="i"><use href="#i-user"/></svg> Players</button>
+            <button data-fvtab="resources"><svg class="i"><use href="#i-package"/></svg> Resources</button>
+            <button data-fvtab="settings"><svg class="i"><use href="#i-sliders"/></svg> Settings</button>
+          </nav>
+          <div class="fvfoot">
+            <div class="row"><button type="button" id="fvStart" class="big"></button><button type="button" id="fvRestart" class="icon box" title="Restart"><svg class="i"><use href="#i-refresh"/></svg></button></div>
+            <div class="row"><button type="button" id="fvShare" title="Get a public address friends can join (playit.gg)"><svg class="i"><use href="#i-share"/></svg> Public address</button>
+              <button type="button" id="fvPanel" class="icon box" title="Open txAdmin"><svg class="i"><use href="#i-compass"/></svg></button>
+              <button type="button" id="fvFolder" class="icon box" title="Open server folder"><svg class="i"><use href="#i-folder"/></svg></button></div>
+          </div>
+        </div>
       </aside>
       <div class="fvmain">
-        <header class="fbar"><b id="fvName"></b><span id="fvState" class="tag"></span><span class="sep"></span>
-          <nav id="fvTabs"><button data-fvtab="console" class="on">Console</button><button data-fvtab="players">Players</button><button data-fvtab="resources">Resources</button><button data-fvtab="settings">Settings</button></nav>
-          <span class="fvacts"><button type="button" id="fvStart"></button><button type="button" id="fvRestart" title="Restart"><svg class="i"><use href="#i-refresh"/></svg></button>
-          <button type="button" id="fvShare" title="Get a public address friends can join (playit.gg)"><svg class="i"><use href="#i-share"/></svg> Public address</button>
-          <button type="button" id="fvPanel" title="Open txAdmin"><svg class="i"><use href="#i-compass"/></svg> txAdmin</button>
-          <button type="button" id="fvFolder" class="icon" title="Open server folder"><svg class="i"><use href="#i-folder"/></svg></button></span></header>
+        <header class="fbar"><b id="fvName"></b><span id="fvState" class="tag"></span><span class="sep"></span><span id="fvTabName" class="muted"></span></header>
         <div id="fvBody"></div>
       </div>
-      <div id="fvNone" class="hint"><svg class="i"><use href="#i-server"/></svg><p><b>Host a FiveM server on this PC</b></p><p>Press <b>New server</b>. You need a free license key from portal.cfx.re, and every player needs GTA 5.</p></div>
+      <div id="fvNone" class="hint"><svg class="i"><use href="#i-server"/></svg><p><b>Host a FiveM server on this PC</b></p><p>You need a free license key from portal.cfx.re, and every player needs GTA 5.</p><button type="button" class="primary big" data-fvnew><svg class="i"><use href="#i-plus"/></svg> New server</button></div>
     </section>
     <section id="friendsPage">
       <header class="fbar"><b><svg class="i"><use href="#i-user"/></svg> Friends</b><span class="sep"></span>
