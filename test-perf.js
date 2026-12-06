@@ -38,17 +38,16 @@ const put = (f, d) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.w
   await new Promise(r => setTimeout(r, 20))
   assert.deepEqual((await core.backupWorlds(p.id)).done, [], 'unchanged worlds skipped')
 
-  // Queues: a slow call in one profile doesn't block another; a settings change waits for both.
+  // Queues: a slow call in one profile doesn't block another, nor a settings change (a stuck job made the tunnel choice look unsaved).
   const q = await core.createProfile({ name: 'Q', type: 'modrinth', mc: { version: '1.21.1', loader: 'fabric' } })
   const realFetch = global.fetch; let release; global.fetch = async () => { if (!release) await new Promise(r => release = r); return new Response('[]') }
   const slow = core.install(p.id, 'modrinth', 'slowmod').catch(() => {})
   await new Promise(r => setTimeout(r, 50))
   const order = [], other = core.updateProfile(q.id, { name: 'Q2' }).then(() => order.push('other profile'))
   const set = core.setSettings({ x: 1 }).then(() => order.push('settings'))
-  await other
-  assert.deepEqual(order, ['other profile'], 'other profile not blocked, settings wait')
-  release(); await slow; await set; global.fetch = realFetch
-  assert.deepEqual(order, ['other profile', 'settings'])
+  await other; await set
+  assert.deepEqual(order.sort(), ['other profile', 'settings'], 'neither blocked by the slow install')
+  release(); await slow; global.fetch = realFetch
 
   // Async deploy still deploys.
   await core.updateProfile(p.id, { target: path.join(tmp, 'game') })
