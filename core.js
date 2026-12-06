@@ -1571,6 +1571,24 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     } catch {}
   }
   const pushedAt = {} // Syncthing folder -> when this PC last saved a world into it
+  // Every 15 s while Syncthing runs: tell the host which friends have the new world, and a friend when it fully arrived.
+  const told = {}
+  setInterval(async () => {
+    if (!st.running()) return
+    for (const id of fs.readdirSync(root)) try {
+      const p = load(id), f = stFolder(p), dir = syncDirOf(p); if (!f || !dir) continue
+      const meta = readJson(path.join(dir, 'meta.json')), man = readJson(path.join(dir, 'world.json')), t = told[f] ||= { got: new Set() }
+      if (!meta || man?.version !== meta.version || !Object.values(man.files || {}).every(h => fs.existsSync(path.join(dir, 'objects', h)))) continue
+      const lock = lockInfo(dir)
+      if (meta.by !== me() && meta.version > (p.server?.syncVersion || 0) && t.v !== meta.version && !(lock && !lock.mine)) // not while they still host
+        t.v = meta.version, emit('toast', { text: `${String(meta.by).split('@')[0]}'s newest ${p.name} world (v${meta.version}) is here. You can host now.` })
+      // Completion reads 100% for a moment before a friend even hears of the new version: trust it after 60 s.
+      if (meta.by !== me() || servers[id] || Date.now() - (pushedAt[f] || 0) < 60e3 || Date.now() - meta.savedAt > 6 * 3600e3) continue
+      if (t.pushed !== meta.version) t.pushed = meta.version, t.got.clear()
+      for (const peer of (await st.status(f)).peers) if (peer.connected && peer.completion >= 100 && !t.got.has(peer.name))
+        t.got.add(peer.name), emit('toast', { text: `${peer.name} has your newest ${p.name} world (v${meta.version})` })
+    } catch {}
+  }, 15e3).unref()
   const releaseLock = pid => { const dir = syncDirOf(load(pid)); if (dir && lockInfo(dir)?.mine) fs.rmSync(path.join(dir, 'lock.json'), { force: true }) }
 
   const lanIp = () => Object.values(os.networkInterfaces()).flat().find(i => i.family === 'IPv4' && !i.internal)?.address || 'localhost'
