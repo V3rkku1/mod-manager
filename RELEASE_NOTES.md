@@ -2,7 +2,6 @@
 
 **Servers in one place**
 - **+ → Servers → FiveM** makes a new server. Each hosted server gets its own icon on the left bar (green dot while running); click it to open. More server kinds can be added to this list later.
-- Limits fixed: name, ports and player counts are checked before saving.
 
 **Router port forwarding (UPnP)**
 - Settings → Accounts → Public address for servers → **Router (UPnP)**. "Get public address" asks your router to forward the port, and friends join your own public IP. Works for Minecraft (Java, Bedrock/Geyser, voice chat) and FiveM.
