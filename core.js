@@ -1453,12 +1453,17 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     if (stFolder(p)) {
       const g = await stShare(pid).catch(e => (log(`Syncthing: ${e.message}`), null))
       if (g?.waiting.length) log(`Not in the shared world yet: ${g.waiting.join(', ')} (they need to turn on Sync with my group once)`)
-      if ((await st.waitSynced(stFolder(p), log).catch(e => (log(`Syncthing: ${e.message}`), { offline: true }))).offline) log('No friend is online in Syncthing right now: using the newest world this PC has.')
-      // A friend saved a newer world than the one here: wait for it (Syncthing can take a moment to even announce it).
       const want = g?.newest, have = () => readJson(path.join(p.server.syncDir, 'meta.json'))?.version || 0
+      // Already the newest world any member saved: start now instead of waiting up to 15 s for friends to come online.
+      if (g && want.v <= have()) log(`You have the newest shared world (v${have()})`)
+      else if ((await st.waitSynced(stFolder(p), log).catch(e => (log(`Syncthing: ${e.message}`), { offline: true }))).offline) log('No friend is online in Syncthing right now: using the newest world this PC has.')
+      // A friend saved a newer world than the one here: wait for it (Syncthing can take a moment to even announce it).
       if (want?.v > have()) {
-        log(`Waiting for ${want.by}'s newest world (v${want.v})…`)
-        for (const end = Date.now() + 5 * 60e3; want.v > have() && Date.now() < end;) await new Promise(r => setTimeout(r, 3000))
+        log(`Waiting for ${want.by}'s newest world (v${want.v}, up to 5 minutes)…`)
+        for (const end = Date.now() + 5 * 60e3, t0 = Date.now(); want.v > have() && Date.now() < end;) {
+          await new Promise(r => setTimeout(r, 3000))
+          if ((Date.now() - t0) % 30e3 < 3000) log(`Still waiting for ${want.by}'s world… ${Math.ceil((end - Date.now()) / 60e3)} min left`)
+        }
         if (want.v > have()) throw new Error(`${want.by} saved a newer world (v${want.v}) that hasn't reached this PC. ${want.by} needs Mod Manager open so Syncthing can send it; then start again.`)
       }
       p = load(pid)
@@ -1485,7 +1490,10 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         for (const [rel, h] of Object.entries(man.files)) {
           const to = dest(rel), here = inside(sdir, rel), same = fs.existsSync(here) && fileSha(here) === h
           if (same && to === here) continue
-          fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(same ? here : path.join(dir, 'objects', h), to); reused += same
+          fs.mkdirSync(path.dirname(to), { recursive: true }); reused += same
+          // Unchanged file: a hard link (instant, no extra disk) into the new world; the old folder is only renamed away after.
+          if (same) try { fs.linkSync(here, to); continue } catch {}
+          fs.copyFileSync(same ? here : path.join(dir, 'objects', h), to)
         }
         log(`${Object.keys(man.files).length - reused} changed files from the shared folder, ${reused} already here`)
       } else for (const [f, data] of Object.entries(unzipSync(fs.readFileSync(zipFile)))) if (!f.endsWith('/')) write(path.dirname(dest(f)), path.basename(f), data)
