@@ -171,7 +171,7 @@ function updateBadges() {
 const neededBy = () => { const o = {}; for (const x of cur.mods) for (const d of x.deps || []) (o[d] ||= []).push(x.name); return o }
 const installedBtn = `<span class="a">${ic('check')} Installed</span><span class="b">${ic('trash')} Remove</span>`
 const card = (m, src, installed) => `<div class="mod" data-id="${esc(m.id)}" data-src="${src}">
-  ${m.icon ? `<img src="${esc(m.icon)}" alt="" loading="lazy" decoding="async">` : '<div class="noicon"></div>'}
+  ${m.icon ? `<img src="${esc(m.icon)}" alt="" loading="lazy" decoding="async">` : `<div class="noicon">${esc([...m.title || '?'][0])}</div>`}
   <div class="body"><div class="top"><b>${esc(m.title)}</b>${m.author ? `<small>by ${esc(m.author)}</small>` : ''}
   ${m.downloads != null ? `<small>${ic('download', 'i sm')} ${fmt(m.downloads)}</small>` : ''}${(m.tags || []).slice(0, 3).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div><p>${esc(m.desc)}</p></div>
   <div class="actions">
@@ -200,7 +200,7 @@ const row = (m, needs) => {
   const parents = needs[m.id] || []
   return `<div class="mod ${m.disabled ? 'off' : ''} ${selected.has(m.id) ? 'sel' : ''}" ${instSort === 'order' ? 'draggable="true"' : ''} data-id="${esc(m.id)}" data-src="${src}">
   <input type="checkbox" class="pick" data-act="select" ${selected.has(m.id) ? 'checked' : ''} title="Select">
-  ${m.icon ? `<img src="${esc(m.icon)}" alt="" loading="lazy" decoding="async">` : '<div class="noicon"></div>'}
+  ${m.icon ? `<img src="${esc(m.icon)}" alt="" loading="lazy" decoding="async">` : `<div class="noicon">${esc([...m.name || '?'][0])}</div>`}
   <div class="body"><div class="top"><b>${esc(m.name)}</b><span class="tag">${esc(m.version)}</span>
   ${src === 'local' ? '<span class="tag">Local file</span>' : cur.type === 'modrinth' ? `<span class="tag src ${src}">${SRC[src]}</span>` : ''}${m.pack ? '<span class="tag pack">Modpack</span>' : ''}
   ${up ? `<span class="tag upd">→ ${esc(up.version ?? up)}</span>` : ''}${steamTag(m)}${m.pinned ? `<span class="tag">${ic('key', 'i sm')} Pinned</span>` : ''}${((by) => by && social.me && by !== social.me ? `<span class="tag" title="Last changed by ${esc(by)}">${ic('user', 'i sm')} ${esc(by)}</span>` : '')(cur.shared?.state?.mods?.[m.id]?.by)}</div>
@@ -2067,7 +2067,7 @@ async function pluginSearch() {
   const id = cur.id, r = await run(() => api.pluginSearch(id, plugSrc, $('#plugQ')?.value || '', 1))
   if (!r || srvTab !== 'plugins') return
   const have = new Set((profiles.find(p => p.id === id)?.server?.plugins || []).map(x => x.id))
-  $('#plugList').innerHTML = r.items.map(m => `<div class="mod" data-pid="${esc(m.id)}">${m.icon ? `<img src="${esc(m.icon)}" alt="" loading="lazy" decoding="async">` : '<div class="noicon"></div>'}
+  $('#plugList').innerHTML = r.items.map(m => `<div class="mod" data-pid="${esc(m.id)}">${m.icon ? `<img src="${esc(m.icon)}" alt="" loading="lazy" decoding="async">` : `<div class="noicon">${esc([...m.title || '?'][0])}</div>`}
     <div class="body"><div class="top"><b>${esc(m.title)}</b><small>by ${esc(m.author)}</small><small>${ic('download', 'i sm')} ${fmt(m.downloads)}</small></div><p>${esc(m.desc)}</p></div>
     <div class="actions"><button class="act ${have.has(m.id) ? 'done' : ''}" data-pinst="${esc(m.id)}">${have.has(m.id) ? installedBtn : `${ic('download')} Install`}</button></div></div>`).join('') || '<p class="muted">No plugins found.</p>'
 }

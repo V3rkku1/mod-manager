@@ -852,3 +852,35 @@ button.sm { min-height: 26px; padding: 3px 10px; font-size: 13px; }
 
 /* Speed: only the first rows animate in; 1500 rows animating at once made big lists slow to open and sort */
 #list > :nth-child(n+25), #list.enter > :nth-child(n+25) { animation: none; }
+
+/* ---- Polish pass: placeholders, calmer rows, active tab marker, short/narrow windows ---- */
+/* Icon-less mods: tinted tile with the first letter instead of an empty black square */
+.mod .noicon { display: grid; place-items: center; font-size: 18px; font-weight: 700; text-transform: uppercase; color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); }
+[data-density=compact] .mod .noicon { font-size: 14px; }
+/* Row icons only on hover / keyboard focus: less noise in long lists */
+.mod .actions .icon:not(.on):not([data-act=changes]) { opacity: 0; transition: opacity var(--speed), background var(--speed), color var(--speed); }
+.mod:hover .actions .icon, .mod:focus-within .actions .icon { opacity: 1; }
+/* Tags that don't fit fade out instead of being cut mid-word */
+.mod .top { mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+/* Sidebar: accent marker on the open tab, smooth hover */
+#tabs button { position: relative; transition: background var(--speed), color var(--speed); }
+#tabs button.on::before { content: ""; position: absolute; left: -8px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
+#tabs button.on .i { color: var(--accent); }
+/* Buttons and controls: soft depth, smooth toggles */
+button.primary { box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 4px 14px color-mix(in srgb, var(--accent) 28%, transparent); }
+button.play:not(:disabled) { box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 4px 14px color-mix(in srgb, var(--ok) 28%, transparent); }
+.switch { transition: background var(--speed); }
+input, select, textarea { transition: border-color var(--speed); }
+/* Options: section headings match the field labels, sections get breathing room */
+.opts { max-width: 760px; }
+.opts + .opts { margin-top: 20px; }
+.opts h4 { font-size: 12px; letter-spacing: .02em; }
+/* Dialogs: a bit more glass */
+dialog::backdrop { background: rgba(0,0,0,.6); backdrop-filter: blur(6px); }
+/* Short windows: smaller banner and tabs so the nav isn't hidden behind the Play panel */
+@media (max-height: 700px) { #banner { height: 76px; } #tabs { padding: 6px 8px; } #tabs button { min-height: 30px; padding: 4px 10px; font-size: 14px; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation: none !important; } }
+/* Narrow list: drop the source tag before it gets cut off */
+#list { container-type: inline-size; }
+@container (max-width: 600px) { .mod .tag.src { display: none; } }
