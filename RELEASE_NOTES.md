@@ -1,9 +1,13 @@
-## What's new in 0.37.1
+## What's new in 0.37.2
 
-**Shared groups with Modrinth modpacks**
-- Friends now get every file of the modpack, also jars that are not on Modrinth (CurseForge-only mods, files inside the pack) and its configs. The group shares the modpack itself; each friend's app installs the same pack version, then the group's own changes on top.
-- When anyone updates the modpack, the others follow on their next sync.
-- Everyone in the group needs this update.
+**Modpacks that need CurseForge mods**
+- Some Modrinth packs (like Homestead with FTB Quests) can't include every mod and ask you to download them by hand. Installed now shows "N mods this modpack can't include" with **Get them**: installed at once with a CurseForge API key, otherwise each download opens in the built-in CurseForge browser and is added for you, one after another.
+- A shared group gets these mods too.
 
-**Fixes**
-- "Syncthing stopped while starting": a Syncthing left running by an earlier app run (crash, force close, update) is now stopped and started again. Only Mod Manager's own copy is touched. If it still fails, the error shows Syncthing's own message.
+**Servers**
+- **Public address on start** (Minecraft: Server → Settings → Automatic; FiveM: Settings): the public address is made every time the server starts, no button press. Also after automatic restarts.
+
+**Small fixes**
+- Clicking an icon on the left bar no longer leaves its tooltip over the page title.
+- Server icons on the left bar use word initials (My RP → MR).
+- Server → Backups: "Back up now" is a normal-size button.
