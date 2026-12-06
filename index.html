@@ -128,9 +128,7 @@
     <!-- Friends page (Discord-like): opens from the rail, replaces the profile view until a profile is picked. -->
     <section id="fivemPage">
       <aside class="fvside">
-        <header class="fbar"><b><svg class="i"><use href="#i-server"/></svg> FiveM servers</b>
-          <button type="button" id="fvNew" class="icon" title="New server"><svg class="i"><use href="#i-plus"/></svg></button></header>
-        <div id="fvList"></div>
+        <header class="fbar fvhead"><svg class="i"><use href="#i-server"/></svg><div><b id="fvSideName"></b><small id="fvSideMeta"></small></div></header>
         <div id="fvSideSel">
           <nav id="fvTabs">
             <button data-fvtab="console" class="on"><svg class="i"><use href="#i-terminal"/></svg> Console</button>
@@ -150,7 +148,6 @@
         <header class="fbar"><b id="fvName"></b><span id="fvState" class="tag"></span><span class="sep"></span><span id="fvTabName" class="muted"></span></header>
         <div id="fvBody"></div>
       </div>
-      <div id="fvNone" class="hint"><svg class="i"><use href="#i-server"/></svg><p><b>Host a FiveM server on this PC</b></p><p>You need a free license key from portal.cfx.re, and every player needs GTA 5.</p><button type="button" class="primary big" data-fvnew><svg class="i"><use href="#i-plus"/></svg> New server</button></div>
     </section>
     <section id="friendsPage">
       <header class="fbar"><b><svg class="i"><use href="#i-user"/></svg> Friends</b><span class="sep"></span>
@@ -164,9 +161,10 @@
   <form id="newForm">
     <button type="button" class="icon close" data-close><svg class="i"><use href="#i-x"/></svg></button>
     <h2>Create a profile</h2>
-    <div class="seg g3">
+    <div class="seg g4">
       <label><input type="radio" name="grp" value="g-mc"><svg class="i"><use href="#i-grass"/></svg>Minecraft</label>
       <label><input type="radio" name="grp" value="g-games" checked><svg class="i"><use href="#i-gamepad"/></svg>Other games</label>
+      <label><input type="radio" name="grp" value="g-srv"><svg class="i"><use href="#i-server"/></svg>Servers</label>
       <label><input type="radio" name="grp" value="g-import"><svg class="i"><use href="#i-import"/></svg>Import</label>
     </div>
     <!-- Sources of the chosen group; the type radios drive everything else. -->
@@ -181,6 +179,7 @@
       <label data-g="g-games"><input type="radio" name="type" value="gamebanana">GameBanana</label>
       <label data-g="g-games"><input type="radio" name="type" value="terraria">Terraria</label>
       <label data-g="g-import"><input type="radio" name="type" value="import">Import</label>
+      <label data-g="g-srv"><input type="radio" name="type" value="server">Servers</label>
     </div>
     <div class="pick">
       <div class="srow"><div class="search"><svg class="i"><use href="#i-search"/></svg><input id="gameQ" type="search" autofocus placeholder="Search games" autocomplete="off"></div>
@@ -203,13 +202,14 @@
     <p class="steamnote muted small">Your installed Steam games are listed; type to search the whole store. Set the target folder to the game's mods folder. If a game blocks anonymous downloads, press Subscribe in Steam and Install again.</p>
     <p class="modnote muted small">Needs a free mod.io API key (Settings → Mod sites). Mods are unpacked into the target folder.</p>
     <p class="terr muted small">tModLoader mods from the Steam Workshop. Needs tModLoader installed (free on Steam).</p>
+    <div class="srvpick"><p class="muted small center">Host a game server on this PC. Its own icon appears on the left bar.</p><div class="kinds" id="srvKinds"></div></div>
     <div class="imp">
       <label>LINK OR CODE<textarea name="code" rows="3" placeholder="Paste the link or code a friend sent you (tip: Ctrl+V anywhere in the app works too)"></textarea></label>
       <div id="impPreview" hidden></div>
       <div class="row"><button type="button" id="importFile"><svg class="i"><use href="#i-file"/></svg> Open .mmpack / .mrpack</button>
       <button type="button" id="importFolder" title="Prism, MultiMC, CurseForge, ATLauncher or GDLauncher instance"><svg class="i"><use href="#i-folder"/></svg> Launcher instance</button></div>
     </div>
-    <label><span>PROFILE NAME <span class="muted">(optional)</span></span><input name="name" maxlength="40" placeholder="My modpack"></label>
+    <label><span>NAME <span class="muted">(optional)</span></span><input name="name" maxlength="40" placeholder="My modpack"></label>
     <menu><button type="button" data-close>Cancel</button><button class="primary" id="createBtn">Create</button></menu>
   </form>
 </dialog>

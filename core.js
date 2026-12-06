@@ -715,7 +715,10 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const pit = require('./playit')(path.join(root, '..'))
   const st = require('./syncthing')(path.join(root, '..'), { kill: p => killTree(p.pid) })
   const playitSecret = () => { const v = settings().playitSecret; try { return v ? decrypt(v) : null } catch { return null } }
-  const fivem = require('./fivem')(path.join(root, '..'), { emit, pit, playitSecret, encrypt, decrypt, upnp: () => settings().tunnel === 'upnp' && upnp })
+  // UPnP forwards that never expire (some routers) are listed here, so a crash's leftovers are removed on the next start.
+  const upnpJournal = path.join(root, '..', 'upnp.json'), forward = (ports, name) => upnp.map(ports, `Mod Manager: ${name}`, { journal: upnpJournal })
+  setTimeout(() => upnp.cleanup(upnpJournal).catch(() => {}), 5000).unref()
+  const fivem = require('./fivem')(path.join(root, '..'), { emit, pit, playitSecret, encrypt, decrypt, forward: () => settings().tunnel === 'upnp' && forward })
   lib.progress.hook = d => emit('dl', d)
   const diff = (p, d) => {
     const have = Object.fromEntries(p.mods.filter(m => m.src !== 'local').map(m => [m.id, vidOf(m)])), want = Object.fromEntries(d.m.map(([id, v]) => [id, v]))
@@ -2451,13 +2454,13 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         // Router port forwarding: the same ports on the router's public IP. s.tunnel.close() removes them when the server stops.
         log('Asking your router to forward the port (UPnP)…')
         const sdir = sdirOf(pid, kind), voice = ['mods', 'plugins'].some(d => fs.existsSync(path.join(sdir, d)) && fs.readdirSync(path.join(sdir, d)).some(f => /voicechat/i.test(f)))
-        s.tunnel = await upnp.map([{ port, protocol: kind === 'bedrock' ? 'UDP' : 'TCP' }, ...kind !== 'bedrock' && s.bedrock ? [{ port: 19132, protocol: 'UDP' }] : [],
-          ...voice ? [{ port: 24454, protocol: 'UDP' }] : []], `Mod Manager: ${load(pid).name}`)
+        s.tunnel = await forward([{ port, protocol: kind === 'bedrock' ? 'UDP' : 'TCP' }, ...kind !== 'bedrock' && s.bedrock ? [{ port: 19132, protocol: 'UDP' }] : [],
+          ...voice ? [{ port: 24454, protocol: 'UDP' }] : []], load(pid).name)
         s.address = `${s.tunnel.ip}:${port}`
         if (kind !== 'bedrock' && s.bedrock) s.bedrockPublic = `${s.tunnel.ip}:19132`
         if (voice) s.voice = `${s.tunnel.ip}:24454`
         s.upnp = true
-        log(`Port ${port} forwarded. If friends still can't join, allow Java (or the server) through Windows Firewall.`)
+        log(`Your router confirmed port ${port} is forwarded to this PC (${s.tunnel.local}). If friends still can't join, allow Java (or the server) through Windows Firewall.`)
       } else if (secret && settings().tunnel !== 'bore') {
         log('Opening playit.gg tunnel…')
         await pit.startAgent(secret, log)
@@ -2484,8 +2487,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       emit('sstatus', { pid })
       // Check from outside, the way a friend's game connects (in the background; a fresh tunnel can need a few seconds).
       if (kind !== 'bedrock') setTimeout(() => s.address && pingMc(s.address).then(r => log(`Friends can join ${s.address} ✓ (answered in ${r.ms} ms, ${r.online}/${r.max ?? '?'} players)`),
-        e => log(s.upnp ? `Could not reach ${s.address} from this PC (${e.message}). Many routers can't loop back to themselves: ask a friend to try joining.`
-          : `Warning: ${s.address} did not answer from the internet (${e.message}). Check Server → Diagnostics in a minute.`)), 5000)
+        // UPnP: the router already confirmed the forward, and many routers can't connect to their own public IP, so no warning then.
+        e => s.upnp || log(`Warning: ${s.address} did not answer from the internet (${e.message}). Check Server → Diagnostics in a minute.`)), 5000)
       return s.address
     },
     // Snapshots / rollback

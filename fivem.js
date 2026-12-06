@@ -39,7 +39,7 @@ function cfgText(o, license, resources, dbPassword) {
   ].filter(Boolean).join('\n')
 }
 
-module.exports = (dataDir, { emit = () => {}, pit, playitSecret, upnp = () => null, encrypt = s => s, decrypt = s => s, fetchJson = json }) => {
+module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () => null, encrypt = s => s, decrypt = s => s, fetchJson = json }) => {
   const base = path.join(dataDir, 'fivem'), art = path.join(base, 'server'), idir = id => path.join(base, 'instances', id)
   const run = {}, lastLog = {}, dbs = {}
   const checkId = id => { if (!/^[a-z0-9]+$/.test(id || '') || !fs.existsSync(path.join(idir(id), 'instance.json'))) throw new Error('Unknown FiveM server'); return id }
@@ -252,13 +252,13 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, upnp = () => nu
       const s = run[id], o = load(id)
       if (!s) throw new Error('Start the server first')
       if (s.address) return s.address
-      const router = upnp()
+      const router = forward()
       if (router) { // UPnP chosen in Settings → Accounts: the router forwards TCP and UDP on the same port
         log(id, 'Asking your router to forward the port (UPnP)…')
-        s.forward = await router.map([{ port: o.port, protocol: 'TCP' }, { port: o.port, protocol: 'UDP' }], `Mod Manager: ${o.name}`)
+        s.forward = await router([{ port: o.port, protocol: 'TCP' }, { port: o.port, protocol: 'UDP' }], o.name)
         if (!run[id]) { s.forward.close(); throw new Error('The server stopped') }
         s.address = `${s.forward.ip}:${o.port}`
-        log(id, `Port ${o.port} forwarded. Friends join with F8 → connect ${s.address}. If they can't, allow FXServer through Windows Firewall.`)
+        log(id, `Your router confirmed port ${o.port} (TCP and UDP) is forwarded to this PC. Friends join with F8 → connect ${s.address}. If they can't, allow FXServer through Windows Firewall.`)
         changed(id)
         return s.address
       }

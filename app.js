@@ -108,23 +108,32 @@ function render() {
 // The rail is rebuilt on every render: a badge pops only when its number changed, not on each tab switch.
 const shownBadge = {}
 const rbadge = (key, n) => { const pop = shownBadge[key] !== n; shownBadge[key] = n; return n ? `<i class="rbadge${pop ? ' pop' : ''}">${n}</i>` : '' }
-// FiveM page (rail button): server instances. They run in the main process; this page shows and controls them.
-let fivemOn = false, fvSel = null, fvTab = 'console', fvTimer
+// Hosted game servers, made with + → Servers; each one gets its own icon on the rail.
+// To add a kind: an entry here, its page (like the FiveM one below) and its main-process module (like fivem.js).
+const SERVER_KINDS = [
+  { id: 'fivem', name: 'FiveM', desc: 'GTA 5 multiplayer: roleplay, racing, drifting. Windows', icon: 'server',
+    create: name => api.fivemCreate(name), list: () => api.fivemList(), open: id => openFivem(id) },
+]
+let hosted = [] // every kind's servers: { kind, id, name, running, created }
+const setHosted = (kind, list) => { hosted = [...hosted.filter(h => h.kind !== kind), ...list.map(o => ({ ...o, kind }))].sort((a, b) => a.created - b.created); renderRail() }
+const loadHosted = () => Promise.all(SERVER_KINDS.map(k => k.list().then(l => setHosted(k.id, l), () => {})))
+$('#srvKinds').innerHTML = SERVER_KINDS.map((k, i) => `<label class="kindcard"><input type="radio" name="srvkind" value="${k.id}" ${i ? '' : 'checked'}><b>${ic(k.icon)} ${k.name}</b><small>${k.desc}</small></label>`).join('')
+
+// FiveM page (a FiveM server's rail icon): the server runs in the main process; this page shows and controls it.
+let fvSel = null, fvTab = 'console', fvTimer
 const fivemOpen = () => $('#app').classList.contains('fivem')
-function openFivem() { closeFriends(); $('#app').classList.add('fivem'); siteClose(); renderRail(); fvDraw() }
+function openFivem(id) { closeFriends(); fvSel = id; $('#app').classList.add('fivem'); siteClose(); renderRail(); fvDraw() }
 function closeFivem() { if (fivemOpen()) $('#app').classList.remove('fivem'), clearInterval(fvTimer), renderRail() }
 const fvHint = (icon, text) => `<div class="hint">${ic(icon)}<p>${text}</p></div>`
 async function fvDraw() {
   const list = await api.fivemList()
-  if (fivemOn !== list.some(o => o.running)) fivemOn = !fivemOn, renderRail()
+  setHosted('fivem', list)
   if (!fivemOpen()) return
-  if (!list.some(o => o.id === fvSel)) fvSel = list[0]?.id ?? null
-  $('#fvList').innerHTML = list.map(o => `<button type="button" class="fvitem ${o.id === fvSel ? 'on' : ''}" data-fv="${o.id}"><i class="dot ${o.running ? o.ready ? 'on' : 'mid' : ''}"></i><span><b>${esc(o.name)}</b><small>${o.txadmin ? 'txAdmin' : `Port ${o.port}`}</small></span></button>`).join('')
-  $('.fvmain').hidden = $('#fvSideSel').hidden = !fvSel
-  $('#fvNone').hidden = !!fvSel
+  if (!list.some(o => o.id === fvSel)) return closeFivem(), render() // deleted
   clearInterval(fvTimer)
-  if (!fvSel) return
   const s = await api.fivemStatus(fvSel)
+  $('#fvSideName').textContent = s.name
+  $('#fvSideMeta').textContent = `FiveM · ${s.txadmin ? 'txAdmin' : `port ${s.port}`}`
   $('#fvName').textContent = s.name
   $('#fvState').textContent = s.running ? s.ready ? 'Online' : 'Starting…' : 'Offline'
   $('#fvState').className = 'tag ' + (s.running ? s.ready ? 'ok' : 'upd' : '')
@@ -203,8 +212,6 @@ async function fvSettings(s) {
     if (await run(() => api.fivemUpdate(fvSel, v))) toast('Saved'), fvDraw()
   }
 }
-$('#fvList').onclick = e => { const b = e.target.closest('[data-fv]'); if (b) fvSel = b.dataset.fv, fvDraw() }
-$('#fvNew').onclick = async () => { const n = await ask('Server name', 'My FiveM server'); if (n === null) return; const o = await run(() => api.fivemCreate(n)); if (o) fvSel = o.id, fvTab = 'settings', fvDraw() }
 $('#fvStart').onclick = async () => { $('#fvStart').disabled = true; const on = $('#fvStart').classList.contains('danger'); await run(() => on ? api.fivemStop(fvSel) : api.fivemStart(fvSel)); $('#fvStart').disabled = false; fvDraw() }
 $('#fvRestart').onclick = () => run(() => api.fivemRestart(fvSel))
 $('#fvShare').onclick = async () => { $('#fvShare').disabled = true; await run(() => api.fivemShare(fvSel)); fvTab = 'console'; fvDraw() }
@@ -213,7 +220,6 @@ $('#fvFolder').onclick = () => fvSel && api.fivemFolder(fvSel)
 $('#fivemPage').addEventListener('click', async e => {
   const t = e.target.closest('button, input.switch'); if (!t) return
   if (t.dataset.fvtab) return fvTab = t.dataset.fvtab, fvDraw()
-  if ('fvnew' in t.dataset) return $('#fvNew').click()
   if ('fvdb' in t.dataset) { e.preventDefault(); const d = await run(() => api.fivemDbInfo(fvSel)); if (d) navigator.clipboard.writeText(`Host: ${d.host}\nPort: ${d.port}\nUser: ${d.user}\nPassword: ${d.password}\nDatabase: ${d.database}`).then(() => toast('Database login copied')); return }
   if (t.dataset.fvcopy) return navigator.clipboard.writeText(t.dataset.fvcopy).then(() => toast('Copied — send it to your friends'))
   if (t.dataset.kick) { const r = await ask(`Kick ${t.dataset.name}? Reason:`, 'Kicked by the host'); if (r !== null) api.fivemKick(fvSel, t.dataset.kick, r), toast(`${t.dataset.name} kicked`) }
@@ -236,8 +242,10 @@ function renderRail() {
     + groups.map(g => (g ? `<div class="sep"></div><div class="rail-group" title="${esc(g)}">${esc(g)}</div>` : '')
     + profiles.filter(p => (p.group || '') === g).map(p => `<button class="pfp ${p.id === cur?.id ? 'on' : ''} ${running.has(p.id) ? 'playing' : ''} ${p.shared ? 'shared' : ''} ${srvState[p.id]?.online ? 'srvon' : ''}" data-id="${p.id}" data-tip="${esc(p.name)}${p.shared ? ' · shared group' : ''}${srvState[p.id] ? ` · server ${srvState[p.id].online ? `online (${srvState[p.id].players.length} playing)` : 'starting'}` : ''}">${avatar(p)}${rbadge(p.id, Object.keys(updates[p.id] || {}).length)}</button>`).join('')).join('')
     + (profiles.length ? '<div class="sep"></div>' : '')
-    + `<button class="pfp add" id="add" data-tip="New profile">${ic('plus')}</button>`
-    + `<button class="pfp ${fivemOn ? 'srvon' : ''} ${fivemOpen() ? 'on' : ''}" id="fivemBtn" data-tip="FiveM server">${ic('server')}</button>`
+    + hosted.map(h => `<button class="pfp hosted ${h.running ? 'srvon' : ''} ${$('#app').classList.contains(h.kind) && h.id === fvSel ? 'on' : ''}" data-srv="${h.kind}:${h.id}"
+        data-tip="${esc(h.name)} · ${SERVER_KINDS.find(k => k.id === h.kind)?.name} server${h.running ? h.ready ? ' · online' : ' · starting' : ''}">${esc(h.name.slice(0, 2).toUpperCase())}</button>`).join('')
+    + (hosted.length ? '<div class="sep"></div>' : '')
+    + `<button class="pfp add" id="add" data-tip="New profile or server">${ic('plus')}</button>`
     + `<button class="pfp gear" id="settings" data-tip="${setupLeft ? 'Finish setup' : 'Settings'}">${ic('gear')}${rbadge('setup', setupLeft)}</button>`
 }
 function renderMain() {
@@ -564,7 +572,7 @@ $('#rail').onclick = e => {
   const b = e.target.closest('button'); if (!b) return
   if (b.id === 'add') return openNew()
   if (b.id === 'friendsBtn') return closeFivem(), friendsOpen() ? closeFriends() : openFriends()
-  if (b.id === 'fivemBtn') return fivemOpen() ? closeFivem() : openFivem()
+  if (b.dataset.srv) { const [k, id] = b.dataset.srv.split(':'); return SERVER_KINDS.find(x => x.id === k)?.open(id) }
   closeFriends(); closeFivem()
   if (b.id === 'settings') return openSettings(setupLeft ? 'setup' : 'general')
   cur = profiles.find(p => p.id === b.dataset.id); tab = 'browse'; $('#q').value = ''; chips.clear(); $('#section').value = ''; fade(render)
@@ -1091,12 +1099,13 @@ $('#gameQ').oninput = () => { clearTimeout(gameTimer); gameTimer = setTimeout(sh
 // Custom Minecraft: the name it gets when left empty.
 // Horizon follows one Minecraft version; Play moves the profile to the build's own when it changes.
 const HORIZON_MC = '26.3'
-const namePh = () => { const f = $('#newForm').elements; f.name.placeholder = newType() !== 'modrinth' ? 'My modpack' : f.loader.value === 'horizon' ? 'Horizon' : `Minecraft ${f.version.value}` }
+const namePh = () => { const f = $('#newForm').elements; f.name.placeholder = newType() === 'server' ? `My ${SERVER_KINDS.find(k => k.id === f.srvkind.value)?.name} server` : newType() !== 'modrinth' ? 'My modpack' : f.loader.value === 'horizon' ? 'Horizon' : `Minecraft ${f.version.value}` }
 $('#newForm').addEventListener('change', namePh)
-const grpOf = t => t === 'modpack' || t === 'modrinth' ? 'g-mc' : t === 'import' ? 'g-import' : 'g-games'
+const grpOf = t => t === 'modpack' || t === 'modrinth' ? 'g-mc' : t === 'import' ? 'g-import' : t === 'server' ? 'g-srv' : 'g-games'
 $('#newForm').onchange = e => { if (e.target.name === 'grp') $(`.subseg [data-g=${e.target.value}] input`).checked = true
   const src = e.target.name === 'type' || e.target.name === 'grp'
-  if (src || e.target.matches('#mpVer, #mpLoader')) picked = null, packVers(), src && ($('#gameQ').value = ''), showGames() }
+  if (src || e.target.matches('#mpVer, #mpLoader')) picked = null, packVers(), src && ($('#gameQ').value = ''), showGames()
+  namePh() } // after the group switch picked its type
 $('#games').onclick = e => {
   const b = e.target.closest('.game'); if (!b) return
   picked = $('#games').list.find(g => g.id === b.dataset.id)
@@ -1170,6 +1179,12 @@ $('#importFolder').onclick = async () => {
 $('#newForm').onsubmit = async e => {
   e.preventDefault()
   const f = Object.fromEntries(new FormData(e.target)), btn = $('#createBtn'), name = f.name.trim()
+  if (f.type === 'server') { // hosted server: made by its kind, then its page opens on Settings (license key, ports…)
+    const k = SERVER_KINDS.find(k => k.id === f.srvkind); btn.disabled = true
+    const o = await run(() => k.create(name || `My ${k.name} server`)); btn.disabled = false
+    if (o) $('#newDlg').close(), await loadHosted(), fvTab = 'settings', k.open(o.id)
+    return
+  }
   if (PICK_TYPES.includes(f.type) && !picked) return toast(f.type === 'modpack' ? 'Pick a modpack first' : 'Pick a game first', true)
   if (f.type === 'import' && !f.code.trim()) return toast('Paste a share code first', true)
   btn.disabled = true; btn.textContent = f.type === 'import' || f.type === 'modpack' ? 'Installing mods…' : 'Creating…'
@@ -1903,6 +1918,7 @@ $('#quickList').onclick = e => { const b = e.target.closest('[data-qid]'); if (b
 $('#quickDlg').onclick = e => { if (e.target.id === 'quickDlg') $('#quickDlg').close() }
 
 const firstList = api.listProfiles() // start: profiles load while settings are read, not after
+loadHosted()
 api.getSettings().then(s => {
   look = { ...LOOK, ...Object.fromEntries(Object.keys(LOOK).filter(k => s[k] !== undefined).map(k => [k, s[k]])) }
   if (!('accent' in s) && s.theme === 'dark') look.theme = 'midnight' // old default -> new darker default

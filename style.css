@@ -890,14 +890,10 @@ dialog::backdrop { background: rgba(0,0,0,.6); backdrop-filter: blur(6px); }
 #app.fivem > :not(#fivemPage) { display: none !important; } #app.fivem > #fivemPage { display: flex; }
 .fvside { width: 248px; flex: none; background: var(--side); border-right: 1px solid var(--line-d); display: flex; flex-direction: column; }
 .fvside .fbar { padding: 0 14px; }
-#fvList { flex: 0 1 auto; max-height: 40%; overflow-y: auto; padding: 8px; display: grid; gap: 2px; align-content: start; border-bottom: 1px solid var(--line); }
-.fvside .fbar { justify-content: space-between; } #fvList:empty { display: none; }
-.fvitem { justify-content: flex-start; gap: 10px; background: none; color: var(--muted); padding: 8px 10px; text-align: left; }
-.fvitem span { display: grid; min-width: 0; } .fvitem b { color: var(--text); overflow: hidden; text-overflow: ellipsis; } .fvitem small { font-size: 12px; font-weight: 400; }
-.fvitem:hover { background: var(--hover); } .fvitem.on { background: var(--sel); } .fvitem.on b { color: var(--head); }
-.fvitem .dot { width: 10px; height: 10px; flex: none; }
+#fvSideSel { border-top: 1px solid var(--line-d); }
+.fvhead { gap: 10px; } .fvhead > .i { color: var(--accent); } .fvhead > div { display: grid; min-width: 0; }
+#fvSideName { color: var(--head); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #fvSideMeta { color: var(--muted); font-size: 12px; }
 .fvmain { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-#fvNone { flex: 1; align-content: center; } #fvNone p { max-width: 380px; }
 .fvmain .fbar { flex-wrap: wrap; height: auto; min-height: 56px; padding: 8px 20px; row-gap: 8px; }
 #fvName { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 /* Tabs and controls in the sidebar, like a profile's tabs and Play panel */
@@ -916,3 +912,10 @@ dialog::backdrop { background: rgba(0,0,0,.6); backdrop-filter: blur(6px); }
 .fvtools .search { flex: 1; } .fvsave { margin-top: 6px; } .fvsave > span { flex: 1; }
 #fvBody .setcard .row.grow0 { flex: none; align-items: center; gap: 8px; }
 .hint button .i { width: 18px; height: 18px; opacity: 1; }
+
+/* + dialog: four groups, and the Servers group's kind cards */
+.seg.g4 { grid-template-columns: repeat(4, 1fr); }
+form:not(:has([name=type][value=server]:checked)) .srvpick, form:has([name=type][value=server]:checked) .pick { display: none; }
+.srvpick { display: grid; gap: 10px; } .srvpick .kindcard b { display: flex; align-items: center; gap: 8px; }
+.pfp.hosted { font-size: 14px; background: color-mix(in srgb, var(--ok) 12%, var(--main)); }
+.seg.g4 label { white-space: nowrap; padding: 9px 6px; gap: 6px; }

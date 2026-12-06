@@ -55,24 +55,54 @@ async function soap(svc, action, args = {}) {
 // Shared or private public IP (CGNAT, double router): forwarding on this router doesn't reach the internet.
 const privateIp = ip => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|127\.|0\.)/.test(ip)
 
+const LEASE = 3600, RENEW = 30 * 60e3 // forwards expire an hour after the app stops renewing them (crash, power cut)
+const fs = require('fs')
+const readJournal = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')) } catch { return [] } }
+const writeJournal = (f, list) => { try { list.length ? fs.writeFileSync(f, JSON.stringify(list)) : fs.rmSync(f, { force: true }) } catch {} }
+
 // Forwards each { port, protocol } to this PC. Resolves { ip, close() }; close() removes the forwards again.
-async function map(ports, description = 'Mod Manager') {
+// journal: file listing forwards that never expire (routers without timed leases), removed by cleanup() after a crash.
+async function map(ports, description = 'Mod Manager', { journal } = {}) {
   const loc = await discover()
   const desc = await request(loc), svc = service(desc.data, loc)
   if (!svc) throw new Error('Your router has UPnP but no port forwarding service')
   const ip = (await soap(svc, 'GetExternalIPAddress')).match(/<NewExternalIPAddress>([^<]*)/)?.[1]
   if (!ip) throw new Error('The router did not say its public IP address')
   if (privateIp(ip)) throw new Error(`Your router's internet address (${ip}) is shared by your provider or behind another router, so forwarding can't work. Use playit.gg instead.`)
+  let lease = LEASE
+  const add = p => soap(svc, 'AddPortMapping', { NewRemoteHost: '', NewExternalPort: p.port, NewProtocol: p.protocol, NewInternalPort: p.port, NewInternalClient: desc.local,
+    NewEnabled: 1, NewPortMappingDescription: description, NewLeaseDuration: lease })
   const done = []
-  const del = () => Promise.all(done.map(p => soap(svc, 'DeletePortMapping', { NewRemoteHost: '', NewExternalPort: p.port, NewProtocol: p.protocol }).catch(() => {})))
+  const del = async () => {
+    clearInterval(timer)
+    await Promise.all(done.map(p => soap(svc, 'DeletePortMapping', { NewRemoteHost: '', NewExternalPort: p.port, NewProtocol: p.protocol }).catch(() => {})))
+    if (journal) writeJournal(journal, readJournal(journal).filter(j => !done.some(p => j.port === p.port && j.protocol === p.protocol)))
+  }
+  let timer
   try {
     for (const p of ports) {
-      await soap(svc, 'AddPortMapping', { NewRemoteHost: '', NewExternalPort: p.port, NewProtocol: p.protocol, NewInternalPort: p.port, NewInternalClient: desc.local,
-        NewEnabled: 1, NewPortMappingDescription: description, NewLeaseDuration: 0 }) // 0 = until removed: many routers refuse timed leases
+      // 725 OnlyPermanentLeasesSupported: such routers keep the forward until it's removed (journal covers crashes).
+      await add(p).catch(e => { if (!/725/.test(e.message)) throw e; lease = 0; return add(p) })
       done.push(p)
+      if (!lease && journal) writeJournal(journal, [...readJournal(journal).filter(j => j.port !== p.port || j.protocol !== p.protocol), { ...p, url: svc.url, type: svc.type }])
+      // The router's own word that the forward points here (this PC can't test its public address itself on many routers).
+      const got = await soap(svc, 'GetSpecificPortMappingEntry', { NewRemoteHost: '', NewExternalPort: p.port, NewProtocol: p.protocol }).catch(() => '')
+      const to = got.match(/<NewInternalClient>([^<]*)/)?.[1]
+      if (to && to !== desc.local) throw new Error(`The router forwards port ${p.port} to ${to}, not this PC`)
     }
   } catch (e) { await del(); throw e }
-  return { ip, close: del }
+  if (lease) timer = setInterval(() => done.forEach(p => add(p).catch(() => {})), RENEW)
+  return { ip, local: desc.local, permanent: !lease, close: del }
 }
 
-module.exports = { map, service, privateIp }
+// Forwards left behind by a crash on a router without timed leases.
+async function cleanup(journal) {
+  const list = readJournal(journal)
+  if (!list.length) return 0
+  let n = 0
+  for (const j of list) if (await soap(j, 'DeletePortMapping', { NewRemoteHost: '', NewExternalPort: j.port, NewProtocol: j.protocol }).then(() => true, () => false)) n++
+  writeJournal(journal, [])
+  return n
+}
+
+module.exports = { map, cleanup, service, privateIp }
