@@ -1009,7 +1009,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     // Status off: still keep an (empty) status gist, it is the mailbox for friend requests and invites.
     // st: built-in Syncthing device id (group members add each other with it); wv: newest world version I saved per group
     // (a friend waits for it instead of starting an older copy that Syncthing hasn't replaced yet).
-    const stId = { ...s.syncthingId ? { st: s.syncthingId } : {}, ...s.worldVersions ? { wv: s.worldVersions } : {} }
+    const hs = hosting(), stId = { ...s.syncthingId ? { st: s.syncthingId } : {}, ...s.worldVersions ? { wv: s.worldVersions } : {}, ...Object.keys(hs).length ? { hs } : {} }
     if (s.presence === false) { const k = 'off' + JSON.stringify(stId); if (!await social.hasMailbox() || presenceKey !== k) await social.setPresence({ v: 1, ...stId }), presenceKey = k; return false }
     const week = Date.now() - 7 * 86400e3, d = { v: 1, playing: Object.keys(running).map(id => { try { return load(id).name } catch { return null } }).filter(Boolean),
       friends: s.friends || [], invites: (s.sentInvites || []).filter(i => i.t > week), ...stId }, key = JSON.stringify(d)
@@ -1380,6 +1380,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
           if (syncDirOf(load(pid))) { await syncPush(pid, log).catch(e => log(`World sync failed: ${e.message}`)); if (!s.restart) releaseLock(pid) }
           if (o.backupOnStop) await backupWorld(pid).then(n => log(`Backup saved: ${n}`)).catch(e => log(`Backup failed: ${e.message}`))
         } finally { delete servers[pid] }
+        if (stFolder(load(pid))) presenceTick().catch(() => {})
         status()
         // Auto-restart after a crash, or after Restart. At most 3 crash restarts within 10 minutes, so a broken mod doesn't loop forever.
         const recent = (crashes[pid] = [...(crashes[pid] || []), Date.now()].filter(t => Date.now() - t < 600e3))
@@ -1411,6 +1412,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         s.timers.push(setInterval(() => syncPush(pid, log).catch(e => log(`World sync failed: ${e.message}`)), 30 * 60e3))
       }
       s.lan = `${lanIp()}:${sport}`
+      if (stFolder(p)) presenceTick().catch(() => {}) // friends see "hosting" without waiting for the next tick
       status()
       return true
     } catch (e) { lastLogs[pid] = s.log; lastIssues[pid] = analyzeServer(s.log); delete servers[pid]; if (!/hosting this world/.test(e.message)) releaseLock(pid); status(); throw e }
@@ -1432,12 +1434,16 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   // ---- Built-in Syncthing (World sync → Sync with my group) ----
   // The folder id is the same on every member's PC (mm-<group id>); each member's device id comes from their status gist.
   const stFolder = p => p.server?.syncthing ? `mm-${p.server.syncthing}` : null
+  // hs in my status gist: { group id: time } for each world I host now, refreshed every 2 minutes (no address: the gist is public).
+  const HOST_STALE = 6 * 60e3
+  const hosting = () => Object.fromEntries(Object.keys(servers).map(id => { try { return load(id).server?.syncthing } catch { return null } }).filter(Boolean).map(g => [g, Math.floor(Date.now() / 120e3) * 120e3]))
   const groupDevices = async p => {
     const mine = String(await social.me()).toLowerCase()
     const users = Object.entries(p.shared?.state?.members || {}).filter(([u, m]) => !m.del && u.toLowerCase() !== mine).map(([u]) => u)
     const ps = await Promise.all(users.map(u => social.presence(u).catch(() => null)))
     const gid = p.server?.syncthing, newest = users.map((u, i) => ({ by: u, v: +ps[i]?.wv?.[gid] || 0 })).reduce((a, b) => b.v > a.v ? b : a, { v: 0 })
-    return { devices: users.map((u, i) => ({ id: ps[i]?.st, name: u })).filter(d => st.DEVICE.test(d.id || '')), waiting: users.filter((u, i) => !st.DEVICE.test(ps[i]?.st || '')), newest }
+    const host = users.find((u, i) => Date.now() - (+ps[i]?.hs?.[gid] || 0) < HOST_STALE)
+    return { host, devices: users.map((u, i) => ({ id: ps[i]?.st, name: u })).filter(d => st.DEVICE.test(d.id || '')), waiting: users.filter((u, i) => !st.DEVICE.test(ps[i]?.st || '')), newest }
   }
   const stShare = async pid => {
     const p = load(pid), g = await groupDevices(p)
@@ -1453,10 +1459,10 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     if (stFolder(p)) {
       const g = await stShare(pid).catch(e => (log(`Syncthing: ${e.message}`), null))
       if (g?.waiting.length) log(`Not in the shared world yet: ${g.waiting.join(', ')} (they need to turn on Sync with my group once)`)
+      // A friend's status gist says they host it: lock.json may not have reached this PC through Syncthing yet.
+      if (g?.host) throw new Error(`${g.host} is hosting this world right now. Join them instead.`)
       const want = g?.newest, have = () => readJson(path.join(p.server.syncDir, 'meta.json'))?.version || 0
-      // Already the newest world any member saved: start now instead of waiting up to 15 s for friends to come online.
-      if (g && want.v <= have()) log(`You have the newest shared world (v${have()})`)
-      else if ((await st.waitSynced(stFolder(p), log).catch(e => (log(`Syncthing: ${e.message}`), { offline: true }))).offline) log('No friend is online in Syncthing right now: using the newest world this PC has.')
+      if ((await st.waitSynced(stFolder(p), log).catch(e => (log(`Syncthing: ${e.message}`), { offline: true }))).offline) log('No friend is online in Syncthing right now: using the newest world this PC has.')
       // A friend saved a newer world than the one here: wait for it (Syncthing can take a moment to even announce it).
       if (want?.v > have()) {
         log(`Waiting for ${want.by}'s newest world (v${want.v}, up to 5 minutes)…`)
@@ -2719,7 +2725,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     // full: also ask Syncthing (only the World sync tab shows it; it can take seconds, or start Syncthing first).
     syncStatus: async (pid, full) => {
       const p = load(pid), dir = syncDirOf(p), id = full && stFolder(p)
-      return { dir: p.server?.syncDir || null, missing: !!p.server?.syncDir && !dir, meta: dir && readJson(path.join(dir, 'meta.json')), lock: dir && lockInfo(dir), local: p.server?.syncVersion || 0, me: me(),
+      const host = id && !servers[pid] && !(dir && lockInfo(dir)) && (await groupDevices(p).catch(() => null))?.host
+      return { dir: p.server?.syncDir || null, missing: !!p.server?.syncDir && !dir, meta: dir && readJson(path.join(dir, 'meta.json')), lock: dir && lockInfo(dir) || (host ? { host, mine: false } : null), local: p.server?.syncVersion || 0, me: me(),
         syncthing: id ? await st.status(id).catch(e => ({ error: e.message })) : null, shared: !!p.shared }
     },
     // World sync through the built-in Syncthing with everyone in this profile's shared group (no cloud folder needed).
