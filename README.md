@@ -98,6 +98,7 @@ Needs a GitHub token with `gist` scope (Settings → Mod sites). Everything is s
 - **Friends** (top of the left bar): add GitHub usernames. Friends who add you back show online / last seen / what they're playing (turn off under Add friend). Updates every 30 seconds; unchanged data costs no GitHub rate limit. An expired GitHub sign-in is forgotten and the Friends window offers Sign in with GitHub.
 - **Version locks sync**: a mod pinned (🔑) by anyone in a shared group is pinned for everyone; share codes, links and live share bring the owner's pins along.
 - **Shared group**: profile → Share tab → Make shared group, then invite friends. The tab shows members (online, playing, invited), an activity feed of who changed what, and all share links and codes. Everyone in the group can add, remove, update and switch off any mod; every member's app keeps the same list (last change per mod wins). Invites appear in the friend's Friends window with a Join button. Play syncs the group first. Leaving or being removed keeps the profile as a normal one.
+- **Modrinth modpacks in a group**: the group carries the modpack itself (project + version). Friends install that same pack version, so they also get its jars that are not on Modrinth (CurseForge-only mods, files in the pack) and its configs. When anyone updates the modpack, the others follow on their next sync. Jars you added yourself as files, and CurseForge modpack zips, still reach friends only if Modrinth or CurseForge knows them.
 
 ## Minecraft server
 

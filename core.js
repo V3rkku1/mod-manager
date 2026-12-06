@@ -453,6 +453,16 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     if (m.files.length) p.mods.push({ ...m, id: `local:${m.name} configs`, src: 'local', name: `${m.name} configs`, vid: undefined, icon: undefined, fromPack: true })
     return p
   }
+  // Install / update the profile to Modrinth modpack version v (also how a group member gets the pack a friend has).
+  async function setPack(pid, id, v) {
+    const p = load(pid), f = packFile(v)
+    if (v.project_id && v.project_id !== id) throw new Error('That version is from another project')
+    if (p.mods.length) await snapshot(pid, `Before ${p.modpack ? 'updating' : 'installing'} the modpack ${v.version_number}`)
+    // Another Minecraft version can change worlds for good: back them up first.
+    if (v.game_versions[0] !== p.mc.version) await backupAllWorlds(pid)
+    const np = await applyPack(load(pid), unzipSync(await lib.bytes(f.url)), f.filename)
+    return save({ ...np, modpack: packRef(id, v) })
+  }
   // Modrinth modpack versions. Channel: a pack installed as a release only gets releases, a beta gets betas too.
   const PACK_LOADERS = ['fabric', 'quilt', 'forge', 'neoforge'], PACK_RANK = { release: 1, beta: 2, alpha: 3 }
   const packRef = (id, v) => ({ id, vid: v.id, version: v.version_number, type: v.version_type, date: v.date_published })
@@ -852,15 +862,18 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const groupHead = p => ({ v: 1, n: p.name, t: p.type, g: p.game, gi: p.gameId, gn: p.gameName, mc: p.mc && { version: p.mc.version, loader: p.mc.loader },
     i: p.icon?.startsWith('https://') ? p.icon : undefined, b: p.banner?.startsWith('https://') ? p.banner : undefined })
   // f: a CurseForge file's folder + name, so members without a CurseForge API key can download it (see sources/curseforge.js).
-  const localMods = p => Object.fromEntries(p.mods.filter(m => m.src !== 'local').map(m => [m.id, { src: srcOf(p, m), v: vidOf(m), off: !!m.disabled, ...(m.pinned ? { pin: true } : {}), n: String(m.name).slice(0, 80),
-    ...(srcOf(p, m) === 'curseforge' && CF_FILE.test(m.cdn || (p.type === 'modrinth' && m.files.length === 1 ? m.files[0] : '')) ? { f: m.cdn || m.files[0] } : {}) }]))
+  // mp: the Modrinth modpack itself. Its jars that aren't on Modrinth (and its configs) are local here and can't be sent
+  // one by one, so friends install the same pack version and get them from it.
+  const localMods = p => ({ ...(p.modpack ? { [p.modpack.id]: { src: 'modrinth', v: p.modpack.vid, off: false, mp: true, n: `${String(p.name).slice(0, 60)} (modpack)` } } : {}),
+    ...Object.fromEntries(p.mods.filter(m => m.src !== 'local').map(m => [m.id, { src: srcOf(p, m), v: vidOf(m), off: !!m.disabled, ...(m.pinned ? { pin: true } : {}), n: String(m.name).slice(0, 80),
+    ...(srcOf(p, m) === 'curseforge' && CF_FILE.test(m.cdn || (p.type === 'modrinth' && m.files.length === 1 ? m.files[0] : '')) ? { f: m.cdn || m.files[0] } : {}) }])) })
   const modsKey = p => JSON.stringify(localMods(p))
   // A friend's gist is untrusted: keep only valid entries, and only for the same game (and Minecraft version + loader).
   const cleanGroup = (s, p) => s && s.t === p.type && (s.g || '') === (p.game || '') && (p.type !== 'modrinth' || (s.mc?.version === p.mc.version && s.mc?.loader === p.mc.loader)) ? {
     members: Object.fromEntries(Object.entries(s.members || {}).filter(([u, m]) => Social.USER.test(u) && typeof m?.t === 'number')
       .map(([u, m]) => [u, { t: m.t, by: String(m.by || '').slice(0, 39), ...(m.del ? { del: true } : {}) }])),
     mods: Object.fromEntries(Object.entries(s.mods || {}).filter(([id, e]) => typeof e?.t === 'number' && SOURCES[p.type].includes(e.src) && ID[e.src].test(id) && VER.test(e.v))
-      .map(([id, e]) => [id, { src: e.src, v: e.v, t: e.t, by: String(e.by || '').slice(0, 39), n: String(e.n || id).slice(0, 80), ...(e.off ? { off: true } : {}), ...(e.pin ? { pin: true } : {}), ...(e.del ? { del: true } : {}),
+      .map(([id, e]) => [id, { src: e.src, v: e.v, t: e.t, by: String(e.by || '').slice(0, 39), n: String(e.n || id).slice(0, 80), ...(e.off ? { off: true } : {}), ...(e.pin ? { pin: true } : {}), ...(e.del ? { del: true } : {}), ...(e.mp ? { mp: true } : {}),
         ...(e.src === 'curseforge' && CF_FILE.test(String(e.f || '')) ? { f: e.f } : {}) }])),
   } : null
   // Local jars (added as files, or downloaded on a site) never reach the group, so friends miss them and Minecraft refuses
@@ -886,9 +899,9 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const groupDiff = p => {
     const g = p.shared?.state?.mods || {}, mine = new Map(p.mods.map(m => [m.id, m])), failed = new Set(p.shared?.failed || [])
     return {
-      missing: Object.entries(g).filter(([id, e]) => !e.del && !mine.has(id)).map(([id, e]) => ({ id, name: e.n || id, failed: failed.has(id) })),
-      version: Object.entries(g).filter(([id, e]) => !e.del && mine.has(id) && vidOf(mine.get(id)) !== e.v).map(([id, e]) => ({ id, name: mine.get(id).name })),
-      onlyHere: p.mods.filter(m => m.src === 'local' || !g[m.id] || g[m.id].del).map(m => ({ id: m.id, name: m.name, local: m.src === 'local' })),
+      missing: Object.entries(g).filter(([id, e]) => !e.del && (e.mp ? p.modpack?.vid !== e.v : !mine.has(id))).map(([id, e]) => ({ id, name: e.n || id, failed: failed.has(id) })),
+      version: Object.entries(g).filter(([id, e]) => !e.del && !e.mp && mine.has(id) && vidOf(mine.get(id)) !== e.v).map(([id, e]) => ({ id, name: mine.get(id).name })),
+      onlyHere: p.mods.filter(m => m.src === 'local' ? !(p.modpack && m.fromPack) : !g[m.id] || g[m.id].del).map(m => ({ id: m.id, name: m.name, local: m.src === 'local' })),
     }
   }
   // edit.members: invites / kicks / leaving, as member entries. Returns { profile, changes: [{ by, text }], failed, left }.
@@ -900,7 +913,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       let p = load(pid)
       const g = p.shared, me = await social.me(), now = Date.now(), last = g.state?.mods || {}, mods = { ...last }, skip = new Set(g.failed || [])
       // My own changes since the last sync become timestamped entries (mods that failed to install here are not removals).
-      const cur = localMods(p)
+      let cur = localMods(p)
       const mine = []
       for (const [id, e] of Object.entries(cur)) {
         const l = last[id]; if (l && !l.del && l.v === e.v && l.src === e.src && !!l.off === e.off && !!l.pin === !!e.pin) continue
@@ -921,8 +934,16 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       // Members who joined, left or were invited / removed since the last sync.
       if (g.state) for (const [u, e] of Object.entries(merged.members)) { const was = g.state.members?.[u]; if (!was || !!was.del !== !!e.del) changes.push({ by: e.by || u, text: e.del ? (e.by === u ? 'left the group' : `removed ${u}`) : e.by === u ? 'joined' : `invited ${u}` }) }
       if (g.state) for (const u of joined) if (!(g.joined || []).includes(u)) changes.push({ by: u, text: 'joined' }) // their first copy of the group showed up
+      // The modpack first: it brings most mods, the loop below only adds what the group changed on top.
+      const mp = Object.entries(merged.mods).find(([, e]) => e.mp && !e.del)
+      if (mp && cur[mp[0]]?.v !== mp[1].v) {
+        await setPack(pid, mp[0], await json(`${MR}/version/${q(mp[1].v)}`)).then(() => changes.push({ by: mp[1].by, text: `installed modpack version ${load(pid).modpack.version}` }),
+          err => (failed.push(`modpack: ${err.message}`), failedIds.push(mp[0])))
+        cur = localMods(load(pid))
+      }
       for (const [id, e] of Object.entries(merged.mods)) {
         const have = cur[id]
+        if (e.mp) continue
         if (e.del) {
           if (!have) continue
           if (!snapped) snapped = true, snapshot(pid, 'Before group sync') // History can bring back what friends removed
@@ -2002,7 +2023,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       inGroupSync[pid] = true // the files are gone for a moment: that must not count as removing them from the group
       const failedIds = []
       try {
-        const p = load(pid), want = Object.entries(p.shared.state.mods).filter(([, e]) => !e.del)
+        const p = load(pid), want = Object.entries(p.shared.state.mods).filter(([, e]) => !e.del && !e.mp)
         for (const m of p.mods.filter(m => want.some(([id]) => id === m.id))) rmMod(p, m)
         p.mods = p.mods.filter(m => !want.some(([id]) => id === m.id)); save(p)
         await installMany(p, want.map(([id, e]) => ({ id, v: e.v, src: e.src, extra: e.f ? { file: e.f, name: e.n } : undefined })), undefined, x => failedIds.push(x.id))
@@ -2995,12 +3016,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     // vid: the version the banner showed (so a release published meanwhile isn't installed unseen).
     updateModpack: async (pid, vid) => {
       const p = load(pid); if (!p.modpack) throw new Error('Not a Modrinth modpack')
-      const v = vid ? await json(`${MR}/version/${q(vid)}`) : await packLatest(p.modpack.id, p.modpack.type), f = packFile(v)
-      await snapshot(pid, `Before updating the modpack to ${v.version_number}`)
-      // Another Minecraft version can change worlds for good: back them up first.
-      if (v.game_versions[0] !== p.mc.version) await backupAllWorlds(pid)
-      const np = await applyPack(load(pid), unzipSync(await lib.bytes(f.url)), f.filename)
-      return save({ ...np, modpack: packRef(p.modpack.id, v) })
+      return setPack(pid, p.modpack.id, vid ? await json(`${MR}/version/${q(vid)}`) : await packLatest(p.modpack.id, p.modpack.type))
     },
     // Import a .mrpack file or another launcher's instance folder (Prism/MultiMC, CurseForge, ATLauncher, GDLauncher).
     importInstance: async (src, name) => {
