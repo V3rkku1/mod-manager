@@ -920,3 +920,5 @@ form:not(:has([name=type][value=server]:checked)) .srvpick, form:has([name=type]
 .srvpick { display: grid; gap: 10px; } .srvpick .kindcard b { display: flex; align-items: center; gap: 8px; }
 .pfp.hosted { font-size: 14px; background: color-mix(in srgb, var(--ok) 12%, var(--main)); }
 .seg.g4 label { white-space: nowrap; padding: 9px 6px; gap: 6px; }
+
+#syncBar { margin-top: 10px; } #syncBar progress { width: 100%; display: block; margin-top: 4px; accent-color: var(--ok); }

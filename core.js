@@ -1291,7 +1291,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     const t0 = Date.now()
     status() // the window switches to "Starting…" and the console now, not after the files are ready (first start downloads Java)
     try {
-      await syncPull(pid, log)
+      await syncPull(pid, log, pullProg(pid))
       log('Preparing server files…')
       let plan
       if (kind === 'bedrock') plan = await prepareBedrock(sdir, log)
@@ -1454,7 +1454,12 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   setTimeout(() => { for (const id of fs.readdirSync(root)) try { if (stFolder(load(id))) stShare(id).catch(() => {}) } catch {} }, 5000).unref()
 
   // Download the newest shared world if it is newer than ours (keeping a backup of ours first), then take the host lock.
-  async function syncPull(pid, log) {
+  // Download progress for the Sync tab's bar: (text, percent or null for "busy"); text null hides it.
+  const pullProg = pid => (text, pct = null) => emit('syncprog', { pid, text, pct })
+  async function syncPull(pid, log, prog = () => {}) {
+    try { return await syncPullRaw(pid, log, prog) } finally { prog(null) }
+  }
+  async function syncPullRaw(pid, log, prog) {
     let p = load(pid)
     if (stFolder(p)) {
       const g = await stShare(pid).catch(e => (log(`Syncthing: ${e.message}`), null))
@@ -1462,10 +1467,11 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       // A friend's status gist says they host it: lock.json may not have reached this PC through Syncthing yet.
       if (g?.host) throw new Error(`${g.host} is hosting this world right now. Join them instead.`)
       const want = g?.newest, have = () => readJson(path.join(p.server.syncDir, 'meta.json'))?.version || 0
-      if ((await st.waitSynced(stFolder(p), log).catch(e => (log(`Syncthing: ${e.message}`), { offline: true }))).offline) log('No friend is online in Syncthing right now: using the newest world this PC has.')
+      prog('Looking for friends online…')
+      if ((await st.waitSynced(stFolder(p), log, undefined, prog).catch(e => (log(`Syncthing: ${e.message}`), { offline: true }))).offline) log('No friend is online in Syncthing right now: using the newest world this PC has.')
       // A friend saved a newer world than the one here: wait for it (Syncthing can take a moment to even announce it).
       if (want?.v > have()) {
-        log(`Waiting for ${want.by}'s newest world (v${want.v}, up to 5 minutes)…`)
+        log(`Waiting for ${want.by}'s newest world (v${want.v}, up to 5 minutes)…`); prog(`Waiting for ${want.by}'s newest world…`)
         for (const end = Date.now() + 5 * 60e3, t0 = Date.now(); want.v > have() && Date.now() < end;) {
           await new Promise(r => setTimeout(r, 3000))
           if ((Date.now() - t0) % 30e3 < 3000) log(`Still waiting for ${want.by}'s world… ${Math.ceil((end - Date.now()) / 60e3)} min left`)
@@ -1485,6 +1491,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const missing = man ? man.version !== meta.version ? 1 : Object.values(man.files).filter(h => !fs.existsSync(path.join(dir, 'objects', h))).length : +!fs.existsSync(zipFile)
       if (missing) throw new Error('The shared folder is still syncing (some world files are missing) — wait for your cloud app to finish, then start again')
       if (meta.pack && p.server?.pack && meta.pack !== p.server.pack) log(`Note: ${String(meta.by).split('@')[0]} used server pack ${meta.pack}, you have ${p.server.pack}. Choose the same zip if the server fails to start.`)
+      prog('Backing up your copy…')
       if (fs.existsSync(path.join(sdir, worldDirs(pid, kind)[0]))) await backupWorld(pid).then(n => log(`Backed up your old copy: ${n}`))
       log(`Downloading shared world v${meta.version} (saved by ${String(meta.by).split('@')[0]} ${new Date(meta.savedAt).toLocaleString()})…`)
       // The new world is built next to the old one and swapped in at the end: a crash or full disk midway keeps the old world.
@@ -1492,8 +1499,10 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const dest = rel => { const t = top(rel); return inside(sdir, t ? `${t}.mm-new/${rel.slice(t.length + 1)}` : rel) }
       for (const d of dirs) fs.rmSync(inside(sdir, `${d}.mm-new`), { recursive: true, force: true })
       if (man) {
-        let reused = 0
-        for (const [rel, h] of Object.entries(man.files)) {
+        let reused = 0, i = 0
+        const all = Object.entries(man.files)
+        for (const [rel, h] of all) {
+          if (i++ % 50 === 0) prog('Copying the world', Math.round(i / all.length * 100)), await new Promise(r => setImmediate(r)) // lets the bar paint
           const to = dest(rel), here = inside(sdir, rel), same = fs.existsSync(here) && fileSha(here) === h
           if (same && to === here) continue
           fs.mkdirSync(path.dirname(to), { recursive: true }); reused += same
@@ -2768,7 +2777,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       return save({ ...p, server: { ...p.server, syncDir: d || undefined, syncthing: undefined, syncVersion: d && readJson(path.join(d, 'meta.json')) ? 0 : p.server?.syncVersion } }).server
     },
     syncNow: pid => syncPush(pid, line => emit('slog', { pid, line })),
-    syncPull: pid => { if (servers[pid]) throw new Error('Stop the server first'); return syncPull(pid, line => emit('slog', { pid, line })).then(() => (releaseLock(pid), true)) },
+    syncPull: pid => { if (servers[pid]) throw new Error('Stop the server first'); return syncPull(pid, line => emit('slog', { pid, line }), pullProg(pid)).then(() => (releaseLock(pid), true)) },
     playitStatus: () => ({ linked: !!playitSecret(), tunnel: settings().tunnel || 'auto' }),
     playitLinkStart: () => pit.claimStart(),
     playitLinkFinish: async code => { setSettingsRaw({ playitSecret: encrypt(await pit.claimFinish(code)) }); return true },

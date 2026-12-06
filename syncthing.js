@@ -118,7 +118,7 @@ module.exports = (dataDir, { kill = p => p.kill() } = {}) => {
     unshare: id => proc ? api('DELETE', `config/folders/${encodeURIComponent(id)}`) : Promise.resolve(),
     scan: id => start().then(() => api('POST', `db/scan?folder=${encodeURIComponent(id)}`)),
     // Wait until this PC has everything the connected devices have (or nobody is connected to get it from).
-    async waitSynced(id, log, timeoutMs = 10 * 60e3) {
+    async waitSynced(id, log, timeoutMs = 10 * 60e3, prog = () => {}) {
       await api('POST', `db/scan?folder=${encodeURIComponent(id)}`).catch(() => {})
       for (const end = Date.now() + timeoutMs, startAt = Date.now(), said = new Set(); ;) {
         const s = await this.status(id), on = s.peers.filter(p => p.connected)
@@ -126,6 +126,7 @@ module.exports = (dataDir, { kill = p => p.kill() } = {}) => {
         if (on.length && s.state === 'idle' && !s.needBytes) return { offline: false }
         if (Date.now() > end) throw new Error('Syncthing is still downloading the world; try again in a moment')
         const pct = Math.floor((1 - s.needBytes / (s.globalBytes || 1)) * 100) // one console line per new percent, not one every 2 s
+        if (s.needBytes) prog(`Getting the world from ${on.map(p => p.name).join(', ') || 'friends'}`, pct)
         if (s.needBytes && !said.has(pct)) said.add(pct), log?.(`Getting the newest world from ${on.map(p => p.name).join(', ') || 'friends'}… ${pct}%`)
         await new Promise(r => setTimeout(r, 2000))
       }

@@ -1282,6 +1282,10 @@ window.onEvent?.((e, d) => {
     document.querySelector(`#rail [data-id="${d.pid}"]`)?.classList.toggle('playing', running.has(d.pid))
   }
   if (e === 'dl') dlUpdate(d)
+  if (e === 'syncprog') {
+    const had = syncProg[d.pid]; d.text ? syncProg[d.pid] = { text: d.text, pct: d.pct } : delete syncProg[d.pid]
+    if (cur?.id === d.pid && tab === 'server' && srvTab === 'sync') { const b = $('#syncBar'); b && d.text ? b.outerHTML = syncBar(d.pid) : !!had !== !!d.text && showServer() }
+  }
   if (e === 'group' && d.changes.length) api.getProfile(d.pid).then(p => { if (p) groupResult({ profile: p, changes: d.changes }, true) }).catch(() => {})
   if (e === 'toast') toast(d.text, d.error, d.updates && cur?.id === d.pid && { label: 'Check updates', fn: async () => { tab = 'installed'; await render(); checkUpdates() } })
   if (e === 'steamLogin' && $('#steamDlg').open) { steamDlgClose(); toast('Connected to Steam') }
@@ -2028,6 +2032,8 @@ function dlUpdate(d) {
 
 // ---- Minecraft server ----
 const appendTo = (v, line) => { if (!v) return; const stick = v.scrollTop + v.clientHeight >= v.scrollHeight - 30; const d = document.createElement('div'); d.textContent = line; d.className = logClass(line); v.append(d); if (v.childElementCount > 5000) v.firstChild.remove(); if (stick) v.scrollTop = v.scrollHeight }
+const syncProg = {} // pid -> { text, pct } while a shared world downloads
+const syncBar = pid => { const g = syncProg[pid]; return g ? `<div id="syncBar"><small>${esc(g.text)}${g.pct == null ? '' : ` · ${g.pct}%`}</small><progress max="100" ${g.pct == null ? '' : `value="${g.pct}"`}></progress></div>` : '' }
 let plugTimer, srvSaveT, srvTab = 'console', plugSrc = 'modrinth', selPlayers = new Set(), pfilter = 'all', smodFilter = 'all', smodQ = ''
 const filterSmods = () => document.querySelectorAll('.smods .prow').forEach(r => r.hidden = !!smodQ && !r.dataset.q.includes(smodQ.toLowerCase()))
 $('#list').addEventListener('input', e => { if (e.target.id === 'smodQ') smodQ = e.target.value, filterSmods() })
@@ -2233,7 +2239,7 @@ async function showServer() {
         <div><small>SHARED VERSION</small><b>${sy.meta ? `v${sy.meta.version} · ${esc(String(sy.meta.by).split('@')[0])} · ${new Date(sy.meta.savedAt).toLocaleString()}` : 'Empty — your world uploads when the server stops'}</b></div>
         <div><small>YOUR COPY</small><b>v${sy.local}</b></div>
         <div><small>HOST</small><b>${sy.lock ? `${esc(sy.lock.host.split('@')[0])}${sy.lock.mine ? ' (you)' : ''}${sy.lock.address ? ` · ${esc(sy.lock.address)}` : ''}` : 'Nobody is hosting'}</b></div>
-        <div class="row"><button id="syncUp" ${sy.lock && !sy.lock.mine ? 'disabled' : ''}>${ic('up')} Upload now</button><button id="syncDown" ${s.running || (sy.lock && !sy.lock.mine) ? 'disabled' : ''}>${ic('download')} Download latest</button></div></div>` : ''}</div>
+        <div class="row"><button id="syncUp" ${sy.lock && !sy.lock.mine ? 'disabled' : ''}>${ic('up')} Upload now</button><button id="syncDown" ${s.running || syncProg[id] || (sy.lock && !sy.lock.mine) ? 'disabled' : ''}>${ic('download')} Download latest</button></div>${syncBar(id)}</div>` : ''}</div>
       <div class="section"><h4>HOW IT WORKS</h4><ol class="steps">
         <li><b>Sync with my group</b>: everyone in the shared group presses it once. The world goes straight between your PCs (built-in Syncthing, encrypted); it moves only while two of you are online. Or <b>use a cloud folder</b>: a folder in Google Drive, OneDrive or Dropbox that you share with your friends, picked by everyone here.</li>
         <li>Whoever presses Start downloads the newest world, becomes the host, and the others see "is hosting now" with a Join button.</li>
