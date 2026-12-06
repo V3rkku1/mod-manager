@@ -315,6 +315,7 @@ app.whenReady().then(() => {
     return p && (sub === 'files' || p.target) && shell.openPath(path.join(sub === 'files' ? path.join(app.getPath('userData'), 'profiles', id, 'files') : p.target, sub === 'files' ? '' : sub)) })
   ipcMain.handle('openExternal', (_, u) => /^https:\/\//.test(u) && shell.openExternal(u))
   ipcMain.handle('fivemPanel', () => shell.openExternal('http://localhost:40120')) // txAdmin is local http, which openExternal refuses
+  ipcMain.handle('fivemFolder', async (_, id) => shell.openPath(core.fivemDir(id)))
   // Screenshots of a Minecraft profile: the newest 60 as small JPEG thumbnails (the page can't show file:// pictures).
   const shotDir = id => { try { const p = core.getProfile(id); return p.type === 'modrinth' && p.target && path.join(p.target, 'screenshots') } catch { return null } }
   ipcMain.handle('screenshots', async (_, id) => {

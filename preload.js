@@ -13,7 +13,7 @@ const names = ['listProfiles', 'getProfile', 'createProfile', 'updateProfile', '
   'githubStatus', 'githubLogin', 'githubLoginFinish', 'githubLogout', 'friends', 'friendAdd', 'friendRemove', 'presenceTick', 'ignoreInvite', 'ignoreRequest', 'groupCreate', 'groupSync', 'groupInvite', 'groupCheck', 'groupResync', 'groupKick', 'groupLeave', 'groupJoin', 'unpublish',
   'resolveConflict', 'serverPregen', 'skinGet', 'skinSet', 'skinReset', 'capeSet', 'screenshots', 'openScreenshot',
   'fixPlan', 'fixApply', 'setServerOpts', 'worldToServer', 'configs', 'configRead', 'configSave', 'configSearch',
-  'fivemStatus', 'fivemStart', 'fivemStop', 'fivemCmd', 'fivemShare', 'fivemPanel']
+  'fivemList', 'fivemCreate', 'fivemUpdate', 'fivemRemove', 'fivemStatus', 'fivemStart', 'fivemStop', 'fivemRestart', 'fivemCmd', 'fivemPlayers', 'fivemKick', 'fivemResources', 'fivemSetResource', 'fivemRestartResource', 'fivemAddResource', 'fivemShare', 'fivemBuilds', 'fivemPanel', 'fivemFolder']
 contextBridge.exposeInMainWorld('api', Object.fromEntries(names.map(n => [n, (...a) => ipcRenderer.invoke(n, ...a)])))
 contextBridge.exposeInMainWorld('platform', process.platform)
 contextBridge.exposeInMainWorld('filePath', f => webUtils.getPathForFile(f))

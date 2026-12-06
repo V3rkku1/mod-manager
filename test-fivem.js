@@ -1,15 +1,36 @@
-// FiveM server module: state stays clean when start fails, and share needs a running server. Run: node test-fivem.js
-const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path')
-const events = [], fivem = require('./fivem')(fs.mkdtempSync(path.join(os.tmpdir(), 'fivem')), { emit: (e, d) => events.push([e, d]), pit: {}, playitSecret: () => null })
+// FiveM server instances: settings validation, server.cfg, resources, start checks. Run: node test-fivem.js
+const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path'), { zipSync, strToU8 } = require('fflate')
+const F = require('./fivem'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fivem'))
+const fivem = F(dir, { pit: {}, playitSecret: () => null, encrypt: s => 'enc:' + s, decrypt: s => s.slice(4) })
 ;(async () => {
-  assert.deepStrictEqual(fivem.status().running, false)
-  await assert.rejects(fivem.share(), /Start the server first/)
-  if (process.platform !== 'win32') {
-    await assert.rejects(fivem.start(), /Windows only/)
-    assert.strictEqual(fivem.running(), false)
-    assert.match(fivem.status().log.at(-1), /Windows only/)
-    assert(events.every(([e]) => e === 'fivem'))
-  }
-  assert.strictEqual(fivem.stop(), true)
+  const a = fivem.create('Drift "night"'), b = fivem.create('Second')
+  assert.strictEqual(a.port, 30120); assert.strictEqual(b.port, 30121) // each instance gets its own port
+  assert.strictEqual(a.name, 'Drift night') // quotes can't break server.cfg
+  let o = fivem.update(a.id, { maxPlayers: 500, onesync: false, port: 80, gameBuild: '9999', license: ' cfxk_abc ', hostname: 'x\nquit' })
+  assert.strictEqual(o.maxPlayers, 48); assert.strictEqual(o.port, 1024); assert.strictEqual(o.gameBuild, ''); assert.strictEqual(o.hostname, 'xquit')
+  assert.strictEqual(o.license, undefined); assert.strictEqual(o.hasLicense, true)
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(fivem.dir(a.id), 'instance.json'))).license, 'enc:cfxk_abc')
+  assert.throws(() => fivem.status('../x'), /Unknown FiveM server/)
+
+  // Resources: category folders are searched, toggles saved, zip import finds fxmanifest folders.
+  const res = path.join(fivem.dir(a.id), 'resources')
+  for (const r of ['chat', '[gameplay]/spawnmanager', 'notres']) fs.mkdirSync(path.join(res, r), { recursive: true })
+  fs.writeFileSync(path.join(res, 'chat/fxmanifest.lua'), ''); fs.writeFileSync(path.join(res, '[gameplay]/spawnmanager/__resource.lua'), '')
+  assert.deepStrictEqual(fivem.resources(a.id).map(r => [r.name, r.category, r.on]), [['chat', '', true], ['spawnmanager', '[gameplay]', true]])
+  fivem.setResource(a.id, 'chat', false)
+  assert.strictEqual(fivem.resources(a.id).find(r => r.name === 'chat').on, false)
+  assert.throws(() => fivem.setResource(a.id, 'nope', true), /Unknown resource/)
+  const zip = path.join(dir, 'cars.zip'); fs.writeFileSync(zip, zipSync({ 'cars-main/fxmanifest.lua': strToU8('fx_version "cerulean"'), 'cars-main/stream/a.yft': strToU8('x') }))
+  assert.deepStrictEqual(await fivem.addResource(a.id, zip), ['cars'])
+  assert(fs.existsSync(path.join(res, '[added]/cars/stream/a.yft')))
+  const cfg = F.cfgText(fivem.status(a.id), 'cfxk_abc', F.findResources(res))
+  assert.match(cfg, /endpoint_add_udp "0\.0\.0\.0:1024"/); assert.match(cfg, /sv_maxclients 48/); assert.match(cfg, /set onesync off/)
+  assert.match(cfg, /ensure cars/); assert.doesNotMatch(cfg, /ensure chat/); assert.match(cfg, /sv_licenseKey "cfxk_abc"/)
+
+  // Start: needs a license key (unless txAdmin), and Windows.
+  await assert.rejects(fivem.start(b.id), /license key/)
+  if (process.platform !== 'win32') { await assert.rejects(fivem.start(a.id), /Windows only/); assert.deepStrictEqual(fivem.running(), []) }
+  await assert.rejects(fivem.share(a.id), /Start the server first/)
+  assert(fivem.remove(b.id)); assert.deepStrictEqual(fivem.list().map(x => x.id), [a.id])
   console.log('fivem ok')
 })().catch(e => { console.error(e); process.exit(1) })

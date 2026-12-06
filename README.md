@@ -124,11 +124,15 @@ Server tab (Minecraft profiles), a self-hosting panel similar to SquidServers:
 - App settings: start with Windows, turn automatic updates off.
 - Closing the window while a server runs keeps it running in the tray.
 
-## FiveM server (GTA 5, Windows)
-- Server icon on the left bar → **Start**: downloads the recommended FiveM server build (FXServer) and runs it. Later starts update it when a new recommended build is out.
-- **Open txAdmin**: first time, log in with Cfx.re, paste a free license key from portal.cfx.re and pick a recipe (CFX Default, QBCore, ESX). Players, resources and settings are managed there.
-- **Get public address**: a playit.gg tunnel with TCP and UDP on port 30120 (link a free account in Settings → Accounts). Friends press F8 in FiveM and type `connect <address>`.
-- Closing the window keeps the server running in the tray, like the Minecraft server.
+## FiveM servers (GTA 5, Windows)
+- Server icon on the left bar opens the FiveM page: **New server** makes an instance (own folder, own port: 30120, 30121, …). All instances share one FiveM server build, downloaded on the first start and kept on the recommended version.
+- **Settings**: name, server-list name, description, tags, license key (free at portal.cfx.re, stored encrypted), max players, port, OneSync, game build, hide from the server list, restart after a crash (max 3 in 10 minutes). The app writes `server.cfg` from these on every start; your own lines go in `custom.cfg`.
+- **Resources**: the standard ones (chat, spawn, map manager…) download on the first start. Turn resources on/off (applied live while running), restart one, or **Add resource** from a .zip (every folder with an `fxmanifest.lua` is added and turned on).
+- **Players**: who is online with ID, ping and identifiers; **Kick** with a reason.
+- **Console** with commands, Start / Stop / Restart, open the server folder.
+- **Public address**: a playit.gg tunnel with TCP and UDP on the server's port (link a free account in Settings → Accounts). Friends press F8 in FiveM and type `connect <address>`.
+- **Manage with txAdmin** (Settings): hands the instance to FiveM's web panel instead (recipes like QBCore and ESX, bans, admins). Only one txAdmin server runs at a time.
+- Closing the window keeps running servers in the tray, like the Minecraft server.
 
 ## World sync (host when you're not around)
 

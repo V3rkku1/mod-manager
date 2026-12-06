@@ -126,6 +126,23 @@
       <button class="linkish" id="startSetup">Setup checklist</button>
     </div>
     <!-- Friends page (Discord-like): opens from the rail, replaces the profile view until a profile is picked. -->
+    <section id="fivemPage">
+      <aside class="fvside">
+        <header class="fbar"><b><svg class="i"><use href="#i-server"/></svg> FiveM servers</b></header>
+        <div id="fvList"></div>
+        <button type="button" id="fvNew" class="primary"><svg class="i"><use href="#i-plus"/></svg> New server</button>
+      </aside>
+      <div class="fvmain">
+        <header class="fbar"><b id="fvName"></b><span id="fvState" class="tag"></span><span class="sep"></span>
+          <nav id="fvTabs"><button data-fvtab="console" class="on">Console</button><button data-fvtab="players">Players</button><button data-fvtab="resources">Resources</button><button data-fvtab="settings">Settings</button></nav>
+          <span class="fvacts"><button type="button" id="fvStart"></button><button type="button" id="fvRestart" title="Restart"><svg class="i"><use href="#i-refresh"/></svg></button>
+          <button type="button" id="fvShare" title="Get a public address friends can join (playit.gg)"><svg class="i"><use href="#i-share"/></svg> Public address</button>
+          <button type="button" id="fvPanel" title="Open txAdmin"><svg class="i"><use href="#i-compass"/></svg> txAdmin</button>
+          <button type="button" id="fvFolder" class="icon" title="Open server folder"><svg class="i"><use href="#i-folder"/></svg></button></span></header>
+        <div id="fvBody"></div>
+      </div>
+      <div id="fvNone" class="hint"><svg class="i"><use href="#i-server"/></svg><p><b>Host a FiveM server on this PC</b></p><p>Press <b>New server</b>. You need a free license key from portal.cfx.re, and every player needs GTA 5.</p></div>
+    </section>
     <section id="friendsPage">
       <header class="fbar"><b><svg class="i"><use href="#i-user"/></svg> Friends</b><span class="sep"></span>
         <nav id="ftabs"><button data-ftab="online" class="on">Online</button><button data-ftab="all">All</button><button data-ftab="pending">Pending</button><button data-ftab="add" class="addf">Add Friend</button></nav></header>
@@ -389,14 +406,6 @@
   <div id="detail"></div>
 </dialog>
 
-<dialog id="fivemDlg"><button type="button" class="icon close" data-close><svg class="i"><use href="#i-x"/></svg></button>
-  <h2>FiveM server</h2>
-  <p class="muted small center">Runs a FiveM server on this PC. First start: finish setup in txAdmin (log in with Cfx.re, paste a free license key from portal.cfx.re, pick a recipe). Every player needs their own GTA 5.</p>
-  <div class="row"><button type="button" id="fvStart" class="primary"></button><button type="button" id="fvPanel"><svg class="i"><use href="#i-compass"/></svg> Open txAdmin</button><button type="button" id="fvShare"><svg class="i"><use href="#i-share"/></svg> Get public address</button></div>
-  <div id="fvAddr" hidden></div>
-  <pre id="fvLog" class="console"></pre>
-  <input id="fvCmd" placeholder="Console command (Enter to send)" autocomplete="off">
-</dialog>
 <dialog id="crashDlg"><button type="button" class="icon close" data-close><svg class="i"><use href="#i-x"/></svg></button>
   <h2>Minecraft crashed</h2><div id="crashBody"></div></dialog>
 <div id="dlq" hidden></div>

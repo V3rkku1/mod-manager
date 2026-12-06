@@ -108,23 +108,119 @@ function render() {
 // The rail is rebuilt on every render: a badge pops only when its number changed, not on each tab switch.
 const shownBadge = {}
 const rbadge = (key, n) => { const pop = shownBadge[key] !== n; shownBadge[key] = n; return n ? `<i class="rbadge${pop ? ' pop' : ''}">${n}</i>` : '' }
-// FiveM server window (rail button): the server runs in the main process, this only shows it.
-let fivemOn = false
-async function fivemRender() {
-  const s = await api.fivemStatus()
-  if (fivemOn !== s.running) fivemOn = s.running, renderRail()
+// FiveM page (rail button): server instances. They run in the main process; this page shows and controls them.
+let fivemOn = false, fvSel = null, fvTab = 'console', fvTimer
+const fivemOpen = () => $('#app').classList.contains('fivem')
+function openFivem() { closeFriends(); $('#app').classList.add('fivem'); siteClose(); renderRail(); fvDraw() }
+function closeFivem() { if (fivemOpen()) $('#app').classList.remove('fivem'), clearInterval(fvTimer), renderRail() }
+const fvHint = (icon, text) => `<div class="hint">${ic(icon)}<p>${text}</p></div>`
+async function fvDraw() {
+  const list = await api.fivemList()
+  if (fivemOn !== list.some(o => o.running)) fivemOn = !fivemOn, renderRail()
+  if (!fivemOpen()) return
+  if (!list.some(o => o.id === fvSel)) fvSel = list[0]?.id ?? null
+  $('#fvList').innerHTML = list.map(o => `<button type="button" class="fvitem ${o.id === fvSel ? 'on' : ''}" data-fv="${o.id}"><i class="dot ${o.running ? o.ready ? 'on' : 'mid' : ''}"></i><span><b>${esc(o.name)}</b><small>${o.txadmin ? 'txAdmin' : `Port ${o.port}`}</small></span></button>`).join('')
+  $('.fvmain').hidden = !fvSel
+  $('#fvNone').hidden = !!fvSel
+  clearInterval(fvTimer)
+  if (!fvSel) return
+  const s = await api.fivemStatus(fvSel)
+  $('#fvName').textContent = s.name
+  $('#fvState').textContent = s.running ? s.ready ? 'Online' : 'Starting…' : 'Offline'
+  $('#fvState').className = 'tag ' + (s.running ? s.ready ? 'ok' : 'upd' : '')
   $('#fvStart').innerHTML = s.running ? `${ic('x')} Stop` : `${ic('play')} Start`
-  $('#fvStart').className = s.running ? 'danger' : 'primary'
-  $('#fvPanel').disabled = !s.ready; $('#fvShare').disabled = !s.running || !!s.address
-  $('#fvAddr').hidden = !s.address
-  $('#fvAddr').innerHTML = s.address ? `<div class="row"><input id="fvAddrIn" readonly value="${esc(s.address)}"><button type="button" class="grow0" id="fvCopy">${ic('copy')} Copy</button></div><small class="muted">Friends: open FiveM, press F8, type <b>connect ${esc(s.address)}</b></small>` : ''
+  $('#fvStart').className = s.running ? 'danger' : 'play'
+  $('#fvRestart').disabled = !s.running
+  $('#fvShare').disabled = !s.running || !!s.address
+  $('#fvPanel').hidden = !s.txadmin; $('#fvPanel').disabled = !s.ready
+  document.querySelectorAll('#fvTabs [data-fvtab]').forEach(b => b.classList.toggle('on', b.dataset.fvtab === fvTab))
+  ;({ console: fvConsole, players: fvPlayers, resources: fvResources, settings: fvSettings })[fvTab](s)
+}
+function fvConsole(s) {
+  $('#fvBody').innerHTML = (s.address ? `<div class="banner"><div><b>Friends join with F8 → <code>connect ${esc(s.address)}</code></b></div><button type="button" class="grow0" data-fvcopy="${esc(s.address)}">${ic('copy')} Copy</button></div>` : '')
+    + (!s.txadmin && !s.hasLicense ? `<div class="banner warn">${ic('alert')}<div><b>Add your license key first</b><p>It's free: portal.cfx.re → Server keys. Paste it in Settings.</p></div><button type="button" class="grow0" data-fvtab="settings">Settings</button></div>` : '')
+    + `<pre id="fvLog" class="console"></pre><div class="row"><input id="fvCmd" placeholder="${s.running ? 'Console command, e.g. restart chat' : 'Start the server to send commands'}" autocomplete="off" ${s.running ? '' : 'disabled'}></div>`
   $('#fvLog').textContent = s.log.join('\n') + '\n'; $('#fvLog').scrollTop = 1e9
 }
-$('#fvStart').onclick = async () => { await run(() => fivemOn ? api.fivemStop() : api.fivemStart()); fivemRender() }
+async function fvPlayers(s) {
+  if (!s.running) return $('#fvBody').innerHTML = fvHint('user', 'Start the server to see who is playing.')
+  if (s.txadmin) return $('#fvBody').innerHTML = fvHint('user', 'This server is managed in txAdmin: players are there.')
+  const draw = async () => {
+    const ps = await api.fivemPlayers(fvSel).catch(() => [])
+    if (fvTab !== 'players' || !fivemOpen()) return
+    $('#fvBody').innerHTML = `<p class="muted small">${ps.length} of ${s.maxPlayers} players</p>` + (ps.map(p => `<div class="mod"><div class="noicon">${esc([...p.name || '?'][0])}</div>
+      <div class="body"><div class="top"><b>${esc(p.name)}</b><span class="tag">ID ${p.id}</span><small>${p.ping} ms</small></div><p>${esc(p.ids.join(' · '))}</p></div>
+      <div class="actions"><button type="button" class="danger" data-kick="${p.id}" data-name="${esc(p.name)}">${ic('x')} Kick</button></div></div>`).join('') || fvHint('user', 'Nobody is playing right now.'))
+  }
+  await draw(); fvTimer = setInterval(draw, 5000)
+}
+async function fvResources(s) {
+  const rs = await api.fivemResources(fvSel)
+  $('#fvBody').innerHTML = `<div class="row fvtools"><div class="search">${ic('search')}<input id="fvResQ" type="search" placeholder="Filter ${rs.length} resources" autocomplete="off"></div>
+    <button type="button" class="grow0" id="fvAddRes" ${s.txadmin ? 'disabled' : ''}>${ic('plus')} Add resource (.zip)</button></div>`
+    + (s.txadmin ? fvHint('package', 'This server is managed in txAdmin: resources are there.')
+      : rs.length ? `<div class="setcard">${rs.map(r => `<label class="setrow" data-res-row="${esc(r.name.toLowerCase())}"><div><b>${esc(r.name)}</b><small>${esc(r.category.replace(/[[\]]/g, '') || 'resources')}</small></div>
+        <span class="row grow0">${s.ready && r.on ? `<button type="button" class="icon" data-resrestart="${esc(r.name)}" title="Restart this resource">${ic('refresh')}</button>` : ''}<input type="checkbox" class="switch" data-res="${esc(r.name)}" ${r.on ? 'checked' : ''}></span></label>`).join('')}</div>`
+      : fvHint('package', 'The standard resources (chat, spawn, map manager…) download on the first start. Add your own with Add resource.'))
+}
+async function fvSettings(s) {
+  const builds = await api.fivemBuilds(), row = (t, d, c) => `<label class="setrow"><div><b>${t}</b>${d ? `<small>${d}</small>` : ''}</div>${c}</label>`
+  const sw = (n, on) => `<input type="checkbox" class="switch" name="${n}" ${on ? 'checked' : ''}>`
+  $('#fvBody').innerHTML = `<form id="fvForm" class="srvopts"><fieldset ${s.running ? 'disabled' : ''}>
+    ${s.running ? '<p class="muted small">Stop the server to change its settings.</p>' : ''}
+    <h4>Server</h4><div class="setcard">
+      ${row('Name', 'Shown in Mod Manager', `<input name="name" value="${esc(s.name)}" maxlength="40">`)}
+      ${row('Server name', 'Shown in the FiveM server list', `<input name="hostname" value="${esc(s.hostname)}" maxlength="120">`)}
+      ${row('Description', '', `<input name="desc" value="${esc(s.desc)}" maxlength="200">`)}
+      ${row('Tags', 'Comma separated, e.g. roleplay, drift', `<input name="tags" value="${esc(s.tags)}" maxlength="200">`)}
+      ${row('License key', `Free at <a data-href="https://portal.cfx.re/servers/registration-keys">portal.cfx.re</a>. Stored encrypted on this PC`, `<input name="license" type="password" placeholder="${s.hasLicense ? 'Saved: type to replace' : 'cfxk_…'}" autocomplete="off">`)}
+    </div>
+    <h4>Players and network</h4><div class="setcard">
+      ${row('Max players', 'Up to 48 without OneSync, 2048 with it', `<input name="maxPlayers" type="number" class="num" min="1" max="2048" value="${s.maxPlayers}">`)}
+      ${row('Port', 'TCP and UDP. Each server needs its own', `<input name="port" type="number" class="num" min="1024" max="65535" value="${s.port}">`)}
+      ${row('OneSync', 'Server-side game state: needed for more than 48 players and most frameworks', sw('onesync', s.onesync))}
+      ${row('Hide from the server list', 'Friends still join with connect &lt;address&gt;', sw('private', s.private))}
+    </div>
+    <h4>Game</h4><div class="setcard">
+      ${row('Game build', 'Newer builds unlock newer GTA DLC cars and maps; players download it on join', `<select name="gameBuild">${builds.map(b => `<option value="${b}" ${b === s.gameBuild ? 'selected' : ''}>${b || 'Default'}</option>`).join('')}</select>`)}
+      ${row('Restart after a crash', 'At most 3 times in 10 minutes', sw('autoRestart', s.autoRestart))}
+      ${row('Manage with txAdmin', 'FiveM\'s web panel with recipes (QBCore, ESX), bans and admins. Settings and resources here are then not used', sw('txadmin', s.txadmin))}
+    </div>
+    <div class="row fvsave"><button type="submit" class="primary grow0">${ic('check')} Save</button><span></span><button type="button" class="danger grow0" id="fvDelete">${ic('trash')} Delete server</button></div>
+  </fieldset></form>`
+  $('#fvForm').onsubmit = async e => {
+    e.preventDefault()
+    const f = e.target.elements, v = { gameBuild: f.gameBuild.value }
+    for (const k of ['name', 'hostname', 'desc', 'tags', 'maxPlayers', 'port']) v[k] = f[k].value
+    for (const k of ['onesync', 'private', 'autoRestart', 'txadmin']) v[k] = f[k].checked
+    if (f.license.value.trim()) v.license = f.license.value
+    if (await run(() => api.fivemUpdate(fvSel, v))) toast('Saved'), fvDraw()
+  }
+}
+$('#fvList').onclick = e => { const b = e.target.closest('[data-fv]'); if (b) fvSel = b.dataset.fv, fvDraw() }
+$('#fvNew').onclick = async () => { const n = await ask('Server name', 'My FiveM server'); if (n === null) return; const o = await run(() => api.fivemCreate(n)); if (o) fvSel = o.id, fvTab = 'settings', fvDraw() }
+$('#fvStart').onclick = async () => { $('#fvStart').disabled = true; const on = $('#fvStart').classList.contains('danger'); await run(() => on ? api.fivemStop(fvSel) : api.fivemStart(fvSel)); $('#fvStart').disabled = false; fvDraw() }
+$('#fvRestart').onclick = () => run(() => api.fivemRestart(fvSel))
+$('#fvShare').onclick = async () => { $('#fvShare').disabled = true; await run(() => api.fivemShare(fvSel)); fvTab = 'console'; fvDraw() }
 $('#fvPanel').onclick = () => api.fivemPanel()
-$('#fvAddr').onclick = e => e.target.closest('#fvCopy') && navigator.clipboard.writeText($('#fvAddrIn').value).then(() => toast('Copied — send it to your friends'))
-$('#fvShare').onclick = async () => { $('#fvShare').disabled = true; await run(() => api.fivemShare()); fivemRender() }
-$('#fvCmd').onkeydown = e => { if (e.key === 'Enter' && e.target.value.trim()) api.fivemCmd(e.target.value), e.target.value = '' }
+$('#fvFolder').onclick = () => fvSel && api.fivemFolder(fvSel)
+$('#fivemPage').addEventListener('click', async e => {
+  const t = e.target.closest('button, input.switch'); if (!t) return
+  if (t.dataset.fvtab) return fvTab = t.dataset.fvtab, fvDraw()
+  if (t.dataset.fvcopy) return navigator.clipboard.writeText(t.dataset.fvcopy).then(() => toast('Copied — send it to your friends'))
+  if (t.dataset.kick) { const r = await ask(`Kick ${t.dataset.name}? Reason:`, 'Kicked by the host'); if (r !== null) api.fivemKick(fvSel, t.dataset.kick, r), toast(`${t.dataset.name} kicked`) }
+  if (t.dataset.resrestart) return e.preventDefault(), api.fivemRestartResource(fvSel, t.dataset.resrestart), toast(`Restarting ${t.dataset.resrestart}`)
+  if (t.dataset.res) return run(() => api.fivemSetResource(fvSel, t.dataset.res, t.checked))
+  if (t.id === 'fvAddRes') { const f = await api.openFile(['zip', '7z', 'rar']); if (!f) return; const added = await run(() => api.fivemAddResource(fvSel, f)); if (added) toast(`Added ${added.join(', ')}`), fvDraw() }
+  if (t.id === 'fvDelete') {
+    if (!confirm(`Delete "${$('#fvName').textContent}"?\n\nIts resources, settings and txAdmin data are deleted for good.`)) return
+    if (await run(() => api.fivemRemove(fvSel))) fvSel = null, toast('Server deleted'), fvDraw()
+  }
+})
+$('#fivemPage').addEventListener('input', e => {
+  if (e.target.id === 'fvResQ') { const q = e.target.value.toLowerCase(); document.querySelectorAll('[data-res-row]').forEach(r => r.hidden = !r.dataset.resRow.includes(q)) }
+})
+$('#fivemPage').addEventListener('keydown', e => { if (e.target.id === 'fvCmd' && e.key === 'Enter' && e.target.value.trim()) api.fivemCmd(fvSel, e.target.value), e.target.value = '' })
 function renderRail() {
   if (railDrag) return
   const groups = [...new Set(profiles.map(p => p.group || ''))].sort()
@@ -133,7 +229,7 @@ function renderRail() {
     + profiles.filter(p => (p.group || '') === g).map(p => `<button class="pfp ${p.id === cur?.id ? 'on' : ''} ${running.has(p.id) ? 'playing' : ''} ${p.shared ? 'shared' : ''} ${srvState[p.id]?.online ? 'srvon' : ''}" data-id="${p.id}" data-tip="${esc(p.name)}${p.shared ? ' · shared group' : ''}${srvState[p.id] ? ` · server ${srvState[p.id].online ? `online (${srvState[p.id].players.length} playing)` : 'starting'}` : ''}">${avatar(p)}${rbadge(p.id, Object.keys(updates[p.id] || {}).length)}</button>`).join('')).join('')
     + (profiles.length ? '<div class="sep"></div>' : '')
     + `<button class="pfp add" id="add" data-tip="New profile">${ic('plus')}</button>`
-    + `<button class="pfp ${fivemOn ? 'srvon' : ''}" id="fivemBtn" data-tip="FiveM server">${ic('server')}</button>`
+    + `<button class="pfp ${fivemOn ? 'srvon' : ''} ${fivemOpen() ? 'on' : ''}" id="fivemBtn" data-tip="FiveM server">${ic('server')}</button>`
     + `<button class="pfp gear" id="settings" data-tip="${setupLeft ? 'Finish setup' : 'Settings'}">${ic('gear')}${rbadge('setup', setupLeft)}</button>`
 }
 function renderMain() {
@@ -459,9 +555,9 @@ $('#rail').onmouseleave = () => $('#tip').hidden = true
 $('#rail').onclick = e => {
   const b = e.target.closest('button'); if (!b) return
   if (b.id === 'add') return openNew()
-  if (b.id === 'friendsBtn') return friendsOpen() ? closeFriends() : openFriends()
-  if (b.id === 'fivemBtn') return $('#fivemDlg').showModal(), fivemRender()
-  closeFriends()
+  if (b.id === 'friendsBtn') return closeFivem(), friendsOpen() ? closeFriends() : openFriends()
+  if (b.id === 'fivemBtn') return fivemOpen() ? closeFivem() : openFivem()
+  closeFriends(); closeFivem()
   if (b.id === 'settings') return openSettings(setupLeft ? 'setup' : 'general')
   cur = profiles.find(p => p.id === b.dataset.id); tab = 'browse'; $('#q').value = ''; chips.clear(); $('#section').value = ''; fade(render)
 }
@@ -1133,7 +1229,7 @@ function playButton() {
   b.innerHTML = isRun ? `${ic('stop')} Stop` : st ? `${ic('refresh', 'i spin')} <span id="pplay">${esc(st)}${pct == null ? '' : ` · ${pct}%`}</span><span class="cancel">${ic('x')} Cancel</span>` : `${ic('play')} Play`
 }
 window.onEvent?.((e, d) => {
-  if (e === 'fivem') return d.line ? ($('#fvLog').textContent += d.line + '\n', $('#fvLog').scrollTop = 1e9) : fivemRender()
+  if (e === 'fivem') return d.line ? d.id === fvSel && $('#fvLog') && ($('#fvLog').textContent += d.line + '\n', $('#fvLog').scrollTop = 1e9) : fvDraw()
   if (e === 'status') {
     if (d.text === null) {
       running.delete(d.pid); delete status[d.pid]
