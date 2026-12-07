@@ -10,7 +10,7 @@ const XERR = {
 
 // Common Azure app setup mistakes, in plain words (Microsoft's own text is long and has trace ids).
 const AADERR = {
-  700016: "That client ID isn't right: copy the Application (client) ID from your app in portal.azure.com.",
+  700016: 'Microsoft can\'t find this app for personal accounts. In portal.azure.com open your app → Authentication → Supported account types and pick personal Microsoft accounts (or check the ID).',
   700038: "That client ID isn't right: copy the Application (client) ID from your app in portal.azure.com.",
   7000218: 'Turn on "Allow public client flows" in portal.azure.com: your app, Authentication, then Save.',
   9002331: 'The Azure app must be for "Personal Microsoft accounts only" (portal.azure.com: your app, Authentication / Supported account types).',
