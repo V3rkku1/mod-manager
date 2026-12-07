@@ -699,7 +699,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const accountsFile = path.join(root, '..', 'accounts.json')
   const readAccounts = () => { try { return JSON.parse(fs.readFileSync(accountsFile, 'utf8')).map(a => ({ ...a, refresh: decrypt(a.refresh), token: decrypt(a.token) })) } catch { return [] } }
   const writeAccounts = list => fs.writeFileSync(accountsFile, JSON.stringify(list.map(a => ({ ...a, refresh: encrypt(a.refresh), token: encrypt(a.token) }))))
-  const clientId = () => settings().msClientId || (() => { throw new Error('Add your Microsoft (Azure) client ID in Settings first') })()
+  const clientId = () => settings().msClientId || '241df450-cc2b-42b9-8738-9fbbc5ef3069'
   let pending = null
   const running = {}, logs = {}
   async function activeAccount(uuid = settings().activeAccount) {
