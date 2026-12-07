@@ -1,23 +1,17 @@
-## What's new in 0.39.0
+## What's new in 0.40.0
 
-**Faster and smoother**
-- Switching profiles and tabs is about 4× faster (no page-wide fade any more).
-- Long mod lists scroll smoother: only the first screenful animates in.
-- Dialogs open without blurring the whole window.
+**Skin editor**
+- Settings → Accounts → Skin editor (works without signing in), or Edit in your account's Skin & cape.
+- Draw with pencil, eraser, color picker and fill; undo with Ctrl+Z. Faint outlines show where each body part goes.
+- 3D preview you can turn by dragging, with classic or slim arms.
+- Get any player's skin by name, or turn any picture into a skin with From image.
+- Open and save PNG files, or use the skin on your Microsoft account.
 
-**Settings save themselves**
-- Settings save as you change them: close with Esc or X any time, nothing is lost.
-- Server → Settings → World settings save the same way.
+**Microsoft sign-in**
+- Errors now show on top of Settings (before, Add Microsoft account looked like it did nothing).
+- The Microsoft client ID box sits right above Add Microsoft account.
+- Clear messages for the usual setup mistakes: wrong client ID, "Allow public client flows" off, wrong account type, or not approved by Mojang yet.
 
-**New update button**
-- One button at the top shows the update: available, downloading (with %), ready to restart, or failed.
-- Click it for the version, what's new, a progress bar and Restart now / Later. A failed download shows the error with Try again instead of getting stuck.
-
-**Nebula theme**
-- New theme in Settings → Appearance: purple side panels, dark navy content, rounded glowing cards. Midnight stays the default.
-
-**World sync**
-- Download latest (and starting the server) shows a progress bar: looking for friends, getting the world with %, backing up, copying.
-
-**Marketplace**
-- A mod from another Minecraft version (after switching the profile's version, or from a friend's share code or group) now installs and updates the build made for your version, or says there is none.
+**Playing a world or joining a server**
+- With the official Minecraft Launcher, the message now says what to press, and a server you join goes to the top of the Multiplayer list. Use Prism Launcher (Settings → Minecraft) to go straight in.
+- Opening a world straight away needs Minecraft 1.20 or newer; older versions say so.
