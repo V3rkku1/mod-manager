@@ -1,0 +1,17 @@
+// Shared Minecraft options.txt: a profile gets the shared keys, keeps its own "version" and keys the shared copy lacks. Offline.
+const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path')
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'op')), root = path.join(tmp, 'data', 'profiles')
+const core = require('../core')(root, { emit: () => {} })
+;(async () => {
+  const a = await core.createProfile({ name: 'A', type: 'modrinth', mc: { version: '1.20.1', loader: 'fabric' } })
+  const b = await core.createProfile({ name: 'B', type: 'modrinth', mc: { version: '1.21.1', loader: 'fabric' } })
+  fs.writeFileSync(path.join(tmp, 'data', 'minecraft-options.txt'), 'version:3465\nmouseSensitivity:0.8\nkey_key.jump:key.keyboard.v\n')
+  await core.deploy(a.id)
+  assert.equal(fs.readFileSync(path.join(a.target, 'options.txt'), 'utf8'), 'version:3465\nmouseSensitivity:0.8\nkey_key.jump:key.keyboard.v\n', 'no options yet: shared copy as is')
+  fs.mkdirSync(b.target, { recursive: true }); fs.writeFileSync(path.join(b.target, 'options.txt'), 'version:3955\nmouseSensitivity:0.2\nkey_key.sodium:key.keyboard.p\n')
+  await core.deploy(b.id)
+  assert.equal(fs.readFileSync(path.join(b.target, 'options.txt'), 'utf8'), 'version:3955\nmouseSensitivity:0.8\nkey_key.sodium:key.keyboard.p\nkey_key.jump:key.keyboard.v\n')
+  await core.setSettings({ syncOptions: false }); fs.writeFileSync(path.join(b.target, 'options.txt'), 'mouseSensitivity:0.1\n')
+  await core.deploy(b.id); assert.equal(fs.readFileSync(path.join(b.target, 'options.txt'), 'utf8'), 'mouseSensitivity:0.1\n', 'off: untouched')
+  console.log('options ok')
+})().catch(e => { console.error(e); process.exit(1) })
