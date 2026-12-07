@@ -877,9 +877,17 @@ async function startGame(id, quick = {}) {
       if (p.mc.loader === 'horizon') return toast('Horizon needs your Microsoft account: add it in Settings → Accounts', true)
       const launcher = (await api.getSettings()).launcher
       if (launcher === 'custom') return await api.playCustom(id, quick)
-      if (['prism', 'multimc'].includes(launcher)) return await api.playPrism(id, quick)
-      const r = await api.playOfficial(id)
-      return toast(r.launched ? `Opened Minecraft Launcher — pick "${r.profile}" and press Play${quick.server ? `, then join ${quick.server} under Multiplayer` : ''}. This button turns to Stop once the game runs.` : `Added "${r.profile}" to the Minecraft Launcher`)
+      // Opening a world straight away is a Minecraft 1.20+ feature (Quick Play); older versions just start at the title screen.
+      const [, minor] = p.mc.version.split('.').map(Number), qpOk = minor >= 20 || /w/.test(p.mc.version)
+      if (['prism', 'multimc'].includes(launcher)) {
+        if (quick.world && !qpOk) toast(`Minecraft ${p.mc.version} can't open a world straight away (1.20 and newer can): open "${quick.world}" under Singleplayer`)
+        return await api.playPrism(id, quick)
+      }
+      const r = await api.playOfficial(id, quick), prism = { label: 'Use Prism', fn: () => openSettings('minecraft') }
+      const then = quick.server ? `, then Multiplayer: ${quick.server} is at the top of the list` : quick.world ? `, then open "${quick.world}" under Singleplayer` : ''
+      // The official launcher can't start a game or join a world by itself; Prism Launcher can (one click in Settings → Minecraft).
+      return toast(`${r.launched ? `Opened the Minecraft Launcher: pick "${r.profile}" and press Play` : `Added "${r.profile}" to the Minecraft Launcher: open it and press Play`}${then}.${quick.world || quick.server ? ' To go straight in, play with Prism Launcher.' : ''}`,
+        false, (quick.world || quick.server) && prism)
     }
     await api.play(id, quick); running.add(id)
   } finally { if (!running.has(id)) delete status[id]; playButton() }

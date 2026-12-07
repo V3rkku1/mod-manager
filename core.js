@@ -2702,7 +2702,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       return true
     },
     removeServer: (pid, ip) => { const f = path.join(load(pid).target, 'servers.dat'); MC.writeServers(f, MC.readServers(f).filter(s => s.ip !== ip)); return true },
-    playOfficial: async pid => {
+    // The official launcher can't be told to join a server or open a world: a server goes first in the game's server list instead.
+    playOfficial: async (pid, quick = {}) => {
       let p = load(pid)
       if (p.type !== 'modrinth') throw new Error('Only Minecraft profiles')
       if (running[pid]) throw new Error('Already running')
@@ -2712,6 +2713,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         const plan = await mcl.prepare({ mc: p.mc.version, loader: p.mc.loader, loaderVersion: p.mc.loaderVersion, progress: status, cancelled: () => me.stopped })
         if (me.stopped) throw new Error('Stopped')
         p = await serialDeploy(pid)
+        if (quick.server && /^[\w.-]+(:\d{1,5})?$/.test(quick.server)) addServer(p, quick.server)
         if (plan.loaderVersion && plan.loaderVersion !== p.mc.loaderVersion) p = save({ ...p, mc: { ...p.mc, loaderVersion: plan.loaderVersion } })
         const mcd = minecraftDir(), base = path.join(root, '..', 'minecraft')
         for (let id = plan.id; id;) {
