@@ -1772,7 +1772,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     getSettings: () => { const { playitSecret: _, ...s } = settings(); return s },
     setSettings: async patch => {
       // Appearance values are validated; the rest are plain strings/booleans.
-      const LOOK = { theme: v => ['midnight', 'amoled', 'dark', 'light'].includes(v), accent: v => /^#[0-9a-f]{6}$/i.test(v), density: v => ['comfy', 'compact'].includes(v),
+      const LOOK = { theme: v => ['midnight', 'amoled', 'dark', 'light', 'nebula'].includes(v), accent: v => /^#[0-9a-f]{6}$/i.test(v), density: v => ['comfy', 'compact'].includes(v),
         scale: v => v >= 80 && v <= 130, motion: v => typeof v === 'boolean', descs: v => typeof v === 'boolean', rememberLast: v => typeof v === 'boolean', syncOptions: v => typeof v === 'boolean' }
       for (const [k, ok] of Object.entries(LOOK)) if (k in patch && !ok(patch[k])) delete patch[k]
       if ('launcher' in patch && !['official', 'prism', 'multimc', 'custom'].includes(patch.launcher)) delete patch.launcher

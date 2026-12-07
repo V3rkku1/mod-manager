@@ -930,3 +930,24 @@ form:not(:has([name=type][value=server]:checked)) .srvpick, form:has([name=type]
 #updPop progress { width: 100%; margin-top: 12px; accent-color: var(--ok); }
 #updPop h4 { margin: 14px 0 6px; } #updPop .updnotes { max-height: 220px; overflow: auto; white-space: pre-wrap; font-size: 12.5px; line-height: 1.5; }
 #updPop .row { margin-top: 14px; }
+
+/* ---- Nebula theme: purple gradient side panels, deep navy content, soft rounded cards with a glow on hover ---- */
+:root[data-theme=nebula] { --rail: #5b43a8; --side: #6f52c2; --main: #23254a; --card: #2f3160; --hover: #3a3c70; --input: #1b1d3d; --line: #43467e; --line-d: #1b1d3d;
+  --btn: #4a4d86; --btn-h: #5a5d9a; --sel: #3a2a7e; --deep: #15162e; --foot: #1e2044; --text: #e6e4f7; --head: #fff; --muted: #a6a3cf; --radius: 12px; }
+[data-theme=nebula] body { background: linear-gradient(180deg, #5b43a8, #7a58c4); }
+[data-theme=nebula] #titlebar { background: transparent; }
+[data-theme=nebula] #rail { background: transparent; }
+[data-theme=nebula] #side { background: linear-gradient(180deg, #7354c6, #8562cc); border-right: 0; --muted: #ece6ff; --hover: rgba(255,255,255,.12); }
+[data-theme=nebula] #side #pmeta, [data-theme=nebula] #side small { color: #ece6ff; }
+[data-theme=nebula] #tabs button { color: #fff; font-weight: 600; border-radius: 10px; }
+[data-theme=nebula] #tabs button.on { background: #3a2a7e; box-shadow: 0 4px 14px rgba(20,10,60,.35); }
+[data-theme=nebula] #tabs button.on::before { display: none; }
+[data-theme=nebula] #foot { background: rgba(30,20,80,.35); }
+[data-theme=nebula] main { background: var(--main); border-radius: 16px 0 0 0; }
+[data-theme=nebula] main > header { border-bottom-color: transparent; }
+[data-theme=nebula] main > header .search input { border-radius: 10px; background: #2b2d5a; }
+[data-theme=nebula] .mod, [data-theme=nebula] .card { border-radius: 16px; background: linear-gradient(160deg, #353769, #2c2e5c); border: 1px solid rgba(180,160,255,.14); }
+[data-theme=nebula] .mod:hover { border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 6px 22px color-mix(in srgb, var(--accent) 22%, transparent); }
+[data-theme=nebula] dialog, [data-theme=nebula] #updPop { background: #2a2c5a; }
+[data-theme=nebula] .tag { border-radius: 6px; }
+.t-nebula i { background: #23254a; --r: linear-gradient(180deg, #5b43a8, #8562cc); --c: #3a3c70; }
