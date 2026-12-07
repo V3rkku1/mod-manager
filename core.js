@@ -98,24 +98,6 @@ const minecraftDir = () => process.platform === 'win32' ? path.join(process.env.
   : process.platform === 'darwin' ? path.join(os.homedir(), 'Library/Application Support/minecraft')
   : path.join(os.homedir(), '.minecraft')
 
-// Prism Launcher / MultiMC install: { exe, args, data, cfg } or null. `custom` (the executable) overrides detection.
-// shortcut: MultiMC is treated as portable (data next to the exe) except the Linux package; forks work through a custom path.
-function findLauncher(kind, custom) {
-  const h = os.homedir(), env = process.env, win = process.platform === 'win32', mac = process.platform === 'darwin', ok = f => f && fs.existsSync(f)
-  if (kind === 'multimc') {
-    const exe = [custom, ...(win ? [] : mac ? ['/Applications/MultiMC.app/Contents/MacOS/MultiMC'] : ['/usr/bin/multimc', '/opt/multimc/run.sh'])].find(ok)
-    return exe && { exe, args: [], cfg: 'multimc.cfg', data: exe === '/usr/bin/multimc' ? path.join(h, '.local/share/multimc') : path.dirname(exe) }
-  }
-  const native = win ? path.join(env.APPDATA || h, 'PrismLauncher') : mac ? path.join(h, 'Library/Application Support/PrismLauncher') : path.join(h, '.local/share/PrismLauncher')
-  const exe = [custom, ...(win
-    ? [env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Programs/PrismLauncher/prismlauncher.exe'), env.ProgramFiles && path.join(env.ProgramFiles, 'PrismLauncher/prismlauncher.exe'), path.join(h, 'scoop/apps/prismlauncher/current/prismlauncher.exe')]
-    : mac ? ['/Applications/Prism Launcher.app/Contents/MacOS/prismlauncher', path.join(h, 'Applications/Prism Launcher.app/Contents/MacOS/prismlauncher')]
-    : ['/usr/bin/prismlauncher', '/usr/local/bin/prismlauncher', path.join(h, '.local/bin/prismlauncher')])].find(ok)
-  if (exe) return { exe, args: [], cfg: 'prismlauncher.cfg', data: fs.existsSync(path.join(path.dirname(exe), 'portable.txt')) ? path.dirname(exe) : native }
-  const flat = path.join(h, '.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher')
-  if (process.platform === 'linux' && fs.existsSync(flat)) return { exe: 'flatpak', args: ['run', 'org.prismlauncher.PrismLauncher'], cfg: 'prismlauncher.cfg', data: flat }
-  return null
-}
 
 // Running Minecraft (java) started by another launcher with --gameDir <dir>: its pid, or null.
 function gamePid(dir) {
@@ -837,7 +819,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     q.startup = [...(q.startup || []).slice(-19), { at: Date.now(), secs, mods: q.mods.filter(m => !m.disabled).map(m => m.id) }]
   }
   const addPlaytime = (pid, start) => serial(id => { const q = load(id); q.playtime = (q.playtime || 0) + Math.round((Date.now() - start) / 1000); q.lastPlayed = Date.now(); try { recordStartup(q, start) } catch {}; save(q); try { pushOptions(q) } catch {} })(pid).catch(() => {})
-  // Game started by the official launcher: spot it by its --gameDir (for 15 min after Play), then track it so Play shows Stop.
+  // Game started by your own launcher: spot it by its --gameDir (for 15 min after Play), then track it so Play shows Stop.
   const watching = {}, depNames = {}
   async function watchGame(pid, dir) {
     const token = watching[pid] = {}
@@ -1724,7 +1706,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const serialDeploy = (id, o) => serial(deployRaw)(id, o)
   const parallel = ['groupSync', 'listProfiles', 'getProfile', 'syncthingStop', 'syncthingState', 'games', 'modpacks', 'modpackVersions', 'modpackUpdate', 'cfNeeds', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'setSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
     'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'configs', 'configRead', 'configSearch', 'fixPlan', 'conflicts', 'orphans', 'serverStatus', 'serversState', 'serverDir', 'serverMods', 'packMods', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning', 'fivemList', 'fivemCreate', 'fivemUpdate', 'fivemRemove', 'fivemStatus', 'fivemStart', 'fivemStop', 'fivemRestart', 'fivemCmd', 'fivemPlayers', 'fivemKick', 'fivemResources', 'fivemSetResource', 'fivemRestartResource', 'fivemAddResource', 'fivemShare', 'fivemBuilds', 'fivemDbInfo',
-    'serverProps', 'serverPlayers', 'playerAction', 'backups', 'backup', 'pluginSearch', 'shareLog', 'diagnostics', 'sha1Url', 'playitStatus', 'playitLinkStart', 'playitLinkFinish', 'syncStatus', 'snapshots', 'changelog', 'setupStatus', 'playOfficial', 'playPrism', 'watchGame', 'playCustom', 'loadOrder', 'collections', 'collectionMods', 'endorse', 'runTool', 'diskUsage', 'friends', 'presenceTick',
+    'serverProps', 'serverPlayers', 'playerAction', 'backups', 'backup', 'pluginSearch', 'shareLog', 'diagnostics', 'sha1Url', 'playitStatus', 'playitLinkStart', 'playitLinkFinish', 'syncStatus', 'snapshots', 'changelog', 'setupStatus', 'watchGame', 'playCustom', 'loadOrder', 'collections', 'collectionMods', 'endorse', 'runTool', 'diskUsage', 'friends', 'presenceTick',
     'githubStatus', 'githubLogin', 'githubLoginFinish', 'githubLogout', 'accounts', 'loginStart', 'loginFinish', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending', 'steamCollections', 'steamCollectionItems', 'steamState', 'diskOverview']
 
   // ---- Config editor: the game folder's config files as forms. The original of a file is kept in the profile (config-orig/)
@@ -1775,17 +1757,15 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const LOOK = { theme: v => ['midnight', 'amoled', 'dark', 'light', 'nebula'].includes(v), accent: v => /^#[0-9a-f]{6}$/i.test(v), density: v => ['comfy', 'compact'].includes(v),
         scale: v => v >= 80 && v <= 130, motion: v => typeof v === 'boolean', descs: v => typeof v === 'boolean', rememberLast: v => typeof v === 'boolean', syncOptions: v => typeof v === 'boolean' }
       for (const [k, ok] of Object.entries(LOOK)) if (k in patch && !ok(patch[k])) delete patch[k]
-      if ('launcher' in patch && !['official', 'prism', 'multimc', 'custom'].includes(patch.launcher)) delete patch.launcher
+      if ('launcher' in patch && !['app', 'custom'].includes(patch.launcher)) delete patch.launcher
       if ('updateMode' in patch && !['auto', 'ask', 'manual'].includes(patch.updateMode)) delete patch.updateMode
       if ('tunnel' in patch && !['auto', 'upnp', 'bore'].includes(patch.tunnel)) delete patch.tunnel
       if ('profileOrder' in patch && !(Array.isArray(patch.profileOrder) && patch.profileOrder.length < 1000 && patch.profileOrder.every(x => typeof x === 'string' && /^\w+$/.test(x)))) delete patch.profileOrder
       if ('presence' in patch) patch.presence = !!patch.presence
-      const pick = ['presence', 'profileOrder', 'modioKey', 'curseforgeKey', 'nexusKey', 'nxmHandler', 'modrinthToken', 'msClientId', 'githubToken', 'prismPath', 'launcher', 'customCmd', 'autoStart', 'autoUpdate', 'updateMode', 'tunnel', 'deployMode', ...Object.keys(LOOK)].filter(k => k in patch)
+      const pick = ['presence', 'profileOrder', 'modioKey', 'curseforgeKey', 'nexusKey', 'nxmHandler', 'modrinthToken', 'msClientId', 'githubToken', 'launcher', 'customCmd', 'autoStart', 'autoUpdate', 'updateMode', 'tunnel', 'deployMode', ...Object.keys(LOOK)].filter(k => k in patch)
       return setSettingsRaw({ ...Object.fromEntries(pick.map(k => [k, patch[k]])), ...(patch.launch ? { launch: cleanLaunch(patch.launch) } : {}) })
     },
 
-    // One click: the portable Windows Prism Launcher from its GitHub releases, unpacked into the app's data folder; Play then uses it.
-    // Skipped: MultiMC (Prism is its maintained successor). Signing in to Microsoft happens in Prism on its first start.
     // Mods you subscribed to in the normal Steam client (already downloaded by Steam): added to the profile without downloading again.
     steamSync: pid => steamSync(pid),
     bisectStart: pid => bisect.start(pid), bisectResult: (pid, crashed) => bisect.result(pid, !!crashed), bisectStop: pid => bisect.stop(pid), bisectDismiss: pid => bisect.dismiss(pid),
@@ -1844,22 +1824,6 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         save(p)
       } else for (const id of ids) try { const r = await install(pid, 'workshop', id); added.push(r.mods.find(m => m.id === id)?.name || id) } catch (e) { failed.push(`${id}: ${e.message}`) }
       return { profile: load(pid), added, failed }
-    },
-    setupPrism: async () => {
-      if (process.platform !== 'win32') throw new Error('One-click setup is for Windows. Install Prism Launcher from prismlauncher.org, it is found automatically.')
-      const r = await json('https://api.github.com/repos/PrismLauncher/PrismLauncher/releases/latest')
-      const a = r.assets.find(a => /Windows-MSVC-Portable-[\d.]+\.zip$/i.test(a.name)) || r.assets.find(a => /Windows.*Portable.*\.zip$/i.test(a.name) && !/arm64/i.test(a.name))
-      if (!a) throw new Error(`No Windows download in Prism Launcher ${r.tag_name}`)
-      const dir = path.join(root, '..', 'prism')
-      for (const [rel, d] of Object.entries(await lib.extract(a.name, await lib.bytes(a.browser_download_url)))) write(dir, rel, d)
-      const exe = walk(dir).find(f => /(^|\/)prismlauncher\.exe$/i.test(f))
-      if (!exe) throw new Error('prismlauncher.exe missing from the download')
-      const home = path.join(dir, path.dirname(exe)), cfg = path.join(home, 'prismlauncher.cfg')
-      fs.writeFileSync(path.join(home, 'portable.txt'), '') // keeps Prism's data next to it, where Play looks for it
-      // Fewer first-start questions: English, and Prism fetches the right Java for each Minecraft version by itself.
-      if (!fs.existsSync(cfg)) fs.writeFileSync(cfg, '[General]\nConfigVersion=1.2\nLanguage=en_US\nAutomaticJavaSwitch=true\nAutomaticJavaDownload=true\n')
-      setSettingsRaw({ launcher: 'prism', prismPath: path.join(dir, exe) })
-      return { version: r.tag_name, exe: path.join(dir, exe) }
     },
     games: (type, text) => S[SOURCES[type][0]].games(text),
     search: (pid, src, text = '', page = 1, opts = {}) => S[src].search(load(pid), text, page, opts),
@@ -1925,10 +1889,6 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const p = load(id), args = (p.launch?.args || '').trim()
       if (process.platform !== 'win32') throw new Error('Launch works on Windows only')
       const run = (cmd, args) => spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref()
-      if (p.type === 'modrinth') {
-        const exe = ['ProgramFiles(x86)', 'ProgramFiles'].map(k => process.env[k] && path.join(process.env[k], 'Minecraft Launcher', 'MinecraftLauncher.exe')).find(f => f && fs.existsSync(f))
-        return exe ? run(exe, []) : run('explorer.exe', ['shell:AppsFolder\\Microsoft.4297127D64EC6_8wekyb3d8bbwe!Minecraft'])
-      }
       const steamRun = appid => run('explorer.exe', [args ? `steam://run/${appid}//${args}/` : `steam://rungameid/${appid}`])
       if (p.type === 'terraria') return steamRun(1281930)
       if (p.type === 'steam') return steamRun(p.game)
@@ -2692,8 +2652,6 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     // Release notes for one version (fetched when the user opens them).
     changelog: async (pid, src, id, vid) => S[src].changelog ? S[src].changelog(load(pid), id, vid) : null,
 
-    // Play without the app's own Microsoft login: hand the instance to the official Minecraft Launcher.
-    // Copies the prepared version (loader) + its libraries into .minecraft and adds a launcher profile pointing at this instance.
     // Saved servers (servers.dat in the game folder, so Minecraft's Multiplayer list shows them too).
     addServer: (pid, name, ip) => {
       if (!/^[\w.-]+(:\d{1,5})?$/.test(ip)) throw new Error('That is not a server address')
@@ -2702,52 +2660,11 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       return true
     },
     removeServer: (pid, ip) => { const f = path.join(load(pid).target, 'servers.dat'); MC.writeServers(f, MC.readServers(f).filter(s => s.ip !== ip)); return true },
-    // The official launcher can't be told to join a server or open a world: a server goes first in the game's server list instead.
-    playOfficial: async (pid, quick = {}) => {
-      let p = load(pid)
-      if (p.type !== 'modrinth') throw new Error('Only Minecraft profiles')
-      if (running[pid]) throw new Error('Already running')
-      const status = text => emit('status', { pid, text }), me = running[pid] = { preparing: true }
-      status('Preparing…')
-      try {
-        const plan = await mcl.prepare({ mc: p.mc.version, loader: p.mc.loader, loaderVersion: p.mc.loaderVersion, progress: status, cancelled: () => me.stopped })
-        if (me.stopped) throw new Error('Stopped')
-        p = await serialDeploy(pid)
-        if (quick.server && /^[\w.-]+(:\d{1,5})?$/.test(quick.server)) addServer(p, quick.server)
-        if (plan.loaderVersion && plan.loaderVersion !== p.mc.loaderVersion) p = save({ ...p, mc: { ...p.mc, loaderVersion: plan.loaderVersion } })
-        const mcd = minecraftDir(), base = path.join(root, '..', 'minecraft')
-        for (let id = plan.id; id;) {
-          const from = path.join(base, 'versions', id)
-          fs.cpSync(from, path.join(mcd, 'versions', id), { recursive: true, force: false, errorOnExist: false })
-          id = JSON.parse(fs.readFileSync(path.join(from, `${id}.json`), 'utf8')).inheritsFrom
-        }
-        const libs = path.join(base, 'libraries')
-        for (const f of plan.classpath) if (f.startsWith(libs + path.sep)) {
-          const to = path.join(mcd, 'libraries', path.relative(libs, f))
-          if (!fs.existsSync(to) && fs.existsSync(f)) fs.mkdirSync(path.dirname(to), { recursive: true }), fs.copyFileSync(f, to)
-        }
-        const lpFile = path.join(mcd, 'launcher_profiles.json')
-        let lp = {}; try { lp = JSON.parse(fs.readFileSync(lpFile, 'utf8')) } catch {}
-        const mem = memFor(p)
-        lp.profiles = { ...lp.profiles, [`mm-${pid}`]: { ...lp.profiles?.[`mm-${pid}`], name: p.name, type: 'custom', icon: 'Grass', lastVersionId: plan.id, gameDir: p.target,
-          javaArgs: `-Xmx${mem}M ${GC_FLAGS} -Dlog4j2.formatMsgNoLookups=true`, created: lp.profiles?.[`mm-${pid}`]?.created || new Date().toISOString(), lastUsed: new Date().toISOString() } }
-        fs.mkdirSync(mcd, { recursive: true }); writeAtomic(lpFile, JSON.stringify(lp, null, 2))
-        let launched = false
-        if (process.platform === 'win32') {
-          const run = (cmd, args) => spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref()
-          const exe = ['ProgramFiles(x86)', 'ProgramFiles'].map(k => process.env[k] && path.join(process.env[k], 'Minecraft Launcher', 'MinecraftLauncher.exe')).find(f => f && fs.existsSync(f))
-          exe ? run(exe, []) : run('explorer.exe', ['shell:AppsFolder\\Microsoft.4297127D64EC6_8wekyb3d8bbwe!Minecraft'])
-          launched = true
-        }
-        setImmediate(() => watchGame(pid, p.target)) // after `running` is released; also catches a game started from the launcher by hand
-        return { profile: p.name, version: plan.id, launched }
-      } finally { if (running[pid] === me) delete running[pid]; emit('status', { pid, text: null }) }
-    },
     // Setup checklist: what still needs doing for every feature to work.
     setupStatus: async () => {
       const s = settings()
-      return { launcher: s.launcher || 'official', launcherFound: s.launcher === 'custom' ? !!s.customCmd?.trim() : !!findLauncher(s.launcher, s.prismPath), msLogin: readAccounts().length > 0, msClientId: !!s.msClientId, playit: !!playitSecret(),
-        curseforge: !!s.curseforgeKey, nexus: !!s.nexusKey, github: !!s.githubToken, minecraftLauncher: fs.existsSync(path.join(minecraftDir(), 'launcher_profiles.json')) }
+      return { custom: s.launcher === 'custom' && !!s.customCmd?.trim(), msLogin: readAccounts().length > 0, msClientId: !!s.msClientId, playit: !!playitSecret(),
+        curseforge: !!s.curseforgeKey, nexus: !!s.nexusKey, github: !!s.githubToken }
     },
 
     // World sync API
@@ -2825,14 +2742,6 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const r = await fetch(url); if (!r.ok) throw new Error(`Could not load the skin (HTTP ${r.status})`)
       return 'data:image/png;base64,' + Buffer.from(await r.arrayBuffer()).toString('base64')
     },
-    // Player name of the account signed in to Prism Launcher / MultiMC (their accounts.json), so the skin editor can load that skin.
-    // Only the name is read, never a token.
-    launcherPlayer: () => {
-      const s = settings(), pr = ['prism', 'multimc'].includes(s.launcher) && findLauncher(s.launcher, s.prismPath)
-      const list = pr && readJson(path.join(pr.data, 'accounts.json'))?.accounts
-      if (!Array.isArray(list)) return null
-      return (list.find(a => a.active) || list[0])?.profile?.name || null
-    },
     // Any player's skin by name (Mojang's public profile API), for the skin editor.
     skinByName: async name => {
       if (!/^\w{1,16}$/.test(String(name))) throw new Error('Not a Minecraft name')
@@ -2855,17 +2764,13 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     stop: pid => {
       const r = running[pid]; if (!r) return true
       r.stopped = true
-      // Prism starts the game as its child: kill the whole tree on Windows.
-      if (r.prism && r.child) process.platform === 'win32' ? spawn('taskkill', ['/pid', String(r.child.pid), '/T', '/F']) : process.kill(-r.child.pid)
-      else r.child?.kill()
+      r.child?.kill()
       return true
     },
 
-    // Play through Prism Launcher or MultiMC (settings.launcher) with no launcher window: it does the Microsoft login, Java and game files.
-    // The instance's game folder is a link to this profile's folder, so mods, worlds and configs stay shared.
     watchGame: pid => watchGame(pid, load(pid).target),
     // Your own launcher: settings.customCmd with {gameDir} {version} {loader} {loaderVersion} {name} {memory} {server} {world} filled in.
-    // If the command returns quickly (it handed off to the game), the game is tracked by its --gameDir like with the official launcher.
+    // If the command returns quickly (it handed off to the game), the game is tracked by its --gameDir.
     playCustom: async (pid, quick = {}) => {
       const cmd = settings().customCmd?.trim()
       if (!cmd) throw new Error('Set your launcher command in Settings → Accounts')
@@ -2891,40 +2796,6 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
           if (handedOff) watchGame(pid, p.target)
         })
         return true
-      } catch (e) { if (running[pid] === me) delete running[pid]; emit('status', { pid, text: null }); throw e }
-    },
-    playPrism: async (pid, quick = {}) => {
-      const s = settings(), pr = findLauncher(s.launcher, s.prismPath)
-      if (!pr) throw new Error(`${s.launcher === 'multimc' ? 'MultiMC' : 'Prism Launcher'} not found. Set its path in Settings → Accounts.`)
-      if (running[pid]) throw new Error('Already running')
-      let p = load(pid)
-      if (p.type !== 'modrinth') throw new Error('Only Minecraft profiles')
-      const me = running[pid] = { preparing: true, prism: true }
-      try {
-        emit('status', { pid, text: 'Preparing…' })
-        p = await serialDeploy(pid)
-        const lv = p.mc.loader === 'vanilla' ? null : p.mc.loaderVersion || await mcl.latestLoader(p.mc.version, p.mc.loader)
-        const cfgFile = path.join(pr.data, pr.cfg)
-        const instRoot = path.resolve(pr.data, (fs.existsSync(cfgFile) && fs.readFileSync(cfgFile, 'utf8').match(/^InstanceDir=(.+)$/m)?.[1].trim()) || 'instances')
-        const id = `mm-${pid}`.replace(/[^\w-]/g, ''), inst = path.join(instRoot, id), game = path.join(inst, 'minecraft')
-        fs.mkdirSync(inst, { recursive: true }); fs.mkdirSync(p.target, { recursive: true })
-        if (!fs.existsSync(game)) fs.symlinkSync(p.target, game, 'junction')
-        const uid = { fabric: 'net.fabricmc.fabric-loader', quilt: 'org.quiltmc.quilt-loader', forge: 'net.minecraftforge', neoforge: 'net.neoforged' }[p.mc.loader]
-        // The launcher adds the components these need (intermediary mappings, LWJGL) by itself.
-        writeAtomic(path.join(inst, 'mmc-pack.json'), JSON.stringify({ formatVersion: 1, components: [{ uid: 'net.minecraft', version: p.mc.version, important: true },
-          ...(uid && lv ? [{ uid, version: lv }] : [])] }, null, 1))
-        const mem = memFor(p)
-        writeAtomic(path.join(inst, 'instance.cfg'), ['[General]', 'ConfigVersion=1.2', 'InstanceType=OneSix', `name=${p.name.replace(/[\r\n]/g, ' ')}`, 'iconKey=default',
-          'OverrideConsole=true', 'ShowConsole=false', 'AutoCloseConsole=true', 'ShowConsoleOnError=true', 'OverrideMemory=true', `MaxMemAlloc=${+mem || 4096}`,
-          `MinMemAlloc=${Math.min(+p.launch?.minMem || 512, +mem || 4096)}`, ''].join('\n')) // Prism's own minimum could be above ours: set both
-        if (me.stopped) throw new Error('Stopped')
-        const child = me.child = spawn(pr.exe, [...pr.args, '--launch', id, ...(quick.server ? ['--server', quick.server] : quick.world ? ['--world', quick.world] : [])], { stdio: 'ignore', detached: process.platform !== 'win32' }) // own process group so Stop ends the game too
-        delete me.preparing
-        emit('status', { pid, text: 'Running' })
-        child.on('error', () => {})
-        const start = Date.now()
-        child.on('exit', code => { if (running[pid] === me) delete running[pid]; addPlaytime(pid, start); emit('status', { pid, text: null, exit: me.stopped ? 0 : code }) })
-        return { prism: pr.exe }
       } catch (e) { if (running[pid] === me) delete running[pid]; emit('status', { pid, text: null }); throw e }
     },
 

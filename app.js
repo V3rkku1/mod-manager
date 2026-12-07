@@ -873,23 +873,8 @@ async function startGame(id, quick = {}) {
   }
   status[id] = 'Preparing…'; playButton()
   try {
-    // No Microsoft account linked: play through the launcher picked in Settings (official Minecraft Launcher by default).
-    if (!(await api.accounts()).length) {
-      if (p.mc.loader === 'horizon') return toast('Horizon needs your Microsoft account: add it in Settings → Accounts', true)
-      const launcher = (await api.getSettings()).launcher
-      if (launcher === 'custom') return await api.playCustom(id, quick)
-      // Opening a world straight away is a Minecraft 1.20+ feature (Quick Play); older versions just start at the title screen.
-      const [, minor] = p.mc.version.split('.').map(Number), qpOk = minor >= 20 || /w/.test(p.mc.version)
-      if (['prism', 'multimc'].includes(launcher)) {
-        if (quick.world && !qpOk) toast(`Minecraft ${p.mc.version} can't open a world straight away (1.20 and newer can): open "${quick.world}" under Singleplayer`)
-        return await api.playPrism(id, quick)
-      }
-      const r = await api.playOfficial(id, quick), prism = { label: 'Use Prism', fn: () => openSettings('minecraft') }
-      const then = quick.server ? `, then Multiplayer: ${quick.server} is at the top of the list` : quick.world ? `, then open "${quick.world}" under Singleplayer` : ''
-      // The official launcher can't start a game or join a world by itself; Prism Launcher can (one click in Settings → Minecraft).
-      return toast(`${r.launched ? `Opened the Minecraft Launcher: pick "${r.profile}" and press Play` : `Added "${r.profile}" to the Minecraft Launcher: open it and press Play`}${then}.${quick.world || quick.server ? ' To go straight in, play with Prism Launcher.' : ''}`,
-        false, (quick.world || quick.server) && prism)
-    }
+    // Your own launcher (Settings → Minecraft) when no Microsoft account is linked; otherwise the app starts the game.
+    if ((await api.getSettings()).launcher === 'custom' && !(await api.accounts()).length) return await api.playCustom(id, quick)
     await api.play(id, quick); running.add(id)
   } finally { if (!running.has(id)) delete status[id]; playButton() }
 }
@@ -1040,7 +1025,7 @@ const lookFrom = f => ({ theme: f.elements.theme.value || 'midnight', accent: f.
 async function openSettings(section = 'general') {
   const s = await api.getSettings(), f = $('#settingsForm'), el = f.elements
   el.curseforgeKey.value = s.curseforgeKey || ''; el.modioKey.value = s.modioKey || ''; el.nexusKey.value = s.nexusKey || ''; el.nxmHandler.checked = !!s.nxmHandler
-  el.msClientId.value = s.msClientId || ''; el.prismPath.value = s.prismPath || ''; el.launcher.value = s.launcher || 'official'; el.customCmd.value = s.customCmd || ''; el.autoStart.checked = !!s.autoStart; el.updateMode.value = s.updateMode || (s.autoUpdate === false ? 'manual' : 'auto'); el.hardlink.checked = s.deployMode === 'hardlink'; el.rememberLast.checked = s.rememberLast !== false; el.syncOptions.checked = s.syncOptions !== false
+  el.msClientId.value = s.msClientId || ''; el.launcher.value = s.launcher === 'custom' ? 'custom' : 'app'; el.customCmd.value = s.customCmd || ''; el.autoStart.checked = !!s.autoStart; el.updateMode.value = s.updateMode || (s.autoUpdate === false ? 'manual' : 'auto'); el.hardlink.checked = s.deployMode === 'hardlink'; el.rememberLast.checked = s.rememberLast !== false; el.syncOptions.checked = s.syncOptions !== false
   el.githubToken.value = s.githubToken || ''; el.modrinthToken.value = s.modrinthToken || ''; el.maxMem.value = s.launch?.maxMem || ''
   el.theme.value = look.theme; el.density.value = look.density; el.scale.value = look.scale; el.motion.checked = look.motion; el.descs.checked = look.descs
   el.accent.value = look.accent; $('#accentPick').value = look.accent; $('#scaleOut').textContent = look.scale + '%'
@@ -1089,7 +1074,7 @@ async function saveSettingsNow() {
   setDirty = false
   const f = $('#settingsForm'), el = f.elements, l = lookFrom(f)
   if (await run(() => api.saveSettings({ curseforgeKey: el.curseforgeKey.value.trim(), modioKey: el.modioKey.value.trim(), nexusKey: el.nexusKey.value.trim(), nxmHandler: el.nxmHandler.checked,
-    msClientId: el.msClientId.value.trim(), prismPath: el.prismPath.value.trim(), launcher: el.launcher.value, customCmd: el.customCmd.value.trim(), autoStart: el.autoStart.checked, updateMode: el.updateMode.value, deployMode: el.hardlink.checked ? 'hardlink' : 'copy', rememberLast: el.rememberLast.checked, syncOptions: el.syncOptions.checked,
+    msClientId: el.msClientId.value.trim(), launcher: el.launcher.value, customCmd: el.customCmd.value.trim(), autoStart: el.autoStart.checked, updateMode: el.updateMode.value, deployMode: el.hardlink.checked ? 'hardlink' : 'copy', rememberLast: el.rememberLast.checked, syncOptions: el.syncOptions.checked,
     githubToken: el.githubToken.value.trim(), modrinthToken: el.modrinthToken.value.trim(), launch: { maxMem: el.maxMem.value }, ...l }))) {
     look = l; setSaved = true; Object.keys(gameCache).forEach(k => delete gameCache[k]); searchCache.clear()
   }
@@ -1304,7 +1289,7 @@ window.onEvent?.((e, d) => {
         if (worked || d.exit) bisectAnswer(d.pid, !worked).then(() => autoNext(d.pid))
         else autoFind = null, toast('Automatic crash finder paused: press It worked / It crashed, or Run automatically again')
       } else if (d.exit) crashHelp(d.pid, d.exit)
-      else if (started[d.pid]) crashCheck(d.pid, started[d.pid]) // official launcher / Prism / own command: no exit code, look for a fresh crash report
+      else if (started[d.pid]) crashCheck(d.pid, started[d.pid]) // own launcher command: no exit code, look for a fresh crash report
       delete started[d.pid]
       api.getProfile(d.pid).then(p => { setProfile(p); if (cur?.id === d.pid) $('#pmeta').textContent = meta(cur) }).catch(() => {}) // only the one that stopped
     } else if (d.text === 'Running') running.add(d.pid), delete status[d.pid], started[d.pid] ||= Date.now()
@@ -1770,8 +1755,6 @@ async function openSkinEditor(uuid, url, variant) {
   skCx.clearRect(0, 0, 64, 64); skUndo = []; sk3dBuild(); skPreview()
   $('#skinEdDlg').showModal()
   if (url) { const d = await run(() => api.skinPng(url)); if (d) await skLoad(d) }
-  // Playing with Prism / MultiMC: their signed-in player's skin, by name.
-  else if (!uuid) { const n = await api.launcherPlayer().catch(() => null); if (n) $('#skName').value = n, $('#skFetch').click() }
 }
 const skAt = e => { const r = skCv.getBoundingClientRect(); return [Math.floor((e.clientX - r.left) / r.width * 64), Math.floor((e.clientY - r.top) / r.height * 64)] }
 const hex = (r, g, b) => '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('')
@@ -2053,12 +2036,8 @@ async function showSetup() {
   $('#setupList').innerHTML = '<div class="skel"></div>'
   const s = await api.setupStatus()
   const items = [
-    { ok: s.minecraftLauncher || s.msLogin || (s.launcher !== 'official' && s.launcherFound), need: true, title: 'Play Minecraft', why: s.msLogin ? 'Signed in with Microsoft: Play starts the game from this app.' : 'Play opens your instance in the official Minecraft Launcher (install it once from minecraft.net).',
-      steps: ['Install the Minecraft Launcher and sign in once'], btn: ['Get the launcher', 'https://www.minecraft.net/download'] },
-    { ok: s.launcher !== 'official' && s.launcherFound, title: 'Play through Prism Launcher or MultiMC (optional)', why: s.launcher === 'official' ? 'Play uses the official Minecraft Launcher. Pick Prism or MultiMC in Minecraft to play in the background with no launcher window.' : 'The launcher picked in Accounts was not found. Install it or set its path.',
-      steps: ['Install Prism Launcher and add your Microsoft account in it once', 'Minecraft → Play with: Prism Launcher'], run: ['Get Prism Launcher (one click)', 'prism'], go: 'minecraft' },
-    { ok: s.msLogin, title: 'Start Minecraft directly from this app (optional)', why: 'Needs your own Microsoft app ID approved by Mojang. Until then Play uses the official launcher.',
-      steps: ['portal.azure.com → App registrations → New: "Personal Microsoft accounts only"', 'Authentication → allow public client flows = Yes', 'Request Minecraft access at aka.ms/mce-reviewappid (takes days)', 'Paste the Application (client) ID in Accounts and press Add Microsoft account'], btn: ['Open Azure', 'https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade'], go: 'accounts' },
+    { ok: s.msLogin || s.custom, need: true, title: 'Play Minecraft', why: 'Sign in with the Microsoft account that owns Minecraft: Play then starts the game from this app.',
+      steps: ['Accounts → Add Microsoft account', 'Enter the code in the browser and sign in'], go: 'accounts', goLabel: 'Sign in' },
     { ok: s.playit, title: 'Stable server address + Bedrock/voice chat (optional)', why: 'Link a free playit.gg account. Without it servers use bore.pub (Java only).', steps: ['Press Link, approve in the browser'], go: 'accounts', goLabel: 'Link playit.gg' },
     { ok: s.curseforge, title: 'CurseForge mods (optional)', why: 'Free API key from CurseForge.', steps: ['Create a key at console.curseforge.com', 'Paste it in Mod sites'], btn: ['Get a key', 'https://console.curseforge.com/'], go: 'sites' },
     { ok: s.nexus, title: 'Nexus Mods downloads (optional)', why: 'Your personal Nexus API key.', steps: ['Nexus → Account → API access → copy key', 'Paste it in Mod sites'], btn: ['Open Nexus', 'https://www.nexusmods.com/users/myaccount?tab=api'], go: 'sites' },
@@ -2072,18 +2051,7 @@ async function showSetup() {
       ${i.ok ? '' : `<ol>${i.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>`}</div>
     ${i.ok ? '' : `<div class="sbtns">${i.btn ? `<button type="button" class="primary" data-href="${esc(i.btn[1])}">${esc(i.btn[0])}</button>` : ''}${i.run ? `<button type="button" class="primary" data-run="${i.run[1]}">${esc(i.run[0])}</button>` : ''}${i.go ? `<button type="button" data-go="${i.go}">${esc(i.goLabel || 'Go there')}</button>` : ''}</div>`}</div>`).join('')
 }
-$('#setupList').onclick = e => { const g = e.target.closest('[data-go]')?.dataset.go; if (g) setSection(g), g === 'accounts' && (showPlayit(), showSteam()); if (e.target.closest('[data-run=prism]')) getPrism(e.target.closest('button')) }
-// Downloads + sets up Prism Launcher, then Play uses it. Also on the button in Settings → Accounts.
-async function getPrism(b) {
-  const label = b.textContent; b.disabled = true; b.textContent = 'Downloading Prism Launcher…'
-  const r = await run(() => api.setupPrism())
-  b.disabled = false; b.textContent = label
-  if (!r) return
-  toast(`Prism Launcher ${r.version} is ready. Play now uses it; add your Microsoft account in Prism when it opens the first time.`)
-  const f = $('#settingsForm'); if (f) f.elements.launcher.value = 'prism', f.elements.prismPath.value = r.exe
-  showSetup()
-}
-$('#getPrism').onclick = e => getPrism(e.currentTarget)
+$('#setupList').onclick = e => { const g = e.target.closest('[data-go]')?.dataset.go; if (g) setSection(g), g === 'accounts' && (showPlayit(), showSteam()) }
 $('#setupRecheck').onclick = showSetup
 $('#startSetup').onclick = () => openSettings('setup')
 
@@ -2124,7 +2092,7 @@ api.getSettings().then(s => {
   if (!('accent' in s) && s.theme === 'dark') look.theme = 'midnight' // old default -> new darker default
   applyLook(look); remembering = s.rememberLast !== false; profileOrder = s.profileOrder || []
 }).finally(() => refresh(undefined, firstList).then(() => { document.body.dataset.ready = '1' // first screen is up (npm run test:ui waits for it)
-   if (!$('#settingsDlg').open) api.setupStatus().then(s => { setupLeft = s.minecraftLauncher || s.msLogin || s.launcherFound ? 0 : 1; render() }).catch(() => {}) }))
+   if (!$('#settingsDlg').open) api.setupStatus().then(s => { setupLeft = s.msLogin || s.custom ? 0 : 1; render() }).catch(() => {}) }))
 
 // ---- Bulk actions, orphans, crash helper, download queue ----
 async function bulkAction(kind) {
