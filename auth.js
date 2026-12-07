@@ -8,6 +8,13 @@ const XERR = {
   2148916238: 'Child account: an adult must add it to a Microsoft family first.',
 }
 
+// Common Azure app setup mistakes, in plain words (Microsoft's own text is long and has trace ids).
+const AADERR = {
+  700016: "That client ID isn't right: copy the Application (client) ID from your app in portal.azure.com.",
+  700038: "That client ID isn't right: copy the Application (client) ID from your app in portal.azure.com.",
+  7000218: 'Turn on "Allow public client flows" in portal.azure.com: your app, Authentication, then Save.',
+  9002331: 'The Azure app must be for "Personal Microsoft accounts only" (portal.azure.com: your app, Authentication / Supported account types).',
+}
 async function call(url, body, form) {
   const r = await fetch(url, {
     method: 'POST',
@@ -16,7 +23,9 @@ async function call(url, body, form) {
   })
   const data = await r.json().catch(() => ({}))
   if (!r.ok) {
-    const e = new Error(XERR[data.XErr] || data.error_description?.split('\r\n')[0] || data.errorMessage || `Login failed (HTTP ${r.status})`)
+    const aad = (data.error_description || '').match(/AADSTS(\d+)/)?.[1]
+    const e = new Error(XERR[data.XErr] || AADERR[aad] || (/Invalid app registration/i.test(data.errorMessage || '') && 'Mojang has not approved this client ID for Minecraft yet. Wait for their email, then try again.')
+      || data.error_description?.split('\r\n')[0].replace(/ Trace ID:.*/, '') || data.errorMessage || `Login failed (HTTP ${r.status})`)
     e.code = data.error; throw e
   }
   return data

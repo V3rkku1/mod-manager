@@ -16,7 +16,9 @@ const toast = (msg, err, action) => {
   t.className = 'toast' + (err ? ' err' : '')
   t.innerHTML = ic(err ? 'alert' : 'check') + `<span>${esc(msg)}</span>`
   if (action) { const b = document.createElement('button'); b.textContent = action.label; b.onclick = () => { t.remove(); action.fn() }; t.append(b) }
-  $('#toasts').append(t); setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 200) }, err ? 8000 : action ? 7000 : 3500)
+  // A popover, re-shown on each toast: the top layer puts it above an open dialog (errors in Settings were hidden behind it).
+  const box = $('#toasts'); box.append(t); try { box.hidePopover(); box.showPopover() } catch {}
+  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 200) }, err ? 8000 : action ? 7000 : 3500)
 }
 const run = async fn => {
   try { return await fn() } catch (e) { const m = e.message.replace(/^Error invoking remote method '\w+': (Error: )?/, ''); m === 'Stopped' ? toast('Cancelled') : toast(m, true) }
