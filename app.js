@@ -583,6 +583,7 @@ $('#rail').onclick = e => {
   const b = e.target.closest('button'); if (!b) return
   $('#tip').hidden = true; tipOff = b.dataset.tip
   if (b.id === 'add') return openNew()
+  if ($('#settingsDlg').open) { $('#settingsDlg').close(); if (b.id === 'settings') return } // any rail button leaves Settings; its own button toggles it
   if (b.id === 'friendsBtn') return closeFivem(), friendsOpen() ? closeFriends() : openFriends()
   if (b.dataset.srv) { const [k, id] = b.dataset.srv.split(':'); return SERVER_KINDS.find(x => x.id === k)?.open(id) }
   closeFriends(); closeFivem()
@@ -1044,7 +1045,7 @@ async function openSettings(section = 'general') {
   el.theme.value = look.theme; el.density.value = look.density; el.scale.value = look.scale; el.motion.checked = look.motion; el.descs.checked = look.descs
   el.accent.value = look.accent; $('#accentPick').value = look.accent; $('#scaleOut').textContent = look.scale + '%'
   $('#login').hidden = true; showAccounts(); showPlayit(); showSteam(); showGithub(); setDirty = setSaved = false
-  setSection(section); $('#settingsDlg').showModal(); if (section === 'setup') showSetup()
+  setSection(section); $('#settingsDlg').show(); if (section === 'setup') showSetup() // a page over the content, not a pop-up: the rail stays usable
 }
 // Settings > App > Disk space: what uses space across all profiles, with cleanup buttons.
 async function showDiskAll() {
@@ -1079,6 +1080,8 @@ $('#settingsForm').addEventListener('input', e => {
   if (e.target.id === 'accentPick') $('#settingsForm').elements.accent.forEach(r => r.checked = false)
   if (e.target.closest('[data-sec=appearance]')) { const l = lookFrom($('#settingsForm')); $('#scaleOut').textContent = l.scale + '%'; applyLook(l) }
 })
+// Not modal any more, so Esc is ours to handle (a dialog opened on top handles its own Esc first).
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#settingsDlg').open && !document.querySelector('dialog[open]:modal')) $('#settingsDlg').close() })
 $('#settingsDlg').addEventListener('close', async () => { await saveSettingsNow(); applyLook(look); if (setSaved) toast('Settings saved') })
 $('#settingsForm').onsubmit = e => { e.preventDefault(); saveSettingsNow() } // Enter in a text field
 async function saveSettingsNow() {
@@ -1763,10 +1766,12 @@ async function skLoad(src) {
   skUndo = []; skPreview()
 }
 async function openSkinEditor(uuid, url, variant) {
-  skUuid = uuid || null; $('#skUse').hidden = !skUuid; $('#skVar').value = variant || 'classic'
+  skUuid = uuid || null; $('#skUse').hidden = !skUuid; $('#skWear').hidden = !!skUuid; $('#skVar').value = variant || 'classic'
   skCx.clearRect(0, 0, 64, 64); skUndo = []; sk3dBuild(); skPreview()
   $('#skinEdDlg').showModal()
   if (url) { const d = await run(() => api.skinPng(url)); if (d) await skLoad(d) }
+  // Playing with Prism / MultiMC: their signed-in player's skin, by name.
+  else if (!uuid) { const n = await api.launcherPlayer().catch(() => null); if (n) $('#skName').value = n, $('#skFetch').click() }
 }
 const skAt = e => { const r = skCv.getBoundingClientRect(); return [Math.floor((e.clientX - r.left) / r.width * 64), Math.floor((e.clientY - r.top) / r.height * 64)] }
 const hex = (r, g, b) => '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('')

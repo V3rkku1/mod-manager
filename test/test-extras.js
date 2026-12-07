@@ -117,6 +117,11 @@ const Core = require('../core'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ex
   // Skin editor: only Minecraft's texture server is fetched; its PNG is checked before anything is sent.
   await assert.rejects(core.skinPng('https://example.com/x.png'), /Not a Minecraft skin/)
   await assert.rejects(core.skinByName('bad name!'), /Not a Minecraft name/)
+  // Prism player name for the skin editor: from a portable Prism's accounts.json (name only).
+  const pz = path.join(tmp, 'prism'); fs.mkdirSync(pz); fs.writeFileSync(path.join(pz, 'prismlauncher'), ''); fs.writeFileSync(path.join(pz, 'portable.txt'), '')
+  fs.writeFileSync(path.join(pz, 'accounts.json'), JSON.stringify({ formatVersion: 3, accounts: [{ profile: { name: 'Alex' } }, { active: true, profile: { name: 'Steve' } }] }))
+  await core.setSettings({ launcher: 'prism', prismPath: path.join(pz, 'prismlauncher') }); assert.equal(await core.launcherPlayer(), 'Steve')
+  await core.setSettings({ launcher: 'official' }); assert.equal(await core.launcherPlayer(), null)
   await assert.rejects(core.skinSet('u', { png: Buffer.from('not a png').toString('base64') }, 'classic'), /64×64/)
   console.log('extras ok')
 })().catch(e => { console.error(e); process.exit(1) })

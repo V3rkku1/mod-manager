@@ -2825,6 +2825,14 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const r = await fetch(url); if (!r.ok) throw new Error(`Could not load the skin (HTTP ${r.status})`)
       return 'data:image/png;base64,' + Buffer.from(await r.arrayBuffer()).toString('base64')
     },
+    // Player name of the account signed in to Prism Launcher / MultiMC (their accounts.json), so the skin editor can load that skin.
+    // Only the name is read, never a token.
+    launcherPlayer: () => {
+      const s = settings(), pr = ['prism', 'multimc'].includes(s.launcher) && findLauncher(s.launcher, s.prismPath)
+      const list = pr && readJson(path.join(pr.data, 'accounts.json'))?.accounts
+      if (!Array.isArray(list)) return null
+      return (list.find(a => a.active) || list[0])?.profile?.name || null
+    },
     // Any player's skin by name (Mojang's public profile API), for the skin editor.
     skinByName: async name => {
       if (!/^\w{1,16}$/.test(String(name))) throw new Error('Not a Minecraft name')

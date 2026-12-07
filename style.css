@@ -966,3 +966,6 @@ form:not(:has([name=type][value=server]:checked)) .srvpick, form:has([name=type]
 .sktools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .sktools button.on { background: var(--accent); color: #fff; }
 #skColor { width: 44px; height: 32px; padding: 0; border: 0; background: none; }
 @media (max-width: 760px) { .sked { grid-template-columns: 1fr; } }
+
+/* Settings is a page over the content (rail and title bar stay), not a pop-up */
+#settingsDlg[open] { position: fixed; inset: 32px 0 0 72px; width: auto; height: auto; max-width: none; max-height: none; margin: 0; border-radius: 0; box-shadow: none; z-index: 30; animation: none; }
