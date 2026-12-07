@@ -1,20 +1,23 @@
-## What's new in 0.38.0
+## What's new in 0.39.0
+
+**Faster and smoother**
+- Switching profiles and tabs is about 4× faster (no page-wide fade any more).
+- Long mod lists scroll smoother: only the first screenful animates in.
+- Dialogs open without blurring the whole window.
+
+**Settings save themselves**
+- Settings save as you change them: close with Esc or X any time, nothing is lost.
+- Server → Settings → World settings save the same way.
+
+**New update button**
+- One button at the top shows the update: available, downloading (with %), ready to restart, or failed.
+- Click it for the version, what's new, a progress bar and Restart now / Later. A failed download shows the error with Try again instead of getting stuck.
+
+**Nebula theme**
+- New theme in Settings → Appearance: purple side panels, dark navy content, rounded glowing cards. Midnight stays the default.
 
 **World sync**
-- Starting the server always waits for the newest world first.
-- "Nobody is hosting" while a friend hosts: the Sync tab now shows who hosts even before Syncthing has passed it on, and Start / Download latest tell you to join them instead.
-- After you stop, you get "<friend> has your newest world"; your friend gets "<you>'s newest world is here. You can host now."
-- Downloading a newer world is faster: unchanged files are no longer copied.
-- The console no longer repeats "Getting the newest world… N%" every 2 seconds, and waiting for a friend's world shows the time left.
+- Download latest (and starting the server) shows a progress bar: looking for friends, getting the world with %, backing up, copying.
 
-**Shared groups**
-- Play no longer runs two group syncs in a row. The Play button shows "Syncing group 3/12" with progress, and tells you when the sync fails or a mod couldn't install.
-
-**Hosting**
-- Press "Get public address" once: every later start and restart gets it automatically (Minecraft and FiveM).
-- UPnP finds more routers (all network adapters, IGD v1 and v2). "No router answered" now mentions VPN, firewall and second routers.
-- Choosing Router/UPnP no longer looks unsaved while an install or sync runs.
-- Server uses G1 GC with a fixed heap size; the console shows how long file preparation took.
-- playit: the agent's rate-limited ping errors are hidden (the tunnel was unaffected).
-
-Everyone in the group should update.
+**Marketplace**
+- A mod from another Minecraft version (after switching the profile's version, or from a friend's share code or group) now installs and updates the build made for your version, or says there is none.
