@@ -2812,10 +2812,16 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     skinSet: async (uuid, file, variant) => {
       variant = variant === 'slim' ? 'slim' : 'classic'
       if (!file) { const cur = await skinApi(String(uuid)); if (!cur.skin) throw new Error('Pick a skin file first'); return skinApi(String(uuid), 'POST', '/skins', { variant, url: cur.skin }) }
-      const d = fs.readFileSync(String(file))
+      const d = file?.png ? Buffer.from(String(file.png), 'base64') : fs.readFileSync(String(file)) // { png: base64 } from the skin editor
       if (d.length > 1e6 || d.readUInt32BE(0) !== 0x89504e47 || d.readUInt32BE(16) !== 64 || ![32, 64].includes(d.readUInt32BE(20))) throw new Error('A skin is a 64×64 (or 64×32) PNG file')
       const fd = new FormData(); fd.append('variant', variant); fd.append('file', new Blob([d], { type: 'image/png' }), 'skin.png')
       return skinApi(String(uuid), 'POST', '/skins', fd)
+    },
+    // The account's current skin as a data URL, for the skin editor (a canvas can't read pixels of an image from another site).
+    skinPng: async url => {
+      if (!/^https:\/\/textures\.minecraft\.net\/texture\/[0-9a-f]+$/.test(String(url))) throw new Error('Not a Minecraft skin')
+      const r = await fetch(url); if (!r.ok) throw new Error(`Could not load the skin (HTTP ${r.status})`)
+      return 'data:image/png;base64,' + Buffer.from(await r.arrayBuffer()).toString('base64')
     },
     skinReset: uuid => skinApi(String(uuid), 'DELETE', '/skins/active'),
     capeSet: (uuid, id) => id ? skinApi(String(uuid), 'PUT', '/capes/active', { capeId: String(id) }) : skinApi(String(uuid), 'DELETE', '/capes/active'),

@@ -114,5 +114,8 @@ const Core = require('../core'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ex
   const sdir = core.serverDir(p.id)
   fs.writeFileSync(path.join(sdir, 'mm-players.json'), JSON.stringify({ Steve: { first: 1, last: 2, secs: 3600, joins: 2 } }))
   assert.equal(core.serverPlayers(p.id).history.Steve.secs, 3600)
+  // Skin editor: only Minecraft's texture server is fetched; its PNG is checked before anything is sent.
+  await assert.rejects(core.skinPng('https://example.com/x.png'), /Not a Minecraft skin/)
+  await assert.rejects(core.skinSet('u', { png: Buffer.from('not a png').toString('base64') }, 'classic'), /64×64/)
   console.log('extras ok')
 })().catch(e => { console.error(e); process.exit(1) })

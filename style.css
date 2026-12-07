@@ -951,3 +951,15 @@ form:not(:has([name=type][value=server]:checked)) .srvpick, form:has([name=type]
 [data-theme=nebula] dialog, [data-theme=nebula] #updPop { background: #2a2c5a; }
 [data-theme=nebula] .tag { border-radius: 6px; }
 .t-nebula i { background: #23254a; --r: linear-gradient(180deg, #5b43a8, #8562cc); --c: #3a3c70; }
+
+/* Skin editor */
+#skinEdDlg { width: 820px; }
+.sked { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 18px; align-items: start; }
+.skgrid { position: relative; aspect-ratio: 1; border-radius: 8px; overflow: hidden; background: repeating-conic-gradient(#0002 0 25%, #fff1 0 50%) 0 0 / 16px 16px; }
+#skCv, #skGuide { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#skCv { image-rendering: pixelated; cursor: crosshair; touch-action: none; }
+.skside { display: grid; gap: 10px; }
+#skPrev { width: 96px; height: 192px; justify-self: center; image-rendering: pixelated; background: var(--input); border-radius: 8px; padding: 8px; box-sizing: content-box; }
+.sktools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .sktools button.on { background: var(--accent); color: #fff; }
+#skColor { width: 44px; height: 32px; padding: 0; border: 0; background: none; }
+@media (max-width: 760px) { .sked { grid-template-columns: 1fr; } }

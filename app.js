@@ -1696,6 +1696,86 @@ $('#accts').onclick = async e => {
   showAccounts()
 }
 // Skin & cape of one account (changes it on Minecraft's side, for every launcher).
+// Skin editor: paint the 64×64 skin texture (pencil, eraser, picker, fill, undo) with a front-view preview.
+// Plain <canvas>; no paint library. Save PNG works without an account; Use as my skin needs a Microsoft account.
+const skCv = $('#skCv'), skCx = skCv.getContext('2d', { willReadFrequently: true })
+let skTool = 'pen', skUndo = [], skDown = false, skUuid = null
+// Front faces: [texture x, y, w, h, preview x, y]; the outer layer is drawn over the base. Slim arms are 3 wide.
+const skFront = slim => { const a = slim ? 3 : 4; return [[8, 8, 8, 8, 4, 0], [20, 20, 8, 12, 4, 8], [44, 20, a, 12, 4 - a, 8], [36, 52, a, 12, 12, 8], [4, 20, 4, 12, 4, 20], [20, 52, 4, 12, 8, 20],
+  [40, 8, 8, 8, 4, 0], [20, 36, 8, 12, 4, 8], [44, 36, a, 12, 4 - a, 8], [52, 52, a, 12, 12, 8], [4, 36, 4, 12, 4, 20], [4, 52, 4, 12, 8, 20]] }
+function skPreview() {
+  const c = $('#skPrev').getContext('2d'); c.clearRect(0, 0, 16, 32)
+  for (const [x, y, w, h, px, py] of skFront($('#skVar').value === 'slim')) c.drawImage(skCv, x, y, w, h, px, py, w, h)
+}
+const skSnap = () => { skUndo.push(skCx.getImageData(0, 0, 64, 64)); if (skUndo.length > 50) skUndo.shift() }
+async function skLoad(src) {
+  const img = new Image(); img.src = src; await img.decode()
+  skCx.clearRect(0, 0, 64, 64); skCx.drawImage(img, 0, 0)
+  // Old 64×32 skins: the left arm and leg reuse the right ones.
+  if (img.height === 32) skCx.drawImage(skCv, 40, 16, 16, 16, 32, 48, 16, 16), skCx.drawImage(skCv, 0, 16, 16, 16, 16, 48, 16, 16)
+  skUndo = []; skPreview()
+}
+async function openSkinEditor(uuid, url, variant) {
+  skUuid = uuid || null; $('#skUse').hidden = !skUuid; $('#skVar').value = variant || 'classic'
+  skCx.clearRect(0, 0, 64, 64); skUndo = []; skPreview()
+  $('#skinEdDlg').showModal()
+  if (url) { const d = await run(() => api.skinPng(url)); if (d) await skLoad(d) }
+}
+const skAt = e => { const r = skCv.getBoundingClientRect(); return [Math.floor((e.clientX - r.left) / r.width * 64), Math.floor((e.clientY - r.top) / r.height * 64)] }
+const hex = (r, g, b) => '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('')
+// Every face of every body part in the texture ([x, y, w, h]): fill stays inside the face you click.
+// Boxes [u, v, width, height, depth]: head, hat, body, jacket, arms + sleeves, legs + pants (right then left).
+const SK_FACES = [[0, 0, 8, 8, 8], [32, 0, 8, 8, 8], [16, 16, 8, 12, 4], [16, 32, 8, 12, 4], [40, 16, 4, 12, 4], [40, 32, 4, 12, 4], [32, 48, 4, 12, 4], [48, 48, 4, 12, 4],
+  [0, 16, 4, 12, 4], [0, 32, 4, 12, 4], [16, 48, 4, 12, 4], [0, 48, 4, 12, 4]].flatMap(([u, v, w, h, d]) =>
+  [[u + d, v, w, d], [u + d + w, v, w, d], [u, v + d, d, h], [u + d, v + d, w, h], [u + d + w, v + d, d, h], [u + 2 * d + w, v + d, w, h]])
+// Faint outline of every face behind the drawing (fronts a bit stronger), so an empty sheet shows where each part goes.
+{ const g = $('#skGuide').getContext('2d'); g.lineWidth = 2
+  SK_FACES.forEach(([x, y, w, h], i) => { g.strokeStyle = i % 6 === 3 ? '#ffffff55' : '#ffffff22'; g.strokeRect(x * 8 + 1, y * 8 + 1, w * 8 - 2, h * 8 - 2) }) }
+function skFill(x, y) {
+  const [fx, fy, fw, fh] = SK_FACES.find(([fx, fy, fw, fh]) => x >= fx && y >= fy && x < fx + fw && y < fy + fh) || [0, 0, 64, 64]
+  const d = skCx.getImageData(0, 0, 64, 64), p = d.data, at = (x, y) => (y * 64 + x) * 4, from = p.slice(at(x, y), at(x, y) + 4).join()
+  const c = $('#skColor').value, to = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)).concat(255)
+  if (from === to.join()) return
+  for (const stack = [[x, y]]; stack.length;) {
+    const [i, j] = stack.pop(); if (i < fx || j < fy || i >= fx + fw || j >= fy + fh || p.slice(at(i, j), at(i, j) + 4).join() !== from) continue
+    p.set(to, at(i, j)); stack.push([i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1])
+  }
+  skCx.putImageData(d, 0, 0)
+}
+function skPaint(e) {
+  const [x, y] = skAt(e); if (x < 0 || y < 0 || x > 63 || y > 63) return
+  if (skTool === 'pick') { const [r, g, b, a] = skCx.getImageData(x, y, 1, 1).data; if (a) $('#skColor').value = hex(r, g, b); return }
+  if (skTool === 'fill') skFill(x, y)
+  else if (skTool === 'erase') skCx.clearRect(x, y, 1, 1)
+  else skCx.fillStyle = $('#skColor').value, skCx.fillRect(x, y, 1, 1)
+  skPreview()
+}
+skCv.onpointerdown = e => { skDown = true; skCv.setPointerCapture(e.pointerId); if (skTool !== 'pick') skSnap(); skPaint(e) }
+skCv.onpointermove = e => { if (skDown && (skTool === 'pen' || skTool === 'erase')) skPaint(e) }
+skCv.onpointerup = () => skDown = false
+const skUndoNow = () => { const d = skUndo.pop(); if (d) skCx.putImageData(d, 0, 0), skPreview() }
+$('#skinEdDlg').onclick = async e => {
+  const t = e.target.closest('button'); if (!t) return
+  if (t.dataset.skt) { skTool = t.dataset.skt; document.querySelectorAll('[data-skt]').forEach(b => b.classList.toggle('on', b === t)) }
+  if (t.id === 'skUndo') skUndoNow()
+  if (t.id === 'skOpen') $('#skFile').click()
+  if (t.id === 'skSave') { const a = document.createElement('a'); a.href = skCv.toDataURL('image/png'); a.download = 'skin.png'; a.click() }
+  if (t.id === 'skUse') {
+    t.disabled = true
+    const s = await run(() => api.skinSet(skUuid, { png: skCv.toDataURL('image/png').split(',')[1] }, $('#skVar').value)); t.disabled = false
+    if (s) toast('Skin changed'), showAccounts(), $('#skinDlg').open && drawSkin(s)
+  }
+}
+$('#skinEdDlg').onchange = e => {
+  if (e.target.id === 'skVar') skPreview()
+  const f = e.target.id === 'skFile' && e.target.files[0]; if (!f) return
+  const r = new FileReader(); r.onload = () => { skSnap(); skLoad(r.result).catch(() => toast('Not an image', true)) }; r.readAsDataURL(f); e.target.value = ''
+}
+$('#skinEdDlg').addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z') return e.preventDefault(), skUndoNow()
+  const k = { b: 'pen', e: 'erase', i: 'pick', g: 'fill' }[e.key.toLowerCase()]
+  if (k && e.target.tagName !== 'INPUT' && e.target.tagName !== 'SELECT') $(`[data-skt="${k}"]`).click()
+})
 let skinFor
 async function openSkin(uuid, name) {
   skinFor = uuid; $('#skinTitle').textContent = `${name}: skin & cape`; $('#skinBody').innerHTML = '<div class="skel"></div>'; $('#skinDlg').showModal()
@@ -1705,7 +1785,7 @@ function drawSkin(s) {
   if (!s) return $('#skinDlg').close()
   $('#skinBody').innerHTML = `<div class="skinrow">${s.skin ? `<img class="skin" src="${esc(s.skin)}" alt="Skin">` : '<div class="skin"></div>'}
     <div><label>MODEL<select id="skinVar"><option value="classic">Classic (wide arms)</option><option value="slim" ${s.variant === 'slim' ? 'selected' : ''}>Slim (thin arms)</option></select></label>
-      <div class="row"><button type="button" class="primary" id="skinPick">${ic('download')} Upload skin (PNG)</button><input type="file" id="skinFile" accept="image/png" hidden><button type="button" id="skinReset">Reset</button></div></div></div>
+      <div class="row"><button type="button" class="primary" id="skinPick">${ic('download')} Upload skin (PNG)</button><button type="button" id="skinEdit">${ic('pencil')} Edit</button><input type="file" id="skinFile" accept="image/png" hidden><button type="button" id="skinReset">Reset</button></div></div></div>
     <h4>CAPE</h4><div class="capes"><button type="button" data-cape="" class="${s.capes.some(c => c.active) ? '' : 'on'}">None</button>${s.capes.map(c => `<button type="button" data-cape="${esc(c.id)}" class="${c.active ? 'on' : ''}"><img src="${esc(c.url)}" alt="">${esc(c.name)}</button>`).join('')}</div>
     ${s.capes.length ? '' : '<p class="muted small">This account has no capes.</p>'}`
 }
@@ -1715,6 +1795,7 @@ $('#skinBody').onchange = async e => {
 }
 $('#skinBody').onclick = async e => {
   if (e.target.closest('#skinPick')) return $('#skinFile').click()
+  if (e.target.closest('#skinEdit')) return openSkinEditor(skinFor, $('#skinBody img.skin')?.src, $('#skinVar').value)
   const c = e.target.closest('[data-cape]')
   if (c || e.target.id === 'skinReset') { if (!c && !confirm('Go back to the default skin?')) return; const s = await run(() => c ? api.capeSet(skinFor, c.dataset.cape) : api.skinReset(skinFor)); if (s) drawSkin(s), toast(c ? 'Cape changed' : 'Skin reset') }
 }
@@ -1726,6 +1807,7 @@ $('#addAcct').onclick = () => run(async () => {
   api.openExternal(c.url)
   try { const a = await api.loginFinish(); toast(`Signed in as ${a.name}`); showAccounts() } finally { $('#login').hidden = true }
 })
+$('#skEdOpen').onclick = async () => { const a = (await api.accounts().catch(() => [])).find(a => a.active); openSkinEditor(a?.uuid, a?.skin) }
 $('[data-copy-login]').onclick = () => navigator.clipboard.writeText($('#loginCode').value).then(() => toast('Code copied'))
 
 // Minecraft versions (+ snapshots)
