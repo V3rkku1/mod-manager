@@ -959,7 +959,10 @@ form:not(:has([name=type][value=server]:checked)) .srvpick, form:has([name=type]
 #skCv, #skGuide { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 #skCv { image-rendering: pixelated; cursor: crosshair; touch-action: none; }
 .skside { display: grid; gap: 10px; }
-#skPrev { width: 96px; height: 192px; justify-self: center; image-rendering: pixelated; background: var(--input); border-radius: 8px; padding: 8px; box-sizing: content-box; }
+#sk3d { --skin: none; height: 230px; perspective: 700px; display: grid; place-items: center; background: var(--input); border-radius: 8px; cursor: grab; touch-action: none; user-select: none; }
+#sk3d .skmodel { position: relative; width: 112px; height: 224px; transform-style: preserve-3d; }
+#sk3d .skbox { position: absolute; transform-style: preserve-3d; }
+#sk3d .skbox i { position: absolute; background-image: var(--skin); background-size: 448px 448px; image-rendering: pixelated; }
 .sktools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .sktools button.on { background: var(--accent); color: #fff; }
 #skColor { width: 44px; height: 32px; padding: 0; border: 0; background: none; }
 @media (max-width: 760px) { .sked { grid-template-columns: 1fr; } }

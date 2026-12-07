@@ -2823,6 +2823,17 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const r = await fetch(url); if (!r.ok) throw new Error(`Could not load the skin (HTTP ${r.status})`)
       return 'data:image/png;base64,' + Buffer.from(await r.arrayBuffer()).toString('base64')
     },
+    // Any player's skin by name (Mojang's public profile API), for the skin editor.
+    skinByName: async name => {
+      if (!/^\w{1,16}$/.test(String(name))) throw new Error('Not a Minecraft name')
+      const p = await fetch(`https://api.mojang.com/users/profiles/minecraft/${name}`)
+      if (p.status === 404 || p.status === 204) throw new Error(`No player called ${name}`)
+      if (!p.ok) throw new Error(`Could not look up ${name} (HTTP ${p.status})`)
+      const { id } = await p.json(), prof = await (await fetch(`https://sessionserver.mojang.com/session/minecraft/profile/${id}`)).json()
+      const tex = JSON.parse(Buffer.from(prof.properties?.find(x => x.name === 'textures')?.value || '', 'base64').toString() || '{}').textures?.SKIN
+      if (!tex?.url) throw new Error(`${name} uses the default skin`)
+      return { png: await M.skinPng(tex.url.replace(/^http:/, 'https:')), variant: tex.metadata?.model === 'slim' ? 'slim' : 'classic' }
+    },
     skinReset: uuid => skinApi(String(uuid), 'DELETE', '/skins/active'),
     capeSet: (uuid, id) => id ? skinApi(String(uuid), 'PUT', '/capes/active', { capeId: String(id) }) : skinApi(String(uuid), 'DELETE', '/capes/active'),
     removeAccount: uuid => (writeAccounts(readAccounts().filter(a => a.uuid !== uuid)), true),

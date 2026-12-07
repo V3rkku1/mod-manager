@@ -381,7 +381,7 @@
   <div class="sked">
     <div class="skgrid"><canvas id="skGuide" width="512" height="512"></canvas><canvas id="skCv" width="64" height="64"></canvas></div>
     <div class="skside">
-      <canvas id="skPrev" width="16" height="32" title="Front view"></canvas>
+      <div id="sk3d" title="Drag to turn"><div class="skmodel"></div></div>
       <div class="sktools">
         <button type="button" data-skt="pen" class="on" title="Pencil (B)">Pencil</button><button type="button" data-skt="erase" title="Eraser (E)">Eraser</button>
         <button type="button" data-skt="pick" title="Pick a color (I)">Picker</button><button type="button" data-skt="fill" title="Fill (G)">Fill</button>
@@ -389,8 +389,10 @@
       <label class="row"><input type="color" id="skColor" value="#3c8527"> <span class="muted small">Color</span></label>
       <label>MODEL<select id="skVar"><option value="classic">Classic (wide arms)</option><option value="slim">Slim (thin arms)</option></select></label>
       <div class="row"><button type="button" id="skUndo" title="Undo (Ctrl+Z)">Undo</button><button type="button" id="skOpen">Open PNG</button><input type="file" id="skFile" accept="image/png" hidden></div>
-      <div class="row"><button type="button" id="skSave">Save PNG</button><button type="button" class="primary" id="skUse" hidden>Use as my skin</button></div>
-      <p class="muted small">Draw on the flat skin layout: each part's front, sides and back. The outer layer (hat, jacket) sits on the right and bottom half.</p>
+      <div class="row"><button type="button" id="skImgBtn" title="Turn any picture into a skin">From image</button><input type="file" id="skImg" accept="image/*" hidden><button type="button" id="skSave">Save PNG</button></div>
+      <div class="row"><input id="skName" placeholder="Player name" maxlength="16" autocomplete="off"><button type="button" id="skFetch" class="grow0">Get</button></div>
+      <div class="row"><button type="button" class="primary" id="skUse" hidden>Use as my skin</button></div>
+      <p class="muted small">Brighter outlines are the fronts. Drag the model to turn it.</p>
     </div>
   </div></dialog>
 <dialog id="skinDlg"><button type="button" class="icon close" data-close><svg class="i"><use href="#i-x"/></svg></button><h2 id="skinTitle">Skin</h2><div id="skinBody"></div></dialog>

@@ -1700,12 +1700,51 @@ $('#accts').onclick = async e => {
 // Plain <canvas>; no paint library. Save PNG works without an account; Use as my skin needs a Microsoft account.
 const skCv = $('#skCv'), skCx = skCv.getContext('2d', { willReadFrequently: true })
 let skTool = 'pen', skUndo = [], skDown = false, skUuid = null
-// Front faces: [texture x, y, w, h, preview x, y]; the outer layer is drawn over the base. Slim arms are 3 wide.
-const skFront = slim => { const a = slim ? 3 : 4; return [[8, 8, 8, 8, 4, 0], [20, 20, 8, 12, 4, 8], [44, 20, a, 12, 4 - a, 8], [36, 52, a, 12, 12, 8], [4, 20, 4, 12, 4, 20], [20, 52, 4, 12, 8, 20],
-  [40, 8, 8, 8, 4, 0], [20, 36, 8, 12, 4, 8], [44, 36, a, 12, 4 - a, 8], [52, 52, a, 12, 12, 8], [4, 36, 4, 12, 4, 20], [4, 52, 4, 12, 8, 20]] }
-function skPreview() {
-  const c = $('#skPrev').getContext('2d'); c.clearRect(0, 0, 16, 32)
-  for (const [x, y, w, h, px, py] of skFront($('#skVar').value === 'slim')) c.drawImage(skCv, x, y, w, h, px, py, w, h)
+// Body parts as boxes: texture corner u, v; size w × h × d; place x, y on a 16 × 32 front view; o = outer-layer texture corner.
+const skBoxes = slim => { const a = slim ? 3 : 4; return [
+  { u: 0, v: 0, w: 8, h: 8, d: 8, x: 4, y: 0, o: [32, 0], inf: 1.125 }, { u: 16, v: 16, w: 8, h: 12, d: 4, x: 4, y: 8, o: [16, 32] },
+  { u: 40, v: 16, w: a, h: 12, d: 4, x: 4 - a, y: 8, o: [40, 32] }, { u: 32, v: 48, w: a, h: 12, d: 4, x: 12, y: 8, o: [48, 48] },
+  { u: 0, v: 16, w: 4, h: 12, d: 4, x: 4, y: 20, o: [0, 32] }, { u: 16, v: 48, w: 4, h: 12, d: 4, x: 8, y: 20, o: [0, 48] }] }
+const skFaces = (u, v, w, h, d) => ({ top: [u + d, v, w, d], bottom: [u + d + w, v, w, d], right: [u, v + d, d, h], front: [u + d, v + d, w, h], left: [u + d + w, v + d, d, h], back: [u + 2 * d + w, v + d, w, h] })
+// 3D view: CSS 3D boxes whose faces show parts of the texture (no WebGL / three.js). Drag to turn it.
+const SK = 7
+let skRot = [-12, 30]
+function sk3dBuild() {
+  const model = $('#sk3d .skmodel'); model.replaceChildren()
+  for (const b of skBoxes($('#skVar').value === 'slim')) for (const [u, v, inf] of [[b.u, b.v, 1], [...b.o, b.inf || 1.07]]) {
+    const box = document.createElement('div'), { w, h, d } = b, f = skFaces(u, v, w, h, d)
+    box.className = 'skbox'; Object.assign(box.style, { left: b.x * SK + 'px', top: b.y * SK + 'px', width: w * SK + 'px', height: h * SK + 'px', transform: `scale3d(${inf}, ${inf}, ${inf})` })
+    for (const [k, tf, fw, fh, l, t] of [['front', `translateZ(${d * SK / 2}px)`, w, h, 0, 0], ['back', `rotateY(180deg) translateZ(${d * SK / 2}px)`, w, h, 0, 0],
+      ['right', `rotateY(-90deg) translateZ(${w * SK / 2}px)`, d, h, (w - d) / 2, 0], ['left', `rotateY(90deg) translateZ(${w * SK / 2}px)`, d, h, (w - d) / 2, 0],
+      ['top', `rotateX(90deg) translateZ(${h * SK / 2}px)`, w, d, 0, (h - d) / 2], ['bottom', `rotateX(-90deg) translateZ(${h * SK / 2}px)`, w, d, 0, (h - d) / 2]]) {
+      const el = document.createElement('i'), [tx, ty] = f[k]
+      Object.assign(el.style, { width: fw * SK + 'px', height: fh * SK + 'px', left: l * SK + 'px', top: t * SK + 'px', transform: tf, backgroundPosition: `${-tx * SK}px ${-ty * SK}px` })
+      box.append(el)
+    }
+    model.append(box)
+  }
+  skTurn()
+}
+const skTurn = () => $('#sk3d .skmodel').style.transform = `rotateX(${skRot[0]}deg) rotateY(${skRot[1]}deg)`
+function skPreview() { $('#sk3d').style.setProperty('--skin', `url(${skCv.toDataURL()})`) }
+{ let drag = null; const v = $('#sk3d')
+  v.onpointerdown = e => { drag = [e.clientX, e.clientY]; v.setPointerCapture(e.pointerId) }
+  v.onpointermove = e => { if (!drag) return; skRot = [Math.max(-60, Math.min(60, skRot[0] - (e.clientY - drag[1]) / 2)), skRot[1] + (e.clientX - drag[0]) / 2]; drag = [e.clientX, e.clientY]; skTurn() }
+  v.onpointerup = () => drag = null }
+// Picture to skin: fitted onto the 16 × 32 front view; sides, top, bottom and back take the front's edge pixels; outer layer cleared.
+async function skFromImage(src) {
+  const img = new Image(); img.src = src; await img.decode()
+  const t = document.createElement('canvas'), c = t.getContext('2d'); t.width = 16; t.height = 32
+  const k = Math.max(16 / img.width, 32 / img.height), w = img.width * k, h = img.height * k; c.drawImage(img, (16 - w) / 2, (32 - h) / 2, w, h)
+  skSnap(); skCx.clearRect(0, 0, 64, 64)
+  for (const b of skBoxes($('#skVar').value === 'slim')) {
+    const f = skFaces(b.u, b.v, b.w, b.h, b.d), [fx, fy] = f.front
+    skCx.drawImage(t, b.x, b.y, b.w, b.h, fx, fy, b.w, b.h)
+    skCx.drawImage(skCv, fx, fy, b.w, b.h, ...f.back)
+    skCx.drawImage(skCv, fx, fy, 1, b.h, ...f.right); skCx.drawImage(skCv, fx + b.w - 1, fy, 1, b.h, ...f.left)
+    skCx.drawImage(skCv, fx, fy, b.w, 1, ...f.top); skCx.drawImage(skCv, fx, fy + b.h - 1, b.w, 1, ...f.bottom)
+  }
+  skPreview()
 }
 const skSnap = () => { skUndo.push(skCx.getImageData(0, 0, 64, 64)); if (skUndo.length > 50) skUndo.shift() }
 async function skLoad(src) {
@@ -1717,7 +1756,7 @@ async function skLoad(src) {
 }
 async function openSkinEditor(uuid, url, variant) {
   skUuid = uuid || null; $('#skUse').hidden = !skUuid; $('#skVar').value = variant || 'classic'
-  skCx.clearRect(0, 0, 64, 64); skUndo = []; skPreview()
+  skCx.clearRect(0, 0, 64, 64); skUndo = []; sk3dBuild(); skPreview()
   $('#skinEdDlg').showModal()
   if (url) { const d = await run(() => api.skinPng(url)); if (d) await skLoad(d) }
 }
@@ -1759,6 +1798,10 @@ $('#skinEdDlg').onclick = async e => {
   if (t.dataset.skt) { skTool = t.dataset.skt; document.querySelectorAll('[data-skt]').forEach(b => b.classList.toggle('on', b === t)) }
   if (t.id === 'skUndo') skUndoNow()
   if (t.id === 'skOpen') $('#skFile').click()
+  if (t.id === 'skImgBtn') $('#skImg').click()
+  if (t.id === 'skFetch') { const n = $('#skName').value.trim(); if (!n) return $('#skName').focus()
+    t.disabled = true; const r = await run(() => api.skinByName(n)); t.disabled = false
+    if (r) skSnap(), await skLoad(r.png), $('#skVar').value = r.variant, sk3dBuild(), skPreview(), toast(`Loaded ${n}'s skin`) }
   if (t.id === 'skSave') { const a = document.createElement('a'); a.href = skCv.toDataURL('image/png'); a.download = 'skin.png'; a.click() }
   if (t.id === 'skUse') {
     t.disabled = true
@@ -1767,12 +1810,14 @@ $('#skinEdDlg').onclick = async e => {
   }
 }
 $('#skinEdDlg').onchange = e => {
-  if (e.target.id === 'skVar') skPreview()
-  const f = e.target.id === 'skFile' && e.target.files[0]; if (!f) return
-  const r = new FileReader(); r.onload = () => { skSnap(); skLoad(r.result).catch(() => toast('Not an image', true)) }; r.readAsDataURL(f); e.target.value = ''
+  if (e.target.id === 'skVar') sk3dBuild()
+  const f = ['skFile', 'skImg'].includes(e.target.id) && e.target.files[0]; if (!f) return
+  const img = e.target.id === 'skImg', r = new FileReader()
+  r.onload = () => (img ? skFromImage(r.result) : (skSnap(), skLoad(r.result))).catch(() => toast('Not an image', true)); r.readAsDataURL(f); e.target.value = ''
 }
 $('#skinEdDlg').addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key === 'z') return e.preventDefault(), skUndoNow()
+  if (e.key === 'Enter' && e.target.id === 'skName') return e.preventDefault(), $('#skFetch').click()
   const k = { b: 'pen', e: 'erase', i: 'pick', g: 'fill' }[e.key.toLowerCase()]
   if (k && e.target.tagName !== 'INPUT' && e.target.tagName !== 'SELECT') $(`[data-skt="${k}"]`).click()
 })
