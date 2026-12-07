@@ -51,7 +51,8 @@
 </svg>
 
 <div id="titlebar"><svg class="logo"><use href="#i-cube"/></svg>Mod Manager
-  <button id="updBar" class="primary" hidden><svg class="i"><use href="#i-up"/></svg><span></span></button><button id="updNotes" class="linkish" hidden>What's new</button></div>
+  <button id="updBar" popovertarget="updPop" hidden><svg class="i"><use href="#i-up"/></svg><span></span></button></div>
+<div id="updPop" popover></div>
 
 <div id="shell">
   <nav id="rail"></nav>
@@ -214,11 +215,6 @@
   </form>
 </dialog>
 
-<dialog id="notesDlg">
-  <button type="button" class="icon close" data-close><svg class="i"><use href="#i-x"/></svg></button>
-  <h2 id="notesTitle">What's new</h2>
-  <div id="notesText"></div>
-</dialog>
 
 <dialog id="settingsDlg">
   <form id="settingsForm">
@@ -370,7 +366,6 @@
         </div>
       </section>
       </div>
-      <div class="savebar" hidden><span>You have unsaved changes</span><button type="button" class="linkish" id="setReset">Reset</button><button class="primary">Save changes</button></div>
     </div>
   </form>
 </dialog>

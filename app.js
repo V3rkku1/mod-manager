@@ -96,8 +96,7 @@ const followLink = h => /^[0-9a-f]{32}$/.test(h) ? LINK + 'F' + btoa(String.from
 let selected = new Set()
 let setupLeft = 0, running = new Set(), status = {}, filterCache = {}, chips = new Set(), pages = 1, remembering = true
 
-// Profile / tab switches cross-fade (View Transitions); off with Settings → Animations.
-const fade = fn => document.startViewTransition && document.documentElement.dataset.motion !== 'off' ? document.startViewTransition(fn) : fn()
+// Profile / tab switches render straight away (a page-wide View Transition used to add ~300 ms to each).
 function render() {
   renderRail()
   $('#app').classList.toggle('empty', !cur)
@@ -586,12 +585,12 @@ $('#rail').onclick = e => {
   if (b.dataset.srv) { const [k, id] = b.dataset.srv.split(':'); return SERVER_KINDS.find(x => x.id === k)?.open(id) }
   closeFriends(); closeFivem()
   if (b.id === 'settings') return openSettings(setupLeft ? 'setup' : 'general')
-  cur = profiles.find(p => p.id === b.dataset.id); tab = 'browse'; $('#q').value = ''; chips.clear(); $('#section').value = ''; fade(render)
+  cur = profiles.find(p => p.id === b.dataset.id); tab = 'browse'; $('#q').value = ''; chips.clear(); $('#section').value = ''; render() // no page-wide view transition: it added ~300 ms to every switch
 }
 $('#tabs').onclick = e => {
   const b = e.target.closest('[data-tab]'); if (!b) return
   if (b.dataset.tab === tab) return
-  tab = b.dataset.tab; fade(render)
+  tab = b.dataset.tab; render()
   if (tab === 'installed' && !updates[cur.id] && cur.mods.length) checkUpdates(true)
 }
 $('#q').oninput = () => { clearTimeout(timer); timer = setTimeout(() => search(), 300) }
@@ -1015,9 +1014,9 @@ $('#list').addEventListener('click', async e => {
   if (t.id === 'gSettings') return openSettings('accounts')
 })
 
-// Settings (+ live preview of appearance; Cancel reverts)
+// Settings save themselves (on each change and on closing), so Esc / X never throws changes away.
 const LOOK = { theme: 'midnight', accent: '#5865f2', density: 'comfy', scale: 100, motion: true, descs: true }
-let look = { ...LOOK }, lookSaved = true
+let look = { ...LOOK }, setDirty = false, setSaved = false, setT
 function applyLook(l) {
   const r = document.documentElement
   Object.assign(r.dataset, { theme: l.theme, density: l.density, motion: l.motion ? 'on' : 'off', descs: l.descs ? 'on' : 'off' })
@@ -1034,7 +1033,7 @@ async function openSettings(section = 'general') {
   el.githubToken.value = s.githubToken || ''; el.modrinthToken.value = s.modrinthToken || ''; el.maxMem.value = s.launch?.maxMem || ''
   el.theme.value = look.theme; el.density.value = look.density; el.scale.value = look.scale; el.motion.checked = look.motion; el.descs.checked = look.descs
   el.accent.value = look.accent; $('#accentPick').value = look.accent; $('#scaleOut').textContent = look.scale + '%'
-  $('#login').hidden = true; $('.savebar').hidden = true; showAccounts(); showPlayit(); showSteam(); showGithub(); lookSaved = false
+  $('#login').hidden = true; showAccounts(); showPlayit(); showSteam(); showGithub(); setDirty = setSaved = false
   setSection(section); $('#settingsDlg').showModal(); if (section === 'setup') showSetup()
 }
 // Settings > App > Disk space: what uses space across all profiles, with cleanup buttons.
@@ -1062,23 +1061,24 @@ const setSection = sec => {
   if (sec === 'storage') showDiskAll()
 }
 $('.setnav').onclick = e => { const b = e.target.closest('[data-sec]'); if (b) setSection(b.dataset.sec), b.dataset.sec === 'setup' && showSetup() }
-// Unsaved-changes bar: shows on any change to a saved setting (not account buttons or cleanup); Reset puts everything back.
+// Account buttons and cleanup act on their own; every other field is a saved setting.
 const LIVE = '#accts, #steamBox, #ghBox, #pitBox, #login, #diskAll, #setupList'
-$('#settingsForm').addEventListener('change', e => { if (!e.target.closest(LIVE)) $('.savebar').hidden = false })
-$('#setReset').onclick = () => { const sec = $('.setnav .on')?.dataset.sec; applyLook(look); $('#settingsDlg').close(); openSettings(sec) }
+$('#settingsForm').addEventListener('change', e => { if (!e.target.closest(LIVE)) setDirty = true, clearTimeout(setT), setT = setTimeout(saveSettingsNow, 300) })
 $('#settingsForm').addEventListener('input', e => {
-  if (!e.target.closest(LIVE)) $('.savebar').hidden = false
+  if (!e.target.closest(LIVE)) setDirty = true // typed text saves when the field loses focus, or on closing
   if (e.target.id === 'accentPick') $('#settingsForm').elements.accent.forEach(r => r.checked = false)
   if (e.target.closest('[data-sec=appearance]')) { const l = lookFrom($('#settingsForm')); $('#scaleOut').textContent = l.scale + '%'; applyLook(l) }
 })
-$('#settingsDlg').addEventListener('close', () => { if (!lookSaved) applyLook(look) })
-$('#settingsForm').onsubmit = async e => {
-  e.preventDefault()
-  const f = e.target, el = f.elements, l = lookFrom(f)
+$('#settingsDlg').addEventListener('close', async () => { await saveSettingsNow(); applyLook(look); if (setSaved) toast('Settings saved') })
+$('#settingsForm').onsubmit = e => { e.preventDefault(); saveSettingsNow() } // Enter in a text field
+async function saveSettingsNow() {
+  clearTimeout(setT); if (!setDirty) return
+  setDirty = false
+  const f = $('#settingsForm'), el = f.elements, l = lookFrom(f)
   if (await run(() => api.saveSettings({ curseforgeKey: el.curseforgeKey.value.trim(), modioKey: el.modioKey.value.trim(), nexusKey: el.nexusKey.value.trim(), nxmHandler: el.nxmHandler.checked,
     msClientId: el.msClientId.value.trim(), prismPath: el.prismPath.value.trim(), launcher: el.launcher.value, customCmd: el.customCmd.value.trim(), autoStart: el.autoStart.checked, updateMode: el.updateMode.value, deployMode: el.hardlink.checked ? 'hardlink' : 'copy', rememberLast: el.rememberLast.checked, syncOptions: el.syncOptions.checked,
     githubToken: el.githubToken.value.trim(), modrinthToken: el.modrinthToken.value.trim(), launch: { maxMem: el.maxMem.value }, ...l }))) {
-    look = l; lookSaved = true; applyLook(look); $('#settingsDlg').close(); toast('Settings saved'); Object.keys(gameCache).forEach(k => delete gameCache[k]); searchCache.clear()
+    look = l; setSaved = true; Object.keys(gameCache).forEach(k => delete gameCache[k]); searchCache.clear()
   }
 }
 
@@ -1215,23 +1215,41 @@ $('#newForm').onsubmit = async e => {
   if (res && f.type === 'modrinth' && f.template && !['vanilla', 'horizon'].includes(f.loader)) addTemplate(res.id, f.template, f.loader)
 }
 
-// App self-update: main process downloads it, we offer a restart.
-// Bar in the title bar: download progress, then "Restart to update" + "What's new" (the GitHub release notes, shown as plain text).
+// App self-update: one pill in the title bar (Update · 45% · Restart) opens a card with the version, what's new,
+// progress and the next step. Uses the native popover (no library); main.js sends available / percent / ready / error.
+const upd = {}
+const notesText = html => new DOMParser().parseFromString((html || '').replace(/<li[^>]*>/gi, '• ').replace(/<\/(p|h\d|li|ul|ol|div)>|<br\s*\/?>/gi, '\n'), 'text/html')
+  .body.textContent.replace(/\n{3,}/g, '\n\n').trim() // DOMParser only parses: nothing in the notes runs
+function renderUpd() {
+  const b = $('#updBar'), pop = $('#updPop'), pct = upd.pct ?? 0
+  b.hidden = !upd.v && !upd.error
+  b.className = upd.ready ? 'ready' : upd.error ? 'err' : ''
+  b.querySelector('span').textContent = upd.ready ? 'Restart to update' : upd.error ? 'Update failed' : upd.downloading ? `Updating · ${pct}%` : 'Update available'
+  pop.innerHTML = `<div class="updhead">${ic(upd.error ? 'alert' : 'up')}<div><b>${upd.error ? 'The update could not download' : `Mod Manager ${esc(upd.v || '')}`}</b>
+      <small class="muted">${upd.error ? esc(upd.error) : upd.ready ? 'Ready. Restarting takes a few seconds.' : upd.downloading ? 'Downloading in the background. Keep using the app.' : 'A new version is out.'}</small></div></div>
+    ${upd.downloading && !upd.ready && !upd.error ? `<progress max="100" value="${pct}"></progress>` : ''}
+    ${upd.notes ? `<h4>What's new</h4><div class="updnotes">${esc(upd.notes)}</div>` : ''}
+    <div class="row end"><button type="button" popovertarget="updPop" popovertargetaction="hide">Later</button>
+      ${upd.ready ? `<button type="button" class="primary" id="updGo">${ic('refresh')} Restart now</button>`
+        : upd.error ? `<button type="button" class="primary" id="updRetry">${ic('refresh')} Try again</button>`
+        : upd.downloading ? '' : `<button type="button" class="primary" id="updGet">${ic('download')} Download</button>`}</div>`
+}
+$('#updPop').onclick = e => {
+  const t = e.target.closest('button'); if (!t) return
+  if (t.id === 'updGo') api.installUpdate()
+  if (t.id === 'updGet') api.downloadUpdate().catch(() => {}), Object.assign(upd, { downloading: true, pct: 0 }), renderUpd()
+  if (t.id === 'updRetry') delete upd.error, renderUpd(), api.checkUpdate().catch(() => {})
+}
 window.onUpdateReady?.((v, notes) => {
-  const b = $('#updBar'); b.hidden = false; b.disabled = false; b.dataset.ready = 1
-  b.querySelector('span').textContent = `Restart to update to ${v}`
-  b.onclick = () => api.installUpdate()
-  // Block tags to line breaks, then text only (DOMParser only parses: nothing in the notes runs).
-  const html = (notes || '').replace(/<li[^>]*>/gi, '• ').replace(/<\/(p|h\d|li|ul|ol|div)>|<br\s*\/?>/gi, '\n')
-  const text = new DOMParser().parseFromString(html, 'text/html').body.textContent.replace(/\n{3,}/g, '\n\n').trim()
-  $('#updNotes').hidden = !text
-  $('#updNotes').onclick = () => { $('#notesTitle').textContent = `What's new in ${v}`; $('#notesText').textContent = text; $('#notesDlg').showModal() }
+  Object.assign(upd, { v, ready: true, notes: notesText(notes) || upd.notes }); delete upd.error; renderUpd()
+  try { if (localStorage.updShown !== v) localStorage.updShown = v, $('#updPop').showPopover() } catch {} // opens once per version
 })
 const appUpdateProgress = d => {
-  const b = $('#updBar'); if (b.dataset.ready) return
-  b.hidden = false
-  if (d.available) { b.disabled = false; b.querySelector('span').textContent = `Update ${d.available} available — download`; b.onclick = () => { b.onclick = null; api.downloadUpdate(); appUpdateProgress({ percent: 0 }) }; return }
-  b.disabled = true; b.querySelector('span').textContent = `Downloading update · ${d.percent}%`
+  if (upd.ready) return
+  if (d.error) upd.error = d.error
+  else if (d.available) Object.assign(upd, { v: d.available, notes: notesText(d.notes), downloading: !!d.downloading, pct: 0 }), delete upd.error
+  else Object.assign(upd, { downloading: true, pct: d.percent }), delete upd.error
+  renderUpd()
 }
 // After an update: say so once.
 api.appVersion?.().then(v => {
@@ -1241,7 +1259,7 @@ api.appVersion?.().then(v => {
 }).catch(() => {})
 $('#checkUpd2').onclick = () => run(async () => {
   const r = await api.checkUpdate()
-  toast(r.dev ? 'Updates work in the installed app only' : r.latest && r.latest !== r.current ? `Update ${r.latest} found — see the bar at the top` : `You have the latest version (${r.current})`)
+  toast(r.dev ? 'Updates work in the installed app only' : r.latest && r.latest !== r.current ? `Update ${r.latest} found — see Update at the top` : `You have the latest version (${r.current})`)
 })
 // Nexus "Mod Manager Download" links
 window.onNxm?.(link => run(async () => {
@@ -2218,7 +2236,6 @@ async function showServer() {
           ${row('Pack link', 'An https link players download (Modrinth, Dropbox…)', `<input name="resource-pack" id="rpUrl" value="${v('resource-pack', '')}">`, true)}
           ${row('SHA1', 'Lets players skip downloading it again', `<span class="row"><input name="resource-pack-sha1" id="rpSha" value="${v('resource-pack-sha1', '')}"><button type="button" id="rpHash" class="grow0">Calculate</button></span>`, true)}
           ${tog('require-resource-pack', 'Require the pack', 'Players who decline are kicked', 'false')}</div>`}
-        <div class="savebar" id="propsBar" hidden><span>Unsaved world settings</span><button type="button" class="linkish" id="propsReset">Discard</button><button class="primary">Save</button></div>
       </form>
       <div class="srvopts"><h4>Delete</h4><div class="setcard">${row('Delete server', "Removes the server files and its world. The game profile, your own worlds and server backups stay", `<button type="button" id="srvDelete" class="danger" ${s.running ? 'disabled' : ''}>${ic('trash')} Delete server</button>`)}</div></div>
       <input type="file" id="srvIconFile" accept="image/*" hidden>`
@@ -2308,7 +2325,6 @@ $('#list').addEventListener('click', async e => {
   if (t.dataset.stab) return srvTab = t.dataset.stab, showServer()
   if (t.id === 'srvRestart') return run(() => api.serverRestart(id))
   if (t.id === 'srvDiag') return showServer()
-  if (t.id === 'propsReset') return showServer()
   if (t.id === 'srvShareLog') {
     if (!confirm('Upload the server log to mclo.gs (public link)? Logs can contain player names and IP addresses.')) return
     const url = await run(() => api.shareLog(id, 'server')); if (url) navigator.clipboard.writeText(url), toast(`Log link copied: ${url}`), api.openExternal(url); return
@@ -2338,7 +2354,7 @@ $('#list').addEventListener('click', async e => {
     const r = await run(() => api.updateLoader(id)); if (r) toast(`Loader ${r.from || 'auto'} → ${r.to}`), refresh(); return
   }
   if (t.id === 'srvIconBtn') return $('#srvIconFile').click()
-  if (t.id === 'rpHash') { t.disabled = true; const h = await run(() => api.sha1Url($('#rpUrl').value.trim())); t.disabled = false; if (h) $('#rpSha').value = h; return }
+  if (t.id === 'rpHash') { t.disabled = true; const h = await run(() => api.sha1Url($('#rpUrl').value.trim())); t.disabled = false; if (h) $('#rpSha').value = h, saveProps($('#propsForm')); return }
   if (t.dataset.pfilter) return pfilter = t.dataset.pfilter, showServer()
   if (t.dataset.smf) return smodFilter = t.dataset.smf, showServer()
   if (t.dataset.pact) return run(async () => { await api.playerAction(id, t.dataset.pact, t.dataset.name); setTimeout(showServer, 800) })
@@ -2369,7 +2385,7 @@ $('#list').addEventListener('change', async e => {
   if (e.target.closest('#srvForm') && e.target.name && e.target.name !== 'kind' && !e.target.closest('.srvsetup')) {
     clearTimeout(srvSaveT); srvSaveT = setTimeout(async () => { const sv = await run(() => api.setServerOpts(cur.id, serverOpts())); if (sv) setProfile({ ...cur, server: sv }) }, 300)
   }
-  if (e.target.closest('#propsForm')) $('#propsBar').hidden = false
+  if (e.target.closest('#propsForm')) saveProps(e.target.closest('#propsForm'))
   if (e.target.id === 'plugSrc') { plugSrc = e.target.value; return pluginSearch() }
   if (e.target.id === 'srvIconFile') {
     const file = e.target.files[0]; if (!file) return
@@ -2380,17 +2396,17 @@ $('#list').addEventListener('change', async e => {
 })
 $('#list').addEventListener('input', e => {
   if (e.target.id === 'motd') $('#motdPrev').innerHTML = motdHtml(e.target.value)
-  if (tab === 'server' && e.target.closest('#propsForm')) $('#propsBar').hidden = false
   if (e.target.id === 'memRange') $('#memOut').textContent = (e.target.value / 1024).toFixed(1) + ' GB', $('#memHint').innerHTML = memHint(+e.target.value, +e.target.dataset.ram)
   if (e.target.id === 'plugQ') { clearTimeout(plugTimer); plugTimer = setTimeout(pluginSearch, 350) }
 })
-$('#list').addEventListener('submit', async e => {
-  if (e.target.id !== 'propsForm') return
-  e.preventDefault()
-  const f = Object.fromEntries(new FormData(e.target))
-  e.target.querySelectorAll('[data-prop]').forEach(c => f[c.dataset.prop] = c.checked)
-  if (await run(() => api.setServerProps(cur.id, f))) toast('World settings saved'), $('#propsBar').hidden = true
-})
+// World settings (server.properties) save as you change them, like the server settings above.
+let propsT
+const saveProps = form => { clearTimeout(propsT); propsT = setTimeout(() => {
+  const f = Object.fromEntries(new FormData(form)), id = cur.id
+  form.querySelectorAll('[data-prop]').forEach(c => f[c.dataset.prop] = c.checked)
+  run(() => api.setServerProps(id, f))
+}, 300) }
+$('#list').addEventListener('submit', e => { if (e.target.id === 'propsForm') e.preventDefault(), saveProps(e.target) })
 // Console: Enter sends, ↑ / ↓ walk through earlier commands (last 50 kept for this session).
 const cmdHist = []; let cmdAt = 0
 $('#list').addEventListener('keydown', e => {

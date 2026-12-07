@@ -217,9 +217,6 @@ form:has([value=modrinth]:checked) .pick, form:has([value=import]:checked) .pick
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .sprite { position: absolute; width: 0; height: 0; }
-#updBar { -webkit-app-region: no-drag; padding: 2px 10px; font-size: 12px; margin-left: 12px; background: var(--ok); }
-#updBar:hover { background: var(--ok-h); }
-#updBar .i { width: 14px; height: 14px; }
 .game.wide img { aspect-ratio: 16/9; }
 #games:has(.pack) { grid-template-columns: 1fr; gap: 2px; max-height: clamp(160px, calc(100vh - 600px), 340px); }
 .game.pack { grid-template-columns: 40px 1fr; align-items: center; gap: 12px; padding: 6px 8px; border-radius: 10px; text-align: left; }
@@ -506,6 +503,8 @@ kbd { background: var(--deep); border: 1px solid var(--line); border-bottom-widt
 /* ---- Smoothness ---- */
 #list { scroll-behavior: smooth; overscroll-behavior: contain; }
 #list.enter > * { animation: in .22s ease both; }
+/* Only the first screenful animates in: 400 rows each running an entrance animation made switching and scrolling stutter. */
+#list > :nth-child(n+16), #list.enter > :nth-child(n+16) { animation: none; }
 #list.enter > *:nth-child(2) { animation-delay: .02s; } #list.enter > *:nth-child(3) { animation-delay: .04s; } #list.enter > *:nth-child(4) { animation-delay: .06s; }
 .mod { content-visibility: auto; contain-intrinsic-size: auto 78px; }
 button, .pfp, .chip, .mod, #tabs button { transition: background var(--speed), color var(--speed), border-color var(--speed), transform .1s, border-radius .2s; }
@@ -566,7 +565,6 @@ button[data-href] { color: #fff; text-decoration: none !important; }
 .addsrv { margin-top: 10px; } .addsrv button { flex: none; }
 .ifilter { display: flex; gap: 8px; margin-bottom: 10px; } .ifilter .search { flex: 1; } .ifilter .search input { width: 100%; } .ifilter select { width: auto; }
 .mod[hidden] { display: none; }
-#updNotes { -webkit-app-region: no-drag; font-size: 12px; margin-left: 8px; }
 #notesDlg { width: min(640px, calc(100vw - 32px)); } #notesText { white-space: pre-wrap; max-height: 60vh; overflow-y: auto; font-size: 14px; line-height: 1.5; }
 .appver { align-items: center; } .appver > * { flex: none; }
 #chgBody section.chg + section.chg { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); } #chgBody menu { position: sticky; bottom: 0; }
@@ -625,7 +623,6 @@ button[data-href] { color: #fff; text-decoration: none !important; }
 .sbox { display: block; margin-bottom: 14px; }
 .sbox > span { display: block; margin-bottom: 6px; }
 /* Smoother app */
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: .16s; }
 .toast.out { animation: out .2s ease forwards; }
 @keyframes out { to { opacity: 0; transform: translateY(8px) scale(.97); } }
 .mod { position: relative; transition: background var(--speed), border-color var(--speed), transform .15s, box-shadow .15s; }
@@ -804,7 +801,7 @@ main > header button:not(.primary):not(.upd):hover { background: var(--hover); c
 
 /* Dialogs and toasts */
 dialog { border-radius: 12px; box-shadow: 0 0 0 1px var(--line), 0 24px 64px rgba(0,0,0,.55); }
-dialog::backdrop { background: rgba(0,0,0,.7); backdrop-filter: blur(2px); }
+dialog::backdrop { background: rgba(0,0,0,.7); }
 menu { border-radius: 0 0 12px 12px; }
 .seg { border-radius: 8px; } .seg label { border-radius: 6px; }
 .toast { border-radius: 8px; border-left: 0; box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgba(0,0,0,.5); }
@@ -878,7 +875,7 @@ input, select, textarea { transition: border-color var(--speed); }
 .opts + .opts { margin-top: 20px; }
 .opts h4 { font-size: 12px; letter-spacing: .02em; }
 /* Dialogs: a bit more glass */
-dialog::backdrop { background: rgba(0,0,0,.6); backdrop-filter: blur(6px); }
+dialog::backdrop { background: rgba(0,0,0,.6); } /* no blur: re-blurring the whole window made dialogs lag */
 /* Short windows: smaller banner and tabs so the nav isn't hidden behind the Play panel */
 @media (max-height: 700px) { #banner { height: 76px; } #tabs { padding: 6px 8px; } #tabs button { min-height: 30px; padding: 4px 10px; font-size: 14px; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation: none !important; } }
@@ -922,3 +919,14 @@ form:not(:has([name=type][value=server]:checked)) .srvpick, form:has([name=type]
 .seg.g4 label { white-space: nowrap; padding: 9px 6px; gap: 6px; }
 
 #syncBar { margin-top: 10px; } #syncBar progress { width: 100%; display: block; margin-top: 4px; accent-color: var(--ok); }
+
+/* App update: pill in the title bar + card under it */
+#updBar { -webkit-app-region: no-drag; display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; margin-left: 12px; font-size: 12px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--text); }
+#updBar.ready { background: var(--ok); color: #fff; } #updBar.err { background: color-mix(in srgb, var(--danger) 30%, transparent); }
+#updBar .i { width: 14px; height: 14px; }
+#updPop { position: fixed; inset: 40px auto auto 12px; width: min(380px, calc(100vw - 24px)); margin: 0; padding: 16px; border: 0; border-radius: 12px; background: var(--card); box-shadow: 0 0 0 1px var(--line), 0 24px 64px rgba(0,0,0,.55); color: var(--text); }
+#updPop .updhead { display: flex; gap: 10px; align-items: flex-start; } #updPop .updhead > .i { width: 20px; height: 20px; flex: none; margin-top: 2px; color: var(--accent); }
+#updPop .updhead div { display: grid; gap: 2px; }
+#updPop progress { width: 100%; margin-top: 12px; accent-color: var(--ok); }
+#updPop h4 { margin: 14px 0 6px; } #updPop .updnotes { max-height: 220px; overflow: auto; white-space: pre-wrap; font-size: 12.5px; line-height: 1.5; }
+#updPop .row { margin-top: 14px; }

@@ -10,7 +10,8 @@ const updater = () => {
   const notes = i => [].concat(i.releaseNotes || []).map(n => n.note ?? n).join('\n') // GitHub release body (HTML)
   au.on('download-progress', p => win?.webContents.send('event', 'appUpdate', { percent: Math.round(p.percent) }))
   au.on('update-downloaded', i => win?.webContents.send('updateReady', i.version, notes(i)))
-  au.on('update-available', i => !au.autoDownload && win?.webContents.send('event', 'appUpdate', { available: i.version }))
+  au.on('update-available', i => win?.webContents.send('event', 'appUpdate', { available: i.version, notes: notes(i), downloading: au.autoDownload }))
+  au.on('error', e => win?.webContents.send('event', 'appUpdate', { error: String(e?.message || e).split('\n')[0].slice(0, 200) }))
   return au
 }
 const nxmArg = argv => argv.find(a => a.startsWith('nxm://'))
