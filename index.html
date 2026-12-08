@@ -304,8 +304,10 @@
         <div class="setcard acard">
           <div class="ahead"><span class="alogo"><svg class="i"><use href="#i-grass"/></svg></span><div><b>Minecraft</b><small>Microsoft account that owns Minecraft. Play starts the game from this app.</small></div></div>
           <div id="accts"></div>
-          <div id="login" hidden><img id="loginQr" alt="QR code for the sign-in page"><p>Go to <a id="loginUrl" data-href=""></a> and enter</p><div class="codebox"><input id="loginCode" readonly><button type="button" class="primary" data-copy-login><svg class="i"><use href="#i-copy"/></svg> Copy</button></div><p id="loginStep" class="muted small"></p><button type="button" id="loginCancel">Cancel</button></div>
-          <div class="row"><button type="button" id="addAcct" class="grow0 primary"><svg class="i"><use href="#i-plus"/></svg> Sign in with Microsoft</button><button type="button" id="addAcctCode" class="grow0"><svg class="i"><use href="#i-phone"/></svg> Sign in with phone</button><button type="button" id="skEdOpen" class="grow0"><svg class="i"><use href="#i-pencil"/></svg> Skin editor</button></div>
+          <div id="login" hidden><img id="loginQr" alt="QR code for the sign-in page">
+            <ol><li>Scan with your phone camera, or open <a id="loginUrl" data-href=""></a></li><li>Enter this code<button type="button" id="loginCode" data-copy-login title="Copy"></button></li><li>Sign in with the account that owns Minecraft</li></ol>
+            <p id="loginStep" class="muted small"></p><button type="button" id="loginCancel">Cancel</button></div>
+          <div class="row" id="loginBtns"><button type="button" id="addAcct" class="grow0 primary"><svg class="i"><use href="#i-plus"/></svg> Sign in with Microsoft</button><button type="button" id="addAcctCode" class="grow0"><svg class="i"><use href="#i-phone"/></svg> Sign in with phone</button><button type="button" id="skEdOpen" class="grow0"><svg class="i"><use href="#i-pencil"/></svg> Skin editor</button></div>
           <details class="adv"><summary>Advanced</summary><label class="setrow col"><div><b>Microsoft client ID</b><small>Leave empty to use the built-in one</small></div><input name="msClientId" autocomplete="off" placeholder="00000000-0000-0000-0000-000000000000"></label></details>
         </div>
         <div class="setcard acard">
