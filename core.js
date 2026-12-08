@@ -2720,7 +2720,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const cid = clientId()
       pending = await auth.deviceCode(cid)
       // Not microsoft.com/link?otc=: that prefill goes through a Microsoft-only flow that refuses other apps (first party consent error).
-      return { code: pending.user_code, url: pending.verification_uri, link: pending.verification_uri }
+      const qr = require('qrcode-generator')(0, 'M'); qr.addData(pending.verification_uri); qr.make() // scan with a phone, then type the code there
+      return { code: pending.user_code, url: pending.verification_uri, link: pending.verification_uri, qr: qr.createDataURL(5, 2) }
     },
     loginFinish: async () => {
       if (!pending) throw new Error('Start the login first')

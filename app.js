@@ -1850,9 +1850,9 @@ $('#addAcct').onclick = () => run(async () => {
 // Backup: device code in the browser (for when the sign-in window can't be used).
 $('#addAcctCode').onclick = () => run(async () => {
   const c = await api.loginStart(), b = $('#addAcct')
-  $('#login').hidden = false; $('#loginCode').value = c.code; $('#loginUrl').textContent = c.url; $('#loginUrl').dataset.href = c.link
-  $('#loginStep').textContent = 'Code copied: paste it on the page, then sign in with the Microsoft account that owns Minecraft.'
-  navigator.clipboard.writeText(c.code).catch(() => {}); api.openExternal(c.link); b.disabled = true
+  $('#login').hidden = false; $('#loginQr').src = c.qr; $('#loginCode').value = c.code; $('#loginUrl').textContent = c.url; $('#loginUrl').dataset.href = c.link
+  $('#loginStep').textContent = 'Scan the QR code with your phone (or open the link), enter the code, then sign in with the Microsoft account that owns Minecraft.'
+  navigator.clipboard.writeText(c.code).catch(() => {}); b.disabled = true
   try { const a = await api.loginFinish(); toast(`Signed in as ${a.name}`); showAccounts() } finally { $('#login').hidden = true; b.disabled = false }
 })
 $('#loginCancel').onclick = () => api.loginCancel()

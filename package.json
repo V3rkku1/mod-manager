@@ -69,7 +69,8 @@
     "dompurify": "^3.5.0",
     "electron-updater": "^6.8.11",
     "fflate": "^0.8.3",
-    "marked": "^18.3.0"
+    "marked": "^18.3.0",
+    "qrcode-generator": "^1.4.4"
   },
   "devDependencies": {
     "electron": "^45.5.0",
