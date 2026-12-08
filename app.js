@@ -1239,8 +1239,7 @@ $('#updPop').onclick = e => {
   if (t.id === 'updRetry') delete upd.error, renderUpd(), api.checkUpdate().catch(() => {})
 }
 window.onUpdateReady?.((v, notes) => {
-  Object.assign(upd, { v, ready: true, notes: notesText(notes) || upd.notes }); delete upd.error; renderUpd()
-  try { if (localStorage.updShown !== v) localStorage.updShown = v, $('#updPop').showPopover() } catch {} // opens once per version
+  Object.assign(upd, { v, ready: true, notes: notesText(notes) || upd.notes }); delete upd.error; renderUpd() // no popup: the title bar pill says it, and quitting installs it
 })
 const appUpdateProgress = d => {
   if (upd.ready) return
