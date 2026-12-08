@@ -1846,7 +1846,7 @@ $('#addAcct').onclick = () => run(async () => {
   if (f.msClientId.value.trim()) await api.saveSettings({ msClientId: f.msClientId.value.trim() })
   const c = await api.loginStart(), b = $('#addAcct')
   $('#login').hidden = false; $('#loginCode').value = c.code; $('#loginUrl').textContent = c.url; $('#loginUrl').dataset.href = c.link
-  $('#loginStep').textContent = 'Sign in with the Microsoft account that owns Minecraft. The code is copied in case the page asks for it.'
+  $('#loginStep').textContent = 'Code copied: paste it on the page, then sign in with the Microsoft account that owns Minecraft.'
   navigator.clipboard.writeText(c.code).catch(() => {}); api.openExternal(c.link); b.disabled = true
   try { const a = await api.loginFinish(); toast(`Signed in as ${a.name}`); showAccounts() } finally { $('#login').hidden = true; b.disabled = false }
 })

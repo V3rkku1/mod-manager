@@ -1,8 +1,8 @@
-## What's new in 0.41.0
+## What's new in 0.41.1
 
 **Microsoft sign-in works out of the box**
 - Settings → Accounts → Sign in with Microsoft. No client ID to paste anymore.
-- The sign-in page opens with your code already filled in, and the code is also copied.
+- The sign-in page opens and your code is already copied: just paste it.
 - Shows each step (Xbox Live, Minecraft profile) and has a Cancel button.
 
 **Play starts Minecraft from this app**

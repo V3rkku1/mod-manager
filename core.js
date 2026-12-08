@@ -2713,8 +2713,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     loginStart: async () => {
       const cid = clientId()
       pending = await auth.deviceCode(cid)
-      const u = pending.verification_uri // microsoft.com/link fills in the code itself with ?otc=
-      return { code: pending.user_code, url: u, link: /microsoft\.com\/link$/.test(u) ? `${u}?otc=${pending.user_code}` : u }
+      // Not microsoft.com/link?otc=: that prefill goes through a Microsoft-only flow that refuses other apps (first party consent error).
+      return { code: pending.user_code, url: pending.verification_uri, link: pending.verification_uri }
     },
     loginFinish: async () => {
       if (!pending) throw new Error('Start the login first')
