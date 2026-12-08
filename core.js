@@ -683,6 +683,15 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const writeAccounts = list => fs.writeFileSync(accountsFile, JSON.stringify(list.map(a => ({ ...a, refresh: encrypt(a.refresh), token: encrypt(a.token) }))))
   const clientId = () => settings().msClientId || '241df450-cc2b-42b9-8738-9fbbc5ef3069'
   let pending = null, pkce = null
+  // QR code as SVG: round dots, rounded corner squares, 2-module white border (scanners need the quiet zone).
+  const qrSvg = text => {
+    const q = require('qrcode-generator')(0, 'M'); q.addData(text); q.make()
+    const n = q.getModuleCount(), eye = (r, c) => (r < 7 || r >= n - 7) && (c < 7 || c >= n - 7) && !(r >= n - 7 && c >= n - 7)
+    let dots = ''
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c) && !eye(r, c)) dots += `<circle cx="${c + 2.5}" cy="${r + 2.5}" r=".48"/>`
+    const eyes = [[0, 0], [0, n - 7], [n - 7, 0]].map(([r, c]) => `<rect x="${c + 2.5}" y="${r + 2.5}" width="6" height="6" rx="1.8" fill="none" stroke="#111" stroke-width="1"/><rect x="${c + 4}" y="${r + 4}" width="3" height="3" rx=".9"/>`).join('')
+    return 'data:image/svg+xml;base64,' + Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + 4} ${n + 4}"><rect width="100%" height="100%" rx="2" fill="#fff"/><g fill="#111">${dots}${eyes}</g></svg>`).toString('base64')
+  }
   const saveLogin = async ms => {
     const mc = await auth.minecraft(ms.access_token, text => emit('loginstep', text))
     writeAccounts([...readAccounts().filter(a => a.uuid !== mc.uuid), { ...mc, refresh: ms.refresh_token }])
@@ -2720,8 +2729,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       const cid = clientId()
       pending = await auth.deviceCode(cid)
       // Not microsoft.com/link?otc=: that prefill goes through a Microsoft-only flow that refuses other apps (first party consent error).
-      const qr = require('qrcode-generator')(0, 'M'); qr.addData(pending.verification_uri); qr.make() // scan with a phone, then type the code there
-      return { code: pending.user_code, url: pending.verification_uri, link: pending.verification_uri, qr: qr.createDataURL(5, 2) }
+      return { code: pending.user_code, url: pending.verification_uri, link: pending.verification_uri, qr: qrSvg(pending.verification_uri) }
     },
     loginFinish: async () => {
       if (!pending) throw new Error('Start the login first')
