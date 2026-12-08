@@ -1,9 +1,10 @@
-## What's new in 0.41.1
+## What's new in 0.42.0
 
-**Microsoft sign-in works out of the box**
-- Settings → Accounts → Sign in with Microsoft. No client ID to paste anymore.
-- The sign-in page opens and your code is already copied: just paste it.
-- Shows each step (Xbox Live, Minecraft profile) and has a Cancel button.
+**Sign in to Microsoft without the browser**
+- Settings → Accounts → Sign in with Microsoft opens a Microsoft window inside the app. Pick your account and it closes by itself. Close the window to cancel.
+- New: Sign in with phone. Scan the QR code with your phone camera, the code fills in by itself, then sign in on your phone. The code is also shown and copied if you'd rather type it.
+- Shows each step (Xbox Live, Minecraft profile) while signing in.
+- No client ID to paste: it's built in (Advanced still lets you use your own).
 
 **Play starts Minecraft from this app**
 - Prism Launcher, MultiMC and the official Minecraft Launcher options are gone. Sign in with Microsoft once, then Play starts the game directly, including straight into a world or server.
