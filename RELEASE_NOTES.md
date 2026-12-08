@@ -1,8 +1,8 @@
-## What's new in 0.42.0
+## What's new in 0.42.1
 
 **Sign in to Microsoft without the browser**
 - Settings → Accounts → Sign in with Microsoft opens a Microsoft window inside the app. Pick your account and it closes by itself. Close the window to cancel.
-- New: Sign in with phone. Scan the QR code with your phone camera, the code fills in by itself, then sign in on your phone. The code is also shown and copied if you'd rather type it.
+- New: Sign in with phone. Scan the QR code with your phone camera, enter the code shown in the app, then sign in on your phone.
 - Shows each step (Xbox Live, Minecraft profile) while signing in.
 - No client ID to paste: it's built in (Advanced still lets you use your own).
 
