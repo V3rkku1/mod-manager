@@ -378,7 +378,7 @@ body.mc #deploy, body.steamgame #deploy, body.steamgame #foot .target { display:
 .diff { display: grid; gap: 4px; font-size: 13px; background: var(--input); padding: 10px; border-radius: 12px; }
 pre.snip { background: var(--deep); color: #d4d7dc; padding: 10px; border-radius: 12px; font-size: 12px; white-space: pre-wrap; max-height: 200px; overflow: auto; }
 #crashDlg { width: 520px; }
-#dlq { position: fixed; right: 16px; bottom: 16px; z-index: 25; width: 300px; background: var(--deep); border-radius: 14px; padding: 12px; display: grid; gap: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.5); font-size: 13px; }
+#dlq { position: fixed; right: 16px; bottom: 16px; z-index: 25; width: 300px; max-height: 50vh; overflow-y: auto; background: var(--deep); border-radius: 14px; padding: 12px; display: grid; gap: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.5); font-size: 13px; }
 .dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; }
 .dl span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dl .bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }

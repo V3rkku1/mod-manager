@@ -25,8 +25,13 @@ app.on('second-instance', (_, argv) => {
 })
 
 app.whenReady().then(() => {
-  // Node's fetch ignores the system proxy and Windows certificates (antivirus HTTPS scanning): "TypeError: fetch failed". Chromium's doesn't.
-  globalThis.fetch = net.fetch
+  // Node's fetch ignores the system proxy and Windows certificates (antivirus HTTPS scanning): "TypeError: fetch failed".
+  // Chromium's works there but is about half as fast for many files, so it takes over only once Node's fails.
+  const nodeFetch = fetch; let viaChromium = false
+  globalThis.fetch = async (url, init) => {
+    if (!viaChromium) try { return await nodeFetch(url, init) } catch (e) { if (!(e instanceof TypeError) || init?.signal?.aborted) throw e; viaChromium = true }
+    return net.fetch(url, init)
+  }
   const secure = safeStorage.isEncryptionAvailable()
   const core = require('./core')(path.join(app.getPath('userData'), 'profiles'), {
     emit: (event, data) => win?.webContents.send('event', event, data),

@@ -29,7 +29,7 @@ module.exports = base => {
     if (fs.existsSync(file) && !(size && fs.statSync(file).size !== size) && !(force && hash && sha1(file) !== hash)) return
     if (inflight.has(file)) return inflight.get(file)
     const job = (async () => {
-      const data = await bytes(url)
+      const data = await bytes(url, undefined, 3, true)
       if (hash && crypto.createHash('sha1').update(data).digest('hex') !== hash) throw new Error(`Checksum mismatch: ${path.basename(file)}`)
       fs.mkdirSync(path.dirname(file), { recursive: true })
       const part = `${file}.${process.pid}-${crypto.randomBytes(4).toString('hex')}.part`
@@ -182,7 +182,7 @@ module.exports = base => {
     if (!assetsOk) for (const { hash, size } of Object.values(index.objects))
       jobs.push([`https://resources.download.minecraft.net/${hash.slice(0, 2)}/${hash}`, path.join(dirs.assets, 'objects', hash.slice(0, 2), hash), hash, size])
     let done = 0
-    await pool(jobs.filter(j => j[0]), 24, async ([url, file, hash, size]) => {
+    await pool(jobs.filter(j => j[0]), 48, async ([url, file, hash, size]) => {
       if (cancelled?.()) throw new Error('Stopped')
       await download(url, file, hash, force, size); if (++done % 50 === 0) progress?.(`Game files ${done}/${jobs.length}`)
     })
