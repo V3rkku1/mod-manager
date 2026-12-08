@@ -35,10 +35,11 @@ const SCOPE = 'XboxLive.signin offline_access'
 module.exports = {
   deviceCode: clientId => call(`${MS}/devicecode`, { client_id: clientId, scope: SCOPE }, true),
 
-  async waitForToken(clientId, { device_code, interval = 5, expires_in = 900 }) {
+  async waitForToken(clientId, { device_code, interval = 5, expires_in = 900 }, cancelled) {
     const end = Date.now() + expires_in * 1000
     while (Date.now() < end) {
       await new Promise(r => setTimeout(r, interval * 1000))
+      if (cancelled?.()) throw new Error('Stopped')
       try { return await call(`${MS}/token`, { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', client_id: clientId, device_code }, true) }
       catch (e) { if (e.code === 'slow_down') interval += 5; else if (e.code !== 'authorization_pending') throw e }
     }
@@ -48,12 +49,14 @@ module.exports = {
   refresh: (clientId, refresh_token) => call(`${MS}/token`, { grant_type: 'refresh_token', client_id: clientId, refresh_token, scope: SCOPE }, true),
 
   // Microsoft access token -> Minecraft session { token, expires, uuid, name, xuid }
-  async minecraft(msToken) {
+  async minecraft(msToken, step) {
+    step?.('Signing in to Xbox Live…')
     const xbl = await call('https://user.auth.xboxlive.com/user/authenticate', {
       Properties: { AuthMethod: 'RPS', SiteName: 'user.auth.xboxlive.com', RpsTicket: `d=${msToken}` }, RelyingParty: 'http://auth.xboxlive.com', TokenType: 'JWT' })
     const xsts = await call('https://xsts.auth.xboxlive.com/xsts/authorize', {
       Properties: { SandboxId: 'RETAIL', UserTokens: [xbl.Token] }, RelyingParty: 'rp://api.minecraftservices.com/', TokenType: 'JWT' })
     const uhs = xsts.DisplayClaims.xui[0].uhs
+    step?.('Getting your Minecraft profile…')
     const mc = await call('https://api.minecraftservices.com/authentication/login_with_xbox', { identityToken: `XBL3.0 x=${uhs};${xsts.Token}` })
     const r = await fetch('https://api.minecraftservices.com/minecraft/profile', { headers: { authorization: `Bearer ${mc.access_token}` } })
     if (r.status === 404) throw new Error("This account doesn't own Minecraft: Java Edition")

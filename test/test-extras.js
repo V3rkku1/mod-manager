@@ -117,6 +117,8 @@ const Core = require('../core'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ex
   // Skin editor: only Minecraft's texture server is fetched; its PNG is checked before anything is sent.
   await assert.rejects(core.skinPng('https://example.com/x.png'), /Not a Minecraft skin/)
   await assert.rejects(core.skinByName('bad name!'), /Not a Minecraft name/)
+  // Microsoft login Cancel: the token wait stops without asking Microsoft.
+  await assert.rejects(require('../auth').waitForToken('id', { device_code: 'x', interval: 0 }, () => true), /Stopped/)
   await assert.rejects(core.skinSet('u', { png: Buffer.from('not a png').toString('base64') }, 'classic'), /64×64/)
   console.log('extras ok')
 })().catch(e => { console.error(e); process.exit(1) })

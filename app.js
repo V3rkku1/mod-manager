@@ -1298,6 +1298,7 @@ window.onEvent?.((e, d) => {
     document.querySelector(`#rail [data-id="${d.pid}"]`)?.classList.toggle('playing', running.has(d.pid))
   }
   if (e === 'dl') dlUpdate(d)
+  if (e === 'loginstep') $('#loginStep').textContent = d
   if (e === 'syncprog') {
     const had = syncProg[d.pid]; d.text ? syncProg[d.pid] = { text: d.text, pct: d.pct } : delete syncProg[d.pid]
     if (cur?.id === d.pid && tab === 'server' && srvTab === 'sync') { const b = $('#syncBar'); b && d.text ? b.outerHTML = syncBar(d.pid) : !!had !== !!d.text && showServer() }
@@ -1843,11 +1844,13 @@ $('#skinBody').onclick = async e => {
 $('#addAcct').onclick = () => run(async () => {
   const f = $('#settingsForm')
   if (f.msClientId.value.trim()) await api.saveSettings({ msClientId: f.msClientId.value.trim() })
-  const c = await api.loginStart()
-  $('#login').hidden = false; $('#loginCode').value = c.code; $('#loginUrl').textContent = c.url; $('#loginUrl').dataset.href = c.url
-  api.openExternal(c.url)
-  try { const a = await api.loginFinish(); toast(`Signed in as ${a.name}`); showAccounts() } finally { $('#login').hidden = true }
+  const c = await api.loginStart(), b = $('#addAcct')
+  $('#login').hidden = false; $('#loginCode').value = c.code; $('#loginUrl').textContent = c.url; $('#loginUrl').dataset.href = c.link
+  $('#loginStep').textContent = 'Sign in with the Microsoft account that owns Minecraft. The code is copied in case the page asks for it.'
+  navigator.clipboard.writeText(c.code).catch(() => {}); api.openExternal(c.link); b.disabled = true
+  try { const a = await api.loginFinish(); toast(`Signed in as ${a.name}`); showAccounts() } finally { $('#login').hidden = true; b.disabled = false }
 })
+$('#loginCancel').onclick = () => api.loginCancel()
 $('#skEdOpen').onclick = async () => { const a = (await api.accounts().catch(() => [])).find(a => a.active); openSkinEditor(a?.uuid, a?.skin) }
 $('[data-copy-login]').onclick = () => navigator.clipboard.writeText($('#loginCode').value).then(() => toast('Code copied'))
 
@@ -2037,7 +2040,7 @@ async function showSetup() {
   const s = await api.setupStatus()
   const items = [
     { ok: s.msLogin || s.custom, need: true, title: 'Play Minecraft', why: 'Sign in with the Microsoft account that owns Minecraft: Play then starts the game from this app.',
-      steps: ['Accounts → Add Microsoft account', 'Enter the code in the browser and sign in'], go: 'accounts', goLabel: 'Sign in' },
+      steps: ['Accounts → Sign in with Microsoft', 'Sign in on the page that opens'], go: 'accounts', goLabel: 'Sign in' },
     { ok: s.playit, title: 'Stable server address + Bedrock/voice chat (optional)', why: 'Link a free playit.gg account. Without it servers use bore.pub (Java only).', steps: ['Press Link, approve in the browser'], go: 'accounts', goLabel: 'Link playit.gg' },
     { ok: s.curseforge, title: 'CurseForge mods (optional)', why: 'Free API key from CurseForge.', steps: ['Create a key at console.curseforge.com', 'Paste it in Mod sites'], btn: ['Get a key', 'https://console.curseforge.com/'], go: 'sites' },
     { ok: s.nexus, title: 'Nexus Mods downloads (optional)', why: 'Your personal Nexus API key.', steps: ['Nexus → Account → API access → copy key', 'Paste it in Mod sites'], btn: ['Open Nexus', 'https://www.nexusmods.com/users/myaccount?tab=api'], go: 'sites' },

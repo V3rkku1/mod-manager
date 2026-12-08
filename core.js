@@ -686,7 +686,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const running = {}, logs = {}
   async function activeAccount(uuid = settings().activeAccount) {
     const list = readAccounts(), a = list.find(a => a.uuid === uuid) || list[0]
-    if (!a) throw new Error('Add a Microsoft account in Settings to play')
+    if (!a) throw new Error('Sign in with Microsoft in Settings → Accounts to play')
     if (a.expires > Date.now() + 5 * 60e3) return a
     const ms = await auth.refresh(clientId(), a.refresh), mc = await auth.minecraft(ms.access_token)
     const fresh = { ...a, ...mc, refresh: ms.refresh_token || a.refresh }
@@ -1707,7 +1707,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const parallel = ['groupSync', 'listProfiles', 'getProfile', 'syncthingStop', 'syncthingState', 'games', 'modpacks', 'modpackVersions', 'modpackUpdate', 'cfNeeds', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'setSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
     'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'configs', 'configRead', 'configSearch', 'fixPlan', 'conflicts', 'orphans', 'serverStatus', 'serversState', 'serverDir', 'serverMods', 'packMods', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning', 'fivemList', 'fivemCreate', 'fivemUpdate', 'fivemRemove', 'fivemStatus', 'fivemStart', 'fivemStop', 'fivemRestart', 'fivemCmd', 'fivemPlayers', 'fivemKick', 'fivemResources', 'fivemSetResource', 'fivemRestartResource', 'fivemAddResource', 'fivemShare', 'fivemBuilds', 'fivemDbInfo',
     'serverProps', 'serverPlayers', 'playerAction', 'backups', 'backup', 'pluginSearch', 'shareLog', 'diagnostics', 'sha1Url', 'playitStatus', 'playitLinkStart', 'playitLinkFinish', 'syncStatus', 'snapshots', 'changelog', 'setupStatus', 'watchGame', 'playCustom', 'loadOrder', 'collections', 'collectionMods', 'endorse', 'runTool', 'diskUsage', 'friends', 'presenceTick',
-    'githubStatus', 'githubLogin', 'githubLoginFinish', 'githubLogout', 'accounts', 'loginStart', 'loginFinish', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending', 'steamCollections', 'steamCollectionItems', 'steamState', 'diskOverview']
+    'githubStatus', 'githubLogin', 'githubLoginFinish', 'githubLogout', 'accounts', 'loginStart', 'loginFinish', 'loginCancel', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending', 'steamCollections', 'steamCollectionItems', 'steamState', 'diskOverview']
 
   // ---- Config editor: the game folder's config files as forms. The original of a file is kept in the profile (config-orig/)
   // before the app's first edit, so "changed" and Undo work even for settings without a written default.
@@ -2713,18 +2713,20 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     loginStart: async () => {
       const cid = clientId()
       pending = await auth.deviceCode(cid)
-      return { code: pending.user_code, url: pending.verification_uri, message: pending.message }
+      const u = pending.verification_uri // microsoft.com/link fills in the code itself with ?otc=
+      return { code: pending.user_code, url: u, link: /microsoft\.com\/link$/.test(u) ? `${u}?otc=${pending.user_code}` : u }
     },
     loginFinish: async () => {
       if (!pending) throw new Error('Start the login first')
-      const cid = clientId(), ms = await auth.waitForToken(cid, pending)
+      const mine = pending, cid = clientId(), ms = await auth.waitForToken(cid, mine, () => pending !== mine)
       pending = null
-      const mc = await auth.minecraft(ms.access_token)
+      const mc = await auth.minecraft(ms.access_token, text => emit('loginstep', text))
       const list = readAccounts().filter(a => a.uuid !== mc.uuid)
       writeAccounts([...list, { ...mc, refresh: ms.refresh_token }])
       setSettingsRaw({ activeAccount: mc.uuid })
       return { uuid: mc.uuid, name: mc.name }
     },
+    loginCancel: () => (pending = null, true),
     setActiveAccount: uuid => (setSettingsRaw({ activeAccount: uuid }), true),
     skinGet: uuid => skinApi(String(uuid)),
     // file: a PNG on this PC (64×64 or 64×32), or none to change only the model (classic / slim) of the current skin.
@@ -2806,7 +2808,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       if (p.type !== 'modrinth') throw new Error('Only Minecraft profiles launch from here')
       const me = running[pid] = { preparing: true } // claims the profile now so a second Play click can't start a second game
       try {
-      if (!readAccounts().length) throw new Error('Add a Microsoft account in Settings to play') // before any download
+      if (!readAccounts().length) throw new Error('Sign in with Microsoft in Settings → Accounts to play') // before any download
       const acctP = activeAccount(); acctP.catch(() => {}) // the token refresh runs while game files are checked
       const status = text => emit('status', { pid, text })
       const log = line => { (logs[pid] ||= []).push(line); if (logs[pid].length > 5000) logs[pid].shift(); emit('log', { pid, line }) }

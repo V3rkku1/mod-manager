@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron')
 const names = ['listProfiles', 'getProfile', 'createProfile', 'updateProfile', 'deleteProfile', 'getSettings', 'saveSettings',
   'games', 'modpacks', 'modpackVersions', 'installModpack', 'modpackUpdate', 'updateModpack', 'cfNeeds', 'cfNeedsInstall', 'mcVersions', 'search', 'details', 'pageUrl', 'install', 'uninstall', 'setDisabled', 'checkUpdates', 'update', 'updateMany',
   'deploy', 'findGame', 'launch', 'exportCode', 'exportR2', 'exportFile', 'importFile', 'importCode', 'handleNxm',
-  'accounts', 'loginStart', 'loginFinish', 'setActiveAccount', 'removeAccount', 'running', 'getLog', 'stop', 'play', 'repair',
+  'accounts', 'loginStart', 'loginFinish', 'loginCancel', 'setActiveAccount', 'removeAccount', 'running', 'getLog', 'stop', 'play', 'repair',
   'worlds', 'logFiles', 'readLog', 'addLocal', 'exportMrpack', 'importInstance', 'duplicate', 'unlinkPack', 'splitPack', 'setAllDisabled', 'filters',
   'updateMod', 'orphans', 'conflicts', 'preview', 'sync', 'publish', 'follow', 'unfollow', 'checkFollow', 'analyzeCrash', 'javaList',
   'serverStatus', 'serversState', 'serverMods', 'setServerMod', 'packMods', 'packModSet', 'packModRemove', 'packModAdd', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serverProps', 'setServerProps',
