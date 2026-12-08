@@ -2011,9 +2011,9 @@ $('#siteFwd').onclick = () => $('#site webview')?.canGoForward() && $('#site web
 $('#siteReload').onclick = () => $('#site webview')?.reload()
 $('#favs').onclick = () => { favMode = !favMode; $('#favs').classList.toggle('on', favMode); search() }
 
-// ---- Background update check: badges on the profile rail + one desktop notification ----
+// ---- Background update check: badges on the profile rail. Updates waiting get no desktop notification (badges and banners show them). ----
 async function backgroundUpdates() {
-  let total = 0, auto = []
+  const auto = []
   // followed packs get versions from the owner
   await Promise.all(profiles.filter(p => p.mods.some(m => m.src !== 'local') && !p.follow).map(async p => {
     const r = await api.checkUpdates(p.id).catch(() => null)
@@ -2022,16 +2022,13 @@ async function backgroundUpdates() {
       const m = p.mods.find(m => m.id === id)
       if (m?.src === 'github' && await api.update(p.id, id).then(setProfile, () => false) !== false) delete r[id], auto.push(m.name)
     }
-    if (r) updates[p.id] = r, total += Object.keys(r).length
+    if (r) updates[p.id] = r
   }))
   if (auto.length) try { new Notification('Mod Manager', { body: `Marketplace updated: ${[...new Set(auto)].join(', ')}`, silent: true }) } catch {}
-  const packs = (await Promise.all(profiles.filter(p => p.modpack).map(async p => { const u = await api.modpackUpdate(p.id).catch(() => null); return u && `${p.name} → ${u.version}` }))).filter(Boolean)
-  if (packs.length) try { new Notification('Mod Manager', { body: `Modpack update: ${packs.join(', ')}. Open the profile's Installed tab to update.`, silent: true }) } catch {}
   const friends = (await Promise.all(profiles.filter(p => p.follow).map(async p => (await api.checkFollow(p.id).catch(() => null))?.changed && p.name))).filter(Boolean)
   if (friends.length) try { new Notification('Mod Manager', { body: `Your friend updated ${friends.join(', ')}. It syncs by itself when you press Play.`, silent: true }) } catch {}
   // Rail + badges only: a full render() wiped unsaved Options / server forms and typed text.
   renderRail(); if (cur) updateBadges()
-  if (total) try { new Notification('Mod Manager', { body: `${total} mod update${total === 1 ? '' : 's'} available`, silent: true }) } catch {}
 }
 setTimeout(() => backgroundUpdates(), 8000)
 // Back at the app after an hour or more (left in the background): check again, so the badges are fresh.
