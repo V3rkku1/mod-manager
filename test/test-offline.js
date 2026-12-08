@@ -12,5 +12,11 @@ put('1.20.1'); put('fabric-loader-0.15.11-1.20.1'); put('fabric-loader-0.16.10-1
   assert.equal(autoMem(mods(150)), Math.max(2048, Math.min(6144, half)))
   assert.equal(autoMem({ ...mods(5), memBoost: 2048 }), Math.max(2048, Math.min(3072, half)) + 2048, 'boost after running out of memory')
   assert(autoMem(mods(400)) <= Math.max(2048, half), 'never more than half the RAM')
+  // A fetch that ignores its abort signal (Electron's net.fetch can) still times out instead of hanging Play.
+  const real = global.fetch, lib = require('../lib')
+  global.fetch = () => new Promise(() => {})
+  const ac = new AbortController(); setTimeout(() => ac.abort(new DOMException('t', 'TimeoutError')), 50) // AbortSignal.timeout's timer would let node exit
+  await assert.rejects(Promise.race([lib.json('https://x.test/a', {}, { signal: ac.signal }), new Promise(r => setTimeout(r, 2000))]), /Timed out/)
+  global.fetch = real
   console.log('offline ok')
 })().catch(e => { console.error(e); process.exit(1) })

@@ -4,12 +4,14 @@ const { unzipSync } = require('fflate')
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads')
 
 const UA = 'mod-manager/0.4'
+// Rejects when signal aborts even if p ignores it: Electron's net.fetch can keep waiting, or end a body early without an error.
+const race = (p, s) => s ? Promise.race([p, new Promise((_, no) => s.aborted ? no(s.reason) : s.addEventListener('abort', () => no(s.reason), { once: true }))]) : p
 // Retries network errors, 429 and 5xx with backoff; API calls time out after 60 s (big downloads don't).
 async function get(url, headers = {}, init = {}, tries = 4) {
   let r
   for (let i = 0; ; i++) {
     try {
-      r = await fetch(url, { ...init, headers: { 'User-Agent': UA, ...headers } })
+      r = await race(fetch(url, { ...init, headers: { 'User-Agent': UA, ...headers } }), init.signal)
       if ((r.status === 429 || r.status >= 500) && i < tries - 1) throw Object.assign(new Error(`HTTP ${r.status}`), { retry: true })
       break
     } catch (e) {
@@ -40,10 +42,14 @@ const bytes = async (url, headers, tries = 3, quiet) => {
     const show = !quiet && progress.hook && total >= 256e3, id = ++dlId, name = decodeURIComponent(short.split('/').filter(Boolean).pop() || 'download'), start = Date.now(), chunks = []
     let got = 0, last = 0
     end = () => show && progress.hook({ id, name, got, total, done: true })
-    for await (const c of r.body) {
-      idle(); chunks.push(c); got += c.length
-      if (show && Date.now() - last > 250) last = Date.now(), progress.hook({ id, name, got, total, speed: got / ((Date.now() - start) / 1000 || 1) })
-    }
+    await race((async () => {
+      for await (const c of r.body) {
+        if (ac.signal.aborted) break
+        idle(); chunks.push(c); got += c.length
+        if (show && Date.now() - last > 250) last = Date.now(), progress.hook({ id, name, got, total, speed: got / ((Date.now() - start) / 1000 || 1) })
+      }
+    })(), ac.signal)
+    if (ac.signal.aborted) throw ac.signal.reason
     return new Uint8Array(Buffer.concat(chunks))
   } catch (e) {
     if (!ac.signal.aborted || tries <= 1) throw ac.signal.aborted ? ac.signal.reason : e
