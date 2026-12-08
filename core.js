@@ -682,7 +682,13 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const readAccounts = () => { try { return JSON.parse(fs.readFileSync(accountsFile, 'utf8')).map(a => ({ ...a, refresh: decrypt(a.refresh), token: decrypt(a.token) })) } catch { return [] } }
   const writeAccounts = list => fs.writeFileSync(accountsFile, JSON.stringify(list.map(a => ({ ...a, refresh: encrypt(a.refresh), token: encrypt(a.token) }))))
   const clientId = () => settings().msClientId || '241df450-cc2b-42b9-8738-9fbbc5ef3069'
-  let pending = null
+  let pending = null, pkce = null
+  const saveLogin = async ms => {
+    const mc = await auth.minecraft(ms.access_token, text => emit('loginstep', text))
+    writeAccounts([...readAccounts().filter(a => a.uuid !== mc.uuid), { ...mc, refresh: ms.refresh_token }])
+    setSettingsRaw({ activeAccount: mc.uuid })
+    return { uuid: mc.uuid, name: mc.name }
+  }
   const running = {}, logs = {}
   async function activeAccount(uuid = settings().activeAccount) {
     const list = readAccounts(), a = list.find(a => a.uuid === uuid) || list[0]
@@ -1707,7 +1713,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const parallel = ['groupSync', 'listProfiles', 'getProfile', 'syncthingStop', 'syncthingState', 'games', 'modpacks', 'modpackVersions', 'modpackUpdate', 'cfNeeds', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'setSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
     'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'configs', 'configRead', 'configSearch', 'fixPlan', 'conflicts', 'orphans', 'serverStatus', 'serversState', 'serverDir', 'serverMods', 'packMods', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning', 'fivemList', 'fivemCreate', 'fivemUpdate', 'fivemRemove', 'fivemStatus', 'fivemStart', 'fivemStop', 'fivemRestart', 'fivemCmd', 'fivemPlayers', 'fivemKick', 'fivemResources', 'fivemSetResource', 'fivemRestartResource', 'fivemAddResource', 'fivemShare', 'fivemBuilds', 'fivemDbInfo',
     'serverProps', 'serverPlayers', 'playerAction', 'backups', 'backup', 'pluginSearch', 'shareLog', 'diagnostics', 'sha1Url', 'playitStatus', 'playitLinkStart', 'playitLinkFinish', 'syncStatus', 'snapshots', 'changelog', 'setupStatus', 'watchGame', 'playCustom', 'loadOrder', 'collections', 'collectionMods', 'endorse', 'runTool', 'diskUsage', 'friends', 'presenceTick',
-    'githubStatus', 'githubLogin', 'githubLoginFinish', 'githubLogout', 'accounts', 'loginStart', 'loginFinish', 'loginCancel', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending', 'steamCollections', 'steamCollectionItems', 'steamState', 'diskOverview']
+    'githubStatus', 'githubLogin', 'githubLoginFinish', 'githubLogout', 'accounts', 'loginStart', 'loginFinish', 'loginCancel', 'loginWithCode', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending', 'steamCollections', 'steamCollectionItems', 'steamState', 'diskOverview']
 
   // ---- Config editor: the game folder's config files as forms. The original of a file is kept in the profile (config-orig/)
   // before the app's first edit, so "changed" and Undo work even for settings without a written default.
@@ -2718,13 +2724,19 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     },
     loginFinish: async () => {
       if (!pending) throw new Error('Start the login first')
-      const mine = pending, cid = clientId(), ms = await auth.waitForToken(cid, mine, () => pending !== mine)
+      const mine = pending, ms = await auth.waitForToken(clientId(), mine, () => pending !== mine)
       pending = null
-      const mc = await auth.minecraft(ms.access_token, text => emit('loginstep', text))
-      const list = readAccounts().filter(a => a.uuid !== mc.uuid)
-      writeAccounts([...list, { ...mc, refresh: ms.refresh_token }])
-      setSettingsRaw({ activeAccount: mc.uuid })
-      return { uuid: mc.uuid, name: mc.name }
+      return saveLogin(ms)
+    },
+    // Sign-in window (main.js shows the page): PKCE verifier kept here, the page only sees its hash.
+    loginUrl: () => {
+      pkce = require('crypto').randomBytes(32).toString('base64url')
+      return { url: auth.authUrl(clientId(), require('crypto').createHash('sha256').update(pkce).digest('base64url')), redirect: auth.REDIRECT }
+    },
+    loginWithCode: async code => {
+      if (!pkce) throw new Error('Start the login first')
+      const v = pkce; pkce = null
+      return saveLogin(await auth.codeToken(clientId(), String(code), v))
     },
     loginCancel: () => (pending = null, true),
     setActiveAccount: uuid => (setSettingsRaw({ activeAccount: uuid }), true),

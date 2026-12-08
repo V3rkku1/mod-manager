@@ -118,6 +118,9 @@ const Core = require('../core'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ex
   await assert.rejects(core.skinPng('https://example.com/x.png'), /Not a Minecraft skin/)
   await assert.rejects(core.skinByName('bad name!'), /Not a Minecraft name/)
   // Microsoft login Cancel: the token wait stops without asking Microsoft.
+  // Sign-in window: PKCE challenge in the URL, code exchange needs a started login.
+  { const u = new URL((await core.loginUrl()).url); assert.equal(u.searchParams.get('code_challenge_method'), 'S256'); assert.equal(u.searchParams.get('code_challenge').length, 43) }
+  await core.loginWithCode('x').catch(() => {}); await assert.rejects(core.loginWithCode('x'), /Start the login first/)
   await assert.rejects(require('../auth').waitForToken('id', { device_code: 'x', interval: 0 }, () => true), /Stopped/)
   await assert.rejects(core.skinSet('u', { png: Buffer.from('not a png').toString('base64') }, 'classic'), /64×64/)
   console.log('extras ok')

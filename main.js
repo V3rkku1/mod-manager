@@ -315,6 +315,20 @@ app.whenReady().then(() => {
     if (p && sub === 'server') return shell.openPath(core.serverDir(id))
     if (p && sub === 'server-backups') { const d = path.join(app.getPath('userData'), 'profiles', id, 'server-backups'); require('fs').mkdirSync(d, { recursive: true }); return shell.openPath(d) }
     return p && (sub === 'files' || p.target) && shell.openPath(path.join(sub === 'files' ? path.join(app.getPath('userData'), 'profiles', id, 'files') : p.target, sub === 'files' ? '' : sub)) })
+  // Microsoft sign-in in its own window: the code comes back on the redirect, which never loads. Closing the window cancels.
+  ipcMain.handle('loginWindow', async () => {
+    const { url, redirect } = await core.loginUrl()
+    const w = new BrowserWindow({ parent: win, modal: true, width: 500, height: 680, autoHideMenuBar: true, title: 'Sign in with Microsoft',
+      webPreferences: { partition: `msauth${Date.now()}`, sandbox: true } }) // fresh in-memory session: the account picker always shows
+    const code = await new Promise((ok, no) => {
+      const hit = (e, u) => { if (!u.startsWith(redirect)) return; e.preventDefault(); const q = new URL(u).searchParams; q.get('code') ? ok(q.get('code')) : no(new Error(q.get('error_description')?.split('\r\n')[0] || 'Sign-in failed')); w.destroy() }
+      w.webContents.on('will-redirect', hit); w.webContents.on('will-navigate', hit)
+      w.webContents.setWindowOpenHandler(({ url }) => (/^https:\/\//.test(url) && shell.openExternal(url), { action: 'deny' }))
+      w.on('closed', () => no(new Error('Stopped')))
+      w.loadURL(url)
+    })
+    return core.loginWithCode(code)
+  })
   ipcMain.handle('openExternal', (_, u) => /^https:\/\//.test(u) && shell.openExternal(u))
   ipcMain.handle('fivemPanel', () => shell.openExternal('http://localhost:40120')) // txAdmin is local http, which openExternal refuses
   ipcMain.handle('fivemFolder', async (_, id) => shell.openPath(core.fivemDir(id)))

@@ -32,7 +32,13 @@ async function call(url, body, form) {
 }
 
 const SCOPE = 'XboxLive.signin offline_access'
+// Sign-in window (authorization code + PKCE). The redirect URI must be added in Azure: Authentication → Mobile and desktop applications.
+const REDIRECT = 'https://login.microsoftonline.com/common/oauth2/nativeclient'
 module.exports = {
+  REDIRECT,
+  authUrl: (clientId, challenge) => `${MS}/authorize?` + new URLSearchParams({ client_id: clientId, response_type: 'code', redirect_uri: REDIRECT, scope: SCOPE,
+    prompt: 'select_account', code_challenge: challenge, code_challenge_method: 'S256' }),
+  codeToken: (clientId, code, verifier) => call(`${MS}/token`, { grant_type: 'authorization_code', client_id: clientId, code, redirect_uri: REDIRECT, code_verifier: verifier, scope: SCOPE }, true),
   deviceCode: clientId => call(`${MS}/devicecode`, { client_id: clientId, scope: SCOPE }, true),
 
   async waitForToken(clientId, { device_code, interval = 5, expires_in = 900 }, cancelled) {

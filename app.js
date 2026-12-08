@@ -1842,8 +1842,13 @@ $('#skinBody').onclick = async e => {
   if (c || e.target.id === 'skinReset') { if (!c && !confirm('Go back to the default skin?')) return; const s = await run(() => c ? api.capeSet(skinFor, c.dataset.cape) : api.skinReset(skinFor)); if (s) drawSkin(s), toast(c ? 'Cape changed' : 'Skin reset') }
 }
 $('#addAcct').onclick = () => run(async () => {
-  const f = $('#settingsForm')
+  const f = $('#settingsForm'), b = $('#addAcct')
   if (f.msClientId.value.trim()) await api.saveSettings({ msClientId: f.msClientId.value.trim() })
+  b.disabled = true
+  try { const a = await api.loginWindow(); toast(`Signed in as ${a.name}`); showAccounts() } finally { b.disabled = false }
+})
+// Backup: device code in the browser (for when the sign-in window can't be used).
+$('#addAcctCode').onclick = () => run(async () => {
   const c = await api.loginStart(), b = $('#addAcct')
   $('#login').hidden = false; $('#loginCode').value = c.code; $('#loginUrl').textContent = c.url; $('#loginUrl').dataset.href = c.link
   $('#loginStep').textContent = 'Code copied: paste it on the page, then sign in with the Microsoft account that owns Minecraft.'
