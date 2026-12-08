@@ -998,3 +998,28 @@ body[data-ready] #shell { animation: shellIn .55s cubic-bezier(.2, .8, .2, 1) .7
 @keyframes spOut { to { opacity: 0; visibility: hidden; } }
 @keyframes shellIn { from { opacity: 0; transform: translateY(14px) scale(.985); } }
 @media (prefers-reduced-motion: reduce) { #splash, #splash *, body[data-ready] #shell { animation: none !important; transition-duration: 0s !important; transition-delay: 0s !important; } .sp-logo svg { stroke-dashoffset: 0; } }
+
+/* ---- Modern pass: calmer lists (actions light up on hover), soft tinted tags, glow focus, Options as cards ---- */
+:root { --radius: 10px; --glow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
+button { border-radius: 10px; transition: background .15s, color .15s, box-shadow .15s, transform .1s; }
+button.primary { background: linear-gradient(180deg, color-mix(in srgb, var(--accent), #fff 8%), var(--accent)); box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 30%, transparent); }
+input, select, textarea { border: 1px solid var(--line); background: color-mix(in srgb, var(--input) 85%, transparent); }
+input:hover, select:hover, textarea:hover { border-color: color-mix(in srgb, var(--line), #fff 8%); }
+input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: var(--glow); }
+.mod { background: color-mix(in srgb, var(--card) 70%, transparent); border: 1px solid color-mix(in srgb, var(--line) 50%, transparent); transition: background .15s, border-color .15s, box-shadow .15s; }
+.mod:hover { transform: none; background: var(--card); border-color: var(--line); box-shadow: 0 6px 20px rgba(0, 0, 0, .25); }
+.mod img, .mod .noicon { border-radius: 14px; }
+/* Install: a soft green chip that turns solid on the row you point at, instead of a column of bright buttons */
+.actions .act:not(.done) { background: color-mix(in srgb, var(--ok) 16%, transparent); color: color-mix(in srgb, var(--ok), #fff 35%); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 35%, transparent); }
+.mod:hover .actions .act:not(.done), .actions .act:not(.done):focus-visible { background: var(--ok); color: #fff; box-shadow: 0 2px 10px color-mix(in srgb, var(--ok) 35%, transparent); }
+.actions .act:not(.done):hover { background: var(--ok-h); }
+.tag { border-radius: 6px; font-weight: 600; letter-spacing: .01em; }
+.tag.src { background: color-mix(in srgb, #f16436 18%, transparent); color: #ff9a76; }
+.tag.src.modrinth { background: color-mix(in srgb, #1bd96a 15%, transparent); color: #4ee58f; }
+.tag.pack { background: color-mix(in srgb, var(--accent) 20%, transparent); color: color-mix(in srgb, var(--accent), #fff 45%); }
+#list > .opts { max-width: 760px; width: 100%; background: color-mix(in srgb, var(--card) 70%, transparent); border: 1px solid color-mix(in srgb, var(--line) 60%, transparent); border-radius: 16px; padding: 18px 20px; }
+#list > .opts + .opts { margin-top: 4px; }
+.opts details.more { border-top: 1px solid var(--line); padding-top: 12px; }
+.opts input[type=range] { box-shadow: none; border: 0; background: none; accent-color: var(--accent); }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 25%, transparent); border: 2px solid transparent; background-clip: padding-box; border-radius: 8px; }
+::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--muted) 45%, transparent); }

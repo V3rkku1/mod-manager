@@ -1,6 +1,6 @@
 {
   "name": "mod-manager",
-  "version": "0.42.2",
+  "version": "0.42.3",
   "description": "Mod manager for Thunderstore games and Minecraft (Modrinth) with shareable profile codes",
   "main": "main.js",
   "scripts": {
