@@ -694,7 +694,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   }
   const saveLogin = async ms => {
     const mc = await auth.minecraft(ms.access_token, text => emit('loginstep', text))
-    writeAccounts([...readAccounts().filter(a => a.uuid !== mc.uuid), { ...mc, refresh: ms.refresh_token }])
+    writeAccounts([...readAccounts().filter(a => a.uuid !== mc.uuid), { ...mc, refresh: ms.refresh_token, cid: clientId() }])
     setSettingsRaw({ activeAccount: mc.uuid })
     return { uuid: mc.uuid, name: mc.name }
   }
@@ -703,11 +703,14 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     const list = readAccounts(), a = list.find(a => a.uuid === uuid) || list[0]
     if (!a) throw new Error('Sign in with Microsoft in Settings → Accounts to play')
     if (a.expires > Date.now() + 5 * 60e3) return a
-    const ms = await auth.refresh(clientId(), a.refresh), mc = await auth.minecraft(ms.access_token)
-    const fresh = { ...a, ...mc, refresh: ms.refresh_token || a.refresh }
-    writeAccounts(list.map(x => x.uuid === a.uuid ? fresh : x))
+    // The refresh token belongs to the client ID it was made with (accounts from before 0.42.1 have none saved).
+    const ms = await auth.refresh(a.cid || clientId(), a.refresh).catch(e => { throw e.code === 'invalid_grant' ? new Error(`Microsoft sign-in for ${a.name} ran out: sign in again in Settings → Accounts`) : e })
+    const fresh = { ...a, ...await auth.minecraft(ms.access_token), refresh: ms.refresh_token || a.refresh }
+    writeAccounts(readAccounts().map(x => x.uuid === a.uuid ? fresh : x))
     return fresh
   }
+  // Renew every account shortly after start: Microsoft refresh tokens run out after 90 days unused, so opening the app keeps you signed in.
+  setTimeout(() => readAccounts().forEach(a => activeAccount(a.uuid).catch(() => {})), 20e3).unref()
   // Skin + capes of one account (Minecraft services API). A change is followed by a fresh read of the profile.
   async function skinApi(uuid, method, sub, body) {
     const a = await activeAccount(uuid); if (a.uuid !== uuid) throw new Error('Account not found')

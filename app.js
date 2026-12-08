@@ -1841,19 +1841,20 @@ $('#skinBody').onclick = async e => {
   const c = e.target.closest('[data-cape]')
   if (c || e.target.id === 'skinReset') { if (!c && !confirm('Go back to the default skin?')) return; const s = await run(() => c ? api.capeSet(skinFor, c.dataset.cape) : api.skinReset(skinFor)); if (s) drawSkin(s), toast(c ? 'Cape changed' : 'Skin reset') }
 }
+// One Sign in: phone (QR + code) and this PC (sign-in window) are both offered; whichever finishes first is used.
 $('#addAcct').onclick = () => run(async () => {
   const f = $('#settingsForm'), b = $('#addAcct')
   if (f.msClientId.value.trim()) await api.saveSettings({ msClientId: f.msClientId.value.trim() })
-  b.disabled = true
-  try { const a = await api.loginWindow(); toast(`Signed in as ${a.name}`); showAccounts() } finally { b.disabled = false }
-})
-// Backup: device code in the browser (for when the sign-in window can't be used).
-$('#addAcctCode').onclick = () => run(async () => {
-  const c = await api.loginStart(), b = $('#addAcct')
+  const c = await api.loginStart()
   $('#login').hidden = false; $('#loginBtns').hidden = true; $('#loginQr').src = c.qr; $('#loginCode').textContent = c.code; $('#loginUrl').textContent = c.url; $('#loginUrl').dataset.href = c.link
   $('#loginStep').textContent = 'Waiting for you to sign in…'
-  navigator.clipboard.writeText(c.code).catch(() => {}); b.disabled = true
-  try { const a = await api.loginFinish(); toast(`Signed in as ${a.name}`); showAccounts() } finally { $('#login').hidden = true; $('#loginBtns').hidden = false; b.disabled = false }
+  let done = null
+  const finish = a => { done = a; toast(`Signed in as ${a.name}`); showAccounts() }
+  $('#loginPc').onclick = async () => {
+    try { const a = await api.loginWindow(); api.loginCancel(); finish(a) }
+    catch (e) { if (!/Stopped/.test(e.message)) toast(e.message.replace(/^Error invoking remote method '\w+': (Error: )?/, ''), true) }
+  }
+  try { finish(await api.loginFinish()) } catch (e) { if (!done) throw e } finally { $('#login').hidden = true; $('#loginBtns').hidden = false }
 })
 $('#loginCancel').onclick = () => api.loginCancel()
 $('#skEdOpen').onclick = async () => { const a = (await api.accounts().catch(() => [])).find(a => a.active); openSkinEditor(a?.uuid, a?.skin) }

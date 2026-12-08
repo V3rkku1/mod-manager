@@ -302,10 +302,10 @@ dialog h3 { font-size: 12px; color: var(--muted); letter-spacing: .02em; margin-
 #login p { font-size: 14px; }
 #login:not([hidden]) { display: grid; grid-template-columns: 148px 1fr; gap: 4px 20px; align-items: center; padding: 16px; background: var(--input); border-radius: 12px; }
 #loginQr { grid-row: span 3; width: 148px; border-radius: 12px; }
-#login ol { margin: 0; padding-left: 18px; display: grid; gap: 8px; font-size: 14px; }
+#login ol { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 8px; font-size: 14px; }
+#login .row { align-items: center; gap: 12px; justify-content: flex-start; }
+#login .row > :first-child { flex: none; }
 #loginCode { display: block; margin-top: 6px; font: 600 22px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 3px; padding: 6px 12px; }
-#login p { margin: 0; }
-#loginCancel { justify-self: start; }
 #ctx { position: fixed; z-index: 40; background: var(--deep); border-radius: 12px; padding: 6px; display: grid; min-width: 180px; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
 #ctx button { background: none; justify-content: flex-start; color: var(--text); padding: 7px 8px; font-size: 14px; }
 #ctx button:hover { background: var(--accent); color: #fff; }
