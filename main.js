@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Tray, Menu, nativeImage, screen, session } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Tray, Menu, nativeImage, screen, session, net } = require('electron')
 const path = require('path')
 
 let win, tray, quitting, sent = false, sendThenQuit = async () => { sent = true; app.quit() } // replaced once the window exists
@@ -25,6 +25,8 @@ app.on('second-instance', (_, argv) => {
 })
 
 app.whenReady().then(() => {
+  // Node's fetch ignores the system proxy and Windows certificates (antivirus HTTPS scanning): "TypeError: fetch failed". Chromium's doesn't.
+  globalThis.fetch = net.fetch
   const secure = safeStorage.isEncryptionAvailable()
   const core = require('./core')(path.join(app.getPath('userData'), 'profiles'), {
     emit: (event, data) => win?.webContents.send('event', event, data),

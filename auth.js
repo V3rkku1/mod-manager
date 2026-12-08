@@ -26,7 +26,7 @@ async function call(url, body, form) {
     const aad = (data.error_description || '').match(/AADSTS(\d+)/)?.[1]
     const e = new Error(XERR[data.XErr] || AADERR[aad] || (/Invalid app registration/i.test(data.errorMessage || '') && 'Mojang has not approved this client ID for Minecraft yet. Wait for their email, then try again.')
       || data.error_description?.split('\r\n')[0].replace(/ Trace ID:.*/, '') || data.errorMessage || `Login failed (HTTP ${r.status})`)
-    e.code = data.error; throw e
+    e.code = data.error; e.status = r.status; throw e
   }
   return data
 }
@@ -47,7 +47,7 @@ module.exports = {
       await new Promise(r => setTimeout(r, interval * 1000))
       if (cancelled?.()) throw new Error('Stopped')
       try { return await call(`${MS}/token`, { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', client_id: clientId, device_code }, true) }
-      catch (e) { if (e.code === 'slow_down') interval += 5; else if (e.code !== 'authorization_pending') throw e }
+      catch (e) { if (e.code === 'slow_down') interval += 5; else if (e.status && e.code !== 'authorization_pending') throw e } // no status: network blip, keep polling
     }
     throw new Error('Login timed out')
   },
