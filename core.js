@@ -2728,8 +2728,8 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     loginStart: async () => {
       const cid = clientId()
       pending = await auth.deviceCode(cid)
-      // Link with ?otc= (code filled in) only in the QR: suspected of a "first party application" error, so the plain link stays as backup.
-      return { code: pending.user_code, url: pending.verification_uri, link: pending.verification_uri, qr: qrSvg(`${pending.verification_uri}?otc=${pending.user_code}`) }
+      // Never microsoft.com/link?otc=: tested, Microsoft refuses it for other apps ("first party application ... users are not permitted to consent").
+      return { code: pending.user_code, url: pending.verification_uri, link: pending.verification_uri, qr: qrSvg(pending.verification_uri) }
     },
     loginFinish: async () => {
       if (!pending) throw new Error('Start the login first')
