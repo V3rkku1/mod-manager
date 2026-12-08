@@ -41,13 +41,17 @@ module.exports = base => {
 
   const versions = async () => (manifest ??= await json(MANIFEST)).versions
 
+  // Kept byte for byte as Mojang serves it: Horizon checks its sha1. Older versions of this app saved it re-serialized
+  // (JSON.stringify output, which Mojang's own file never is): those are downloaded again, or kept when offline.
   async function vanilla(id) {
-    if (!fs.existsSync(verJson(id))) {
+    const file = verJson(id), old = fs.existsSync(file) && fs.readFileSync(file, 'utf8')
+    let ours = false; try { ours = old && old === JSON.stringify(JSON.parse(old)) } catch {}
+    if (old && !ours) return id
+    try {
       const v = (await versions()).find(v => v.id === id)
       if (!v) throw new Error(`Unknown Minecraft version ${id}`)
-      fs.mkdirSync(path.dirname(verJson(id)), { recursive: true })
-      fs.writeFileSync(verJson(id), JSON.stringify(await json(v.url)))
-    }
+      await download(v.url, file, v.sha1, true)
+    } catch (e) { if (!ours) throw e }
     return id
   }
 
