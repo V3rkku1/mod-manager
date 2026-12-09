@@ -104,8 +104,14 @@ app.whenReady().then(() => {
   // Share links: modmanager://import/<code> and modmanager://follow/<gist id>
   if (app.isPackaged) app.setAsDefaultProtocolClient('modmanager')
   global.mmCore = core
+  // Freeze report: when the main process stalls over 1 s, stalls.log in the app's data folder gets the time and the calls
+  // that were running, so a freeze can be traced to its cause.
+  const busy = new Map(); let tick = Date.now(), callN = 0
+  setInterval(() => { const late = Date.now() - tick - 250; tick = Date.now()
+    if (late > 1000) require('fs').appendFile(path.join(app.getPath('userData'), 'stalls.log'), `${new Date().toISOString()} stalled ${late} ms during: ${[...busy.values()].join(', ') || 'nothing from the window'}\n`, () => {}) }, 250).unref()
   for (const [k, fn] of Object.entries(core)) ipcMain.handle(k, async (_, ...a) => {
-    try { return await fn(...a) } catch (e) { if (e.open) shell.openExternal(e.open); throw e }
+    const n = ++callN; busy.set(n, k)
+    try { return await fn(...a) } catch (e) { if (e.open) shell.openExternal(e.open); throw e } finally { busy.delete(n) }
   })
   const loginItem = on => app.isPackaged && app.setLoginItemSettings({ openAtLogin: !!on })
   if (core.getSettings().autoStart) loginItem(true) // re-register: the exe was renamed in 0.21.1

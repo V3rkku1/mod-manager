@@ -113,17 +113,29 @@ function gamePid(dir) {
 const killTree = pid => process.platform === 'win32' ? spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }) : process.kill(pid)
 
 // Steam libraries -> installed games, from libraryfolders.vdf + appmanifest_*.acf (Windows only).
-let libsCache, libsAt = 0
-function steamLibs() {
-  if (process.platform !== 'win32') return []
-  if (Date.now() - libsAt < 60e3) return libsCache // asked for every Workshop item; registry lookups are slow
-  libsAt = Date.now(); return libsCache = findSteamLibs()
+// reg.exe takes 100-500 ms, and run synchronously it froze the whole app (every tab, every click) each time it ran: it runs
+// synchronously only the very first time an answer is needed, then refreshes in the background with the old answer kept.
+const regSync = args => { try { return execFileSync('reg', args, { windowsHide: true }).toString() } catch { return '' } }
+const regAsync = args => new Promise(ok => execFile('reg', args, { windowsHide: true }, (e, out) => ok(e ? '' : String(out))))
+const bgCached = (compute, ms = 60e3) => { // compute(reg) where reg(args) gives reg.exe's output, sync or as a promise
+  let val, at = 0, busy
+  return () => {
+    if (!at) at = Date.now(), val = compute(regSync)
+    else if (Date.now() - at > ms && !busy) busy = Promise.resolve(compute(regAsync)).then(v => { val = v; at = Date.now() }, () => {}).finally(() => { busy = null })
+    return val
+  }
 }
-function findSteamLibs() {
+// Both: the value, or a promise of it when reg returns promises.
+const then = (v, f) => v instanceof Promise ? v.then(f) : f(v)
+const steamLibs = process.platform === 'win32' ? bgCached(findSteamLibs) : () => [] // asked for every Workshop item
+function findSteamLibs(regRun) {
   // Steam's folder: the registry (per user, then the machine-wide install key), else the usual install folders.
-  const reg = (key, v) => { try { return execFileSync('reg', ['query', key, '/v', v]).toString().match(new RegExp(`${v}\\s+REG_SZ\\s+(.+)`))[1].trim() } catch {} }
-  const root = [reg('HKCU\\Software\\Valve\\Steam', 'SteamPath'), reg('HKLM\\SOFTWARE\\WOW6432Node\\Valve\\Steam', 'InstallPath'),
-    'C:\\Program Files (x86)\\Steam', 'C:\\Program Files\\Steam'].find(d => d && fs.existsSync(path.join(d, 'steamapps'))) || 'C:\\Program Files (x86)\\Steam'
+  const reg = (key, v) => then(regRun(['query', key, '/v', v]), out => out.match(new RegExp(`${v}\\s+REG_SZ\\s+(.+)`))?.[1].trim())
+  const keys = [reg('HKCU\\Software\\Valve\\Steam', 'SteamPath'), reg('HKLM\\SOFTWARE\\WOW6432Node\\Valve\\Steam', 'InstallPath')]
+  return keys.some(k => k instanceof Promise) ? Promise.all(keys).then(libsFrom) : libsFrom(keys)
+}
+function libsFrom(keys) {
+  const root = [...keys, 'C:\\Program Files (x86)\\Steam', 'C:\\Program Files\\Steam'].find(d => d && fs.existsSync(path.join(d, 'steamapps'))) || 'C:\\Program Files (x86)\\Steam'
   let vdf = ''
   try { vdf = fs.readFileSync(path.join(root, 'steamapps', 'libraryfolders.vdf'), 'utf8') } catch {}
   return [...new Set([root, ...[...vdf.matchAll(/"path"\s+"(.+?)"/g)].map(m => m[1].replace(/\\\\/g, '\\'))].map(l => path.normalize(l)))]
@@ -151,10 +163,11 @@ function epicGames() {
   } catch { return [] }
 }
 // GOG Galaxy / offline installers register games here (Windows).
+const gogOut = bgCached(reg => reg(['query', 'HKLM\\SOFTWARE\\WOW6432Node\\GOG.com\\Games', '/s']))
 function gogGames() {
   if (process.platform !== 'win32') return []
   try {
-    const out = execFileSync('reg', ['query', 'HKLM\\SOFTWARE\\WOW6432Node\\GOG.com\\Games', '/s']).toString()
+    const out = gogOut()
     return out.split(/\r?\n\r?\n/).flatMap(b => {
       const v = k => b.match(new RegExp(`^\\s+${k}\\s+REG_SZ\\s+(.+)$`, 'm'))?.[1]?.trim()
       return v('path') && v('gameName') ? [{ name: v('gameName'), dir: v('path'), exe: v('exe'), store: 'GOG' }] : []
