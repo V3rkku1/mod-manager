@@ -129,6 +129,10 @@ const K = n => api[fvKind + n], FV_TABS = { fivem: ['console', 'players', 'resou
 const fivemOpen = () => $('#app').classList.contains('fivem')
 function openFivem(id, kind = 'fivem') { closeFriends(); fvSel = id; fvKind = kind; if (!FV_TABS[kind].includes(fvTab)) fvTab = 'console'; $('#app').classList.add('fivem'); siteClose(); renderRail(); fvDraw() }
 function closeFivem() { if (fivemOpen()) $('#app').classList.remove('fivem'), clearInterval(fvTimer), renderRail() }
+// The app-wide "public address" way (Settings → Accounts), also offered on each server's Settings tab; saved on change.
+const fvTunnel = async () => { const t = (await api.playitStatus()).tunnel
+  return `<label class="setrow"><div><b>Public address via</b><small>Router (UPnP): your router opens the ports, friends join your own IP. Needs UPnP on in the router and your own public IP. For all servers</small></div>
+    <select id="fvTunnel"><option value="upnp" ${t === 'upnp' ? 'selected' : ''}>Router (UPnP)</option><option value="auto" ${t !== 'upnp' ? 'selected' : ''}>playit.gg tunnel</option></select></label>` }
 const fvHint = (icon, text) => `<div class="hint">${ic(icon)}<p>${text}</p></div>`
 async function fvDraw() {
   const kind = fvKind, list = await K('List')()
@@ -216,6 +220,7 @@ async function aceSettings(s) {
       ${row('Port', 'TCP and UDP. Each server needs its own', num('port', 1024, 65535))}
       ${row('HTTP port', 'For the server list', num('httpPort', 1024, 65535))}
       ${row('Public address on start', 'Opens the ports every time the server starts', sw('autoPublic', s.autoPublic))}
+      ${await fvTunnel()}
       ${row('Server program', c.found ? esc(c.dir) : 'Not found: install it in Steam, or pick its folder', `<button type="button" class="grow0" id="acePickDir">${ic('folder')} Pick folder</button>`)}
     </div>
     <h4>Event</h4><div class="setcard">
@@ -270,6 +275,7 @@ async function fvSettings(s) {
       ${row('Allow ScriptHook mods', 'Players may join with single-player ScriptHook mods (cheating risk)', sw('scriptHook', s.scriptHook))}
       ${row('Hide from the server list', 'Friends still join with connect &lt;address&gt;', sw('private', s.private))}
       ${row('Public address on start', 'Gets the public address every time the server starts, no button press', sw('autoPublic', s.autoPublic))}
+      ${await fvTunnel()}
     </div>
     <h4>Game</h4><div class="setcard">
       ${row('Template', s.fresh ? 'What the server starts with, like txAdmin. Qbox: roleplay framework with jobs, inventory, phone (turns on MySQL, first start takes a few minutes). Custom: any txAdmin recipe link' : 'Set up on the first start. Make a new server for another template', `<select name="template" ${s.fresh ? '' : 'disabled'}>${[['default', 'Default (CFX)'], ['qbox', 'Qbox'], ['custom', 'Custom recipe']].map(([v, t]) => `<option value="${v}" ${v === (s.template || 'default') ? 'selected' : ''}>${t}</option>`).join('')}</select>`)}
@@ -324,6 +330,7 @@ $('#fivemPage').addEventListener('click', async e => {
   }
 })
 $('#fivemPage').addEventListener('input', e => {
+  if (e.target.id === 'fvTunnel') return run(() => api.saveSettings({ tunnel: e.target.value })).then(r => r && toast(e.target.value === 'upnp' ? 'Public address: your router (UPnP)' : 'Public address: playit.gg'))
   if (e.target.id === 'fvCfgFile') return fvCfgFile = e.target.value, fvDraw()
   if (e.target.id === 'fvResQ') { const q = e.target.value.toLowerCase(); document.querySelectorAll('[data-res-row]').forEach(r => r.hidden = !r.dataset.resRow.includes(q)) }
 })
@@ -2004,7 +2011,7 @@ async function showPlayit() {
     ? `<div class="acct on"><span class="dot on"></span><b>playit.gg linked</b>
         <button type="button" class="danger" id="pitUnlink">Unlink</button></div>`
     : `<button type="button" id="pitLink" class="primary">${ic('globe')} Link playit.gg account (free)</button><div id="pitWait" class="muted small"></div>`)
-    + `<label class="setrow"><div><b>Public address for servers</b><small>What "Get public address" uses for Minecraft and FiveM servers</small></div>
+    + `<label class="setrow"><div><b>Public address for servers</b><small>What "Get public address" uses for Minecraft, FiveM and AC EVO servers</small></div>
       <select id="tunnelPick"><option value="auto" ${way === 'auto' ? 'selected' : ''}>${st.linked ? 'playit.gg (recommended)' : 'Automatic: playit.gg once linked, else bore.pub'}</option>
       <option value="upnp" ${way === 'upnp' ? 'selected' : ''}>Router (UPnP)</option><option value="bore" ${way === 'bore' ? 'selected' : ''}>bore.pub (Java only, no account)</option></select></label>
       ${way === 'upnp' ? '<p class="muted small">Your router forwards the server\'s port to this PC and friends join your own IP: fastest, no middleman. Needs UPnP turned on in the router and a public IP of your own (not shared by your provider). The port closes again when the server stops.</p>' : ''}`
