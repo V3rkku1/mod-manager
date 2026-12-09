@@ -194,6 +194,8 @@ async function fvSettings(s) {
       ${row('Public address on start', 'Gets the public address every time the server starts, no button press', sw('autoPublic', s.autoPublic))}
     </div>
     <h4>Game</h4><div class="setcard">
+      ${row('Template', s.fresh ? 'What the server starts with, like txAdmin. Qbox: roleplay framework with jobs, inventory, phone (turns on MySQL, first start takes a few minutes). Custom: any txAdmin recipe link' : 'Set up on the first start. Make a new server for another template', `<select name="template" ${s.fresh ? '' : 'disabled'}>${[['default', 'Default (CFX)'], ['qbox', 'Qbox'], ['custom', 'Custom recipe']].map(([v, t]) => `<option value="${v}" ${v === (s.template || 'default') ? 'selected' : ''}>${t}</option>`).join('')}</select>`)}
+      ${s.template === 'custom' || s.fresh ? row('Recipe link', 'For Custom: a txAdmin recipe .yaml, e.g. raw.githubusercontent.com/…/recipe.yaml', `<input name="recipeUrl" value="${esc(s.recipeUrl || '')}" placeholder="https://…yaml" ${s.fresh ? '' : 'disabled'}>`) : ''}
       ${row('GTA 5 version', 'Players need the same one. Enhanced: FiveM for GTA V Enhanced, always OneSync', `<select name="game">${[['legacy', 'Legacy'], ['enhanced', 'Enhanced']].map(([v, t]) => `<option value="${v}" ${v === (s.game || 'legacy') ? 'selected' : ''}>${t}</option>`).join('')}</select>`)}
       ${row('Game build', s.game === 'enhanced' ? 'Enhanced always runs the newest build; Base game turns off all DLC' : 'Newer builds unlock newer GTA DLC cars and maps; players download it on join', `<select name="gameBuild">${builds.map(b => `<option value="${b}" ${b === s.gameBuild ? 'selected' : ''}>${b === '1' && s.game === 'enhanced' ? 'Base game (no DLC)' : b || 'Default'}</option>`).join('')}</select>`)}
       ${row('Restart after a crash', 'At most 3 times in 10 minutes', sw('autoRestart', s.autoRestart))}
@@ -212,6 +214,7 @@ async function fvSettings(s) {
     for (const k of ['name', 'hostname', 'desc', 'tags', 'maxPlayers', 'port']) v[k] = f[k].value
     for (const k of ['onesync', 'private', 'autoRestart', 'autoPublic', 'txadmin', 'db']) v[k] = f[k].checked
     if (f.license.value.trim()) v.license = f.license.value
+    if (s.fresh) v.template = f.template.value, v.recipeUrl = f.recipeUrl.value.trim()
     if (await run(() => api.fivemUpdate(fvSel, v))) toast('Saved'), fvDraw()
   }
 }

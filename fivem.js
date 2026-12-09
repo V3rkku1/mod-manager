@@ -1,8 +1,10 @@
 // FiveM servers: instances that share one downloaded FXServer build. Each instance has its own folder with resources and a
 // server.cfg the app writes from its settings (own lines go in custom.cfg). An instance can be handed to txAdmin instead.
+// Templates: Default (cfx-server-data), Qbox or any txAdmin recipe URL, run here without txAdmin.
 // Skipped: Linux builds (fx.tar.xz), bans/permissions UI (txAdmin has them), resource store.
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), net = require('net'), { spawn, execFile } = require('child_process'), { unzipSync } = require('fflate')
-const { json, bytes, extract, write } = require('./lib')
+const { json, bytes, extract, write, inside } = require('./lib')
+const yaml = require('js-yaml')
 const VERSIONS = 'https://changelogs-live.fivem.net/api/changelog/versions/win32/server'
 // GTA V Enhanced servers are a separate build (cfx-server.exe) with no versions API: its link is read from the download page.
 const ENHANCED_PAGE = 'https://docs.fivem.net/docs/server-download/'
@@ -14,6 +16,7 @@ const MARIADB = 'https://downloads.mariadb.org/rest-api/mariadb/11.4/latest/'
 const OXMYSQL = 'https://github.com/overextended/oxmysql/releases/latest/download/oxmysql.zip'
 const DEFAULT_ON = ['mapmanager', 'chat', 'spawnmanager', 'sessionmanager', 'basic-gamemode', 'hardcap', 'rconlog']
 const BUILDS = ['', '2189', '2372', '2545', '2612', '2699', '2802', '2944', '3095', '3258', '3323', '3407']
+const QBOX = 'https://raw.githubusercontent.com/Qbox-project/txAdminRecipe/main/qbox.yaml'
 const str = (v, max) => String(v ?? '').replace(/["\r\n]/g, '').slice(0, max) // cfg values: no quotes or line breaks
 
 // Resources: folders with fxmanifest.lua / __resource.lua; [name] folders are categories and are searched inside.
@@ -36,10 +39,52 @@ function cfgText(o, license, resources, dbPassword) {
     o.gameBuild && `sv_enforceGameBuild ${o.gameBuild}`, o.private && 'sv_master1 ""', license && `sv_licenseKey "${str(license, 200)}"`,
     'add_ace group.admin command allow', 'add_ace resource.mm command allow',
     dbPassword && `set mysql_connection_string "mysql://root:${dbPassword}@127.0.0.1:${o.dbPort}/fivem?charset=utf8mb4"`,
+    // A template's own config (from its server.cfg), then resources added here.
+    o.recipeCfg && 'exec recipe.cfg',
     // oxmysql first: resources that use the database need it running.
     ...resources.filter(r => on.has(r.name)).sort((a, b) => (b.name === 'oxmysql') - (a.name === 'oxmysql')).map(r => `ensure ${r.name}`),
     'exec custom.cfg', '',
   ].filter(Boolean).join('\n')
+}
+
+// txAdmin recipe (YAML tasks) run into dir. Paths stay inside dir: a custom recipe is untrusted.
+// The recipe's server.cfg becomes recipe.cfg, minus the lines Mod Manager writes from its settings.
+// shortcut: only the actions Qbox/ESX/QBCore recipes use; others stop with an error.
+async function runRecipe(dir, text, { get = bytes, query, log = () => {} }) {
+  const rec = yaml.load(text), at = p => inside(dir, String(p))
+  if (!Array.isArray(rec?.tasks)) throw new Error('Not a txAdmin recipe (no tasks)')
+  const put = (base, files) => Object.entries(files).forEach(([f, d]) => write(base, f, d))
+  const move = (a, b, over) => { if (fs.existsSync(b)) { if (!over) return; fs.rmSync(b, { recursive: true, force: true }) } fs.mkdirSync(path.dirname(b), { recursive: true }); fs.renameSync(a, b) }
+  for (const [i, t] of rec.tasks.entries()) {
+    log(`Template step ${i + 1}/${rec.tasks.length}: ${t.action} ${t.src || t.url || t.file || t.path || ''}`)
+    switch (t.action) {
+      case 'download_github': {
+        const m = String(t.src).match(/^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(\.git)?\/?$/)
+        if (!m) throw new Error(`Not a GitHub repository: ${t.src}`)
+        const files = await extract('repo.zip', await get(`https://codeload.github.com/${m[1]}/${m[2]}/zip/${t.ref || 'HEAD'}`)), sub = t.subpath ? String(t.subpath).replace(/^\.?\/|\/$/g, '') + '/' : ''
+        put(at(t.dest), Object.fromEntries(Object.entries(files).map(([f, d]) => [f.split('/').slice(1).join('/'), d]).filter(([f]) => f.startsWith(sub)).map(([f, d]) => [f.slice(sub.length), d])))
+        break
+      }
+      case 'download_file': write(dir, path.relative(dir, at(t.path)), await get(String(t.url))); break
+      case 'unzip': { const src = at(t.src); put(at(t.dest), await extract(path.basename(src), fs.readFileSync(src))); break }
+      case 'move_path': move(at(t.src), at(t.dest), t.overwrite); break
+      case 'copy_path': fs.cpSync(at(t.src), at(t.dest), { recursive: true, force: !!t.overwrite }); break
+      case 'remove_path': fs.rmSync(at(t.path), { recursive: true, force: true }); break
+      case 'ensure_dir': fs.mkdirSync(at(t.path), { recursive: true }); break
+      case 'write_file': fs.mkdirSync(path.dirname(at(t.file)), { recursive: true }); fs[t.append ? 'appendFileSync' : 'writeFileSync'](at(t.file), String(t.data ?? '')); break
+      case 'connect_database': if (!query) throw new Error('This template needs the MySQL database'); break
+      case 'query_database': await query(t.file ? fs.readFileSync(at(t.file), 'utf8') : String(t.query)); break
+      case 'waste_time': await new Promise(ok => setTimeout(ok, Math.min(+t.seconds || 0, 30) * 1e3)); break
+      default: throw new Error(`This template uses "${t.action}", which Mod Manager can't run. Use txAdmin for it.`)
+    }
+  }
+  const cfg = path.join(dir, 'server.cfg')
+  const lines = fs.existsSync(cfg) ? fs.readFileSync(cfg, 'utf8').split(/\r?\n/) : []
+  const build = lines.map(l => l.match(/^\s*sv_enforceGameBuild\s+(\d+)/)?.[1]).find(Boolean)
+  fs.writeFileSync(path.join(dir, 'recipe.cfg'), lines.filter(l => !/\{\{(svLicense|maxClients|dbConnectionString|serverEndpoints)\}\}|^\s*(sv_enforceGameBuild|set\s+onesync)\b/.test(l))
+    .map(l => l.replace(/\{\{\w+\}\}/g, '')).join('\n'))
+  fs.rmSync(cfg, { force: true })
+  return { name: rec.name, onesync: rec.$onesync, build }
 }
 
 module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () => null, encrypt = s => s, decrypt = s => s, fetchJson = json }) => {
@@ -81,8 +126,8 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
     for (const [f, d] of Object.entries(files)) { const m = f.match(/^[^/]+\/resources\/(.+)$/); if (m) write(res, m[1], d) }
   }
 
-  const exec = (file, args, env = {}) => new Promise((ok, no) => execFile(file, args, { windowsHide: true, timeout: 60e3, env: { ...process.env, ...env } },
-    (e, out, err) => e ? no(new Error(`${path.basename(file)}: ${(err || e.message).trim().split('\n').pop()}`)) : ok(out)))
+  const exec = (file, args, env = {}, input) => new Promise((ok, no) => execFile(file, args, { windowsHide: true, timeout: 60e3, env: { ...process.env, ...env } },
+    (e, out, err) => e ? no(new Error(`${path.basename(file)}: ${(err || e.message).trim().split('\n').pop()}`)) : ok(out)).stdin.end(input))
   const waitPort = async (port, ms) => {
     for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 500)))
       if (await new Promise(ok => net.connect(port, '127.0.0.1').on('connect', function () { this.destroy(); ok(true) }).on('error', () => ok(false)))) return
@@ -126,6 +171,23 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
     execFile(path.join(dbBin, 'mariadb-admin.exe'), ['-h127.0.0.1', `-P${o.dbPort}`, '-uroot', 'shutdown'], { windowsHide: true, env: { ...process.env, MYSQL_PWD: decrypt(o.dbPassword) } }, e => e && c.kill())
     setTimeout(() => c.exitCode === null && c.kill(), 20e3)
   }
+  // Template on first start. A template that failed half way starts over clean.
+  async function install(id, o) {
+    if (!o.template || o.template === 'default') return baseResources(id)
+    if (o.recipeCfg) return
+    const dir = idir(id), url = o.template === 'qbox' ? QBOX : o.recipeUrl
+    for (const f of ['resources', 'tmp', 'recipe.cfg']) fs.rmSync(path.join(dir, f), { recursive: true, force: true })
+    log(id, `Installing the ${o.template === 'qbox' ? 'Qbox' : 'custom'} template. This downloads many resources and takes a few minutes…`)
+    const pw = decrypt(o.dbPassword)
+    const query = sql => exec(path.join(dbBin, 'mariadb.exe'), ['-h127.0.0.1', `-P${o.dbPort}`, '-uroot', 'fivem'], { MYSQL_PWD: pw }, sql)
+    const m = await runRecipe(dir, await (await fetch(url)).text(), { query: o.db ? query : undefined, log: l => log(id, l) })
+    fs.rmSync(path.join(dir, 'tmp'), { recursive: true, force: true })
+    const n = load(id)
+    if (m.onesync) n.onesync = true
+    if (n.game !== 'enhanced' && !n.gameBuild && BUILDS.includes(m.build)) n.gameBuild = m.build // the build the template was made for
+    save({ ...n, recipeCfg: true }); Object.assign(o, n, { recipeCfg: true })
+    log(id, `Template ${m.name || ''} installed`)
+  }
   // Resource folders (with an fxmanifest.lua) from an unpacked archive go to resources/[added] and are turned on.
   function addFiles(id, fallbackName, files) {
     const o = load(id), res = path.join(idir(id), 'resources', '[added]')
@@ -151,7 +213,7 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
       const used = new Set(api.list().map(o => o.port))
       let port = 30120; while (used.has(port)) port++
       return pub(save({ id, created: Date.now(), name: str(name, 40) || 'FiveM server', hostname: str(name, 120) || 'My FiveM server', desc: '', tags: '',
-        port, maxPlayers: 32, onesync: true, game: 'legacy', gameBuild: '', private: false, autoRestart: true, txadmin: false, enabled: DEFAULT_ON }))
+        port, maxPlayers: 32, onesync: true, game: 'legacy', template: 'default', gameBuild: '', private: false, autoRestart: true, txadmin: false, enabled: DEFAULT_ON }))
     },
     update: (id, patch = {}) => {
       if (run[id]) throw new Error('Stop the server before changing its settings')
@@ -167,7 +229,13 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
       if ('gameBuild' in p && api.builds(o.game).includes(String(p.gameBuild))) o.gameBuild = String(p.gameBuild)
       if (!api.builds(o.game).includes(o.gameBuild || '')) o.gameBuild = '' // switched game: Legacy build numbers fail on Enhanced
       if (p.license !== undefined) o.license = String(p.license).trim() ? encrypt(String(p.license).trim()) : ''
-      if ('db' in p) o.db = !!p.db
+      if (('template' in p || 'recipeUrl' in p) && !fs.existsSync(path.join(idir(id), 'resources'))) { // only before the first start
+        if (['default', 'qbox', 'custom'].includes(p.template)) o.template = p.template
+        if ('recipeUrl' in p) o.recipeUrl = /^https:\/\/\S+$/.test(p.recipeUrl) ? String(p.recipeUrl) : ''
+        if (o.template === 'custom' && !o.recipeUrl) throw new Error('Paste the recipe link (https://…yaml)')
+        if (o.template && o.template !== 'default') o.db = true, o.onesync = true, o.enabled = [] // templates need MySQL and start their own resources
+      }
+      if ('db' in p && (!o.template || o.template === 'default')) o.db = !!p.db
       if (o.db && !o.dbPassword) { // first time on: own port and a random root password, kept with the database
         const used = new Set(api.list().map(x => x.dbPort)); let port = 3306; while (used.has(port)) port++
         o.dbPort = port; o.dbPassword = encrypt(crypto.randomBytes(16).toString('hex'))
@@ -182,7 +250,7 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
     builds: game => game === 'enhanced' ? ENHANCED_BUILDS : BUILDS,
     // For txAdmin's setup or a database tool such as HeidiSQL.
     dbInfo: id => { const o = load(id); if (!o.dbPassword) throw new Error('Turn on the MySQL database in Settings first'); return { host: '127.0.0.1', port: o.dbPort, user: 'root', password: decrypt(o.dbPassword), database: 'fivem' } },
-    status: id => { const o = load(id), s = run[id]; return { ...pub(o), dbOn: !!dbs[id], running: !!s, ready: !!s?.ready, since: s?.since, address: s?.address, log: s?.log || lastLog[id] || [], panel: o.txadmin ? `http://localhost:${PANEL_PORT}` : null, playit: !!playitSecret() } },
+    status: id => { const o = load(id), s = run[id]; return { ...pub(o), fresh: !fs.existsSync(path.join(idir(id), 'resources')), dbOn: !!dbs[id], running: !!s, ready: !!s?.ready, since: s?.since, address: s?.address, log: s?.log || lastLog[id] || [], panel: o.txadmin ? `http://localhost:${PANEL_PORT}` : null, playit: !!playitSecret() } },
 
     start: async id => {
       const o = load(id)
@@ -193,12 +261,10 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
       const s = run[id] = { log: [], crashes: [] }; lastLog[id] = []; changed(id)
       try {
         const exe = await binary(id, o.game)
-        if (!o.txadmin) await baseResources(id)
-        if (o.db) {
-          if (!o.txadmin && !findResources(path.join(idir(id), 'resources')).some(r => r.name === 'oxmysql'))
-            log(id, 'Downloading oxmysql…'), addFiles(id, 'oxmysql', await extract('oxmysql.zip', await bytes(OXMYSQL)))
-          await dbStart(id, o)
-        }
+        if (o.db) await dbStart(id, o)
+        if (!o.txadmin) await install(id, o)
+        if (o.db && !o.txadmin && !findResources(path.join(idir(id), 'resources')).some(r => r.name === 'oxmysql'))
+          log(id, 'Downloading oxmysql…'), addFiles(id, 'oxmysql', await extract('oxmysql.zip', await bytes(OXMYSQL)))
         if (run[id] !== s) return dbStop(id), false // stopped while downloading
         let args = [], env = process.env
         if (o.txadmin) env = { ...process.env, TXHOST_DATA_PATH: path.join(idir(id), 'txData'), TXHOST_TXA_PORT: String(PANEL_PORT) }
@@ -293,3 +359,4 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
 }
 module.exports.cfgText = cfgText
 module.exports.findResources = findResources
+module.exports.runRecipe = runRecipe

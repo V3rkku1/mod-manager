@@ -43,10 +43,26 @@ const fivem = F(dir, { pit: {}, playitSecret: () => null, encrypt: s => 'enc:' +
   assert.match(dbcfg, new RegExp(`set mysql_connection_string "mysql://root:${login.password}@127\\.0\\.0\\.1:3306/fivem`))
   assert(dbcfg.indexOf('ensure oxmysql') < dbcfg.indexOf('ensure cars'))
 
+  // Templates: chosen before the first start, turn on MySQL; a recipe runs inside the folder only.
+  const t = fivem.create('Qbox'); o = fivem.update(t.id, { template: 'qbox', db: false })
+  assert.strictEqual(o.template, 'qbox'); assert.strictEqual(o.db, true); assert.deepStrictEqual(o.enabled, [])
+  assert.throws(() => fivem.update(t.id, { template: 'custom', recipeUrl: 'http://x' }), /recipe link/)
+  fs.mkdirSync(path.join(fivem.dir(t.id), 'resources')); assert.strictEqual(fivem.update(t.id, { template: 'default' }).template, 'qbox') // locked after first start
+  const rdir = fs.mkdtempSync(path.join(os.tmpdir(), 'recipe')), queries = []
+  const get = async url => url.includes('codeload') ? zipSync({ 'base-main/server.cfg': strToU8('sv_licenseKey "{{svLicense}}"\n{{serverEndpoints}}\nsv_enforceGameBuild 3258\nensure [qbx]\n{{addPrincipalsMaster}}\n'), 'base-main/db.sql': strToU8('CREATE TABLE x;'), 'base-main/res/a/fxmanifest.lua': strToU8('') }) : zipSync({ 'b/fxmanifest.lua': strToU8('') })
+  const m = await F.runRecipe(rdir, `$onesync: on\nname: Test\ntasks:\n  - action: download_github\n    src: https://github.com/o/base\n    ref: main\n    dest: ./tmp/base\n  - action: move_path\n    src: ./tmp/base/server.cfg\n    dest: ./server.cfg\n  - action: connect_database\n  - action: query_database\n    file: ./tmp/base/db.sql\n  - action: download_github\n    src: https://github.com/o/base.git\n    subpath: res\n    dest: ./resources/[x]\n  - action: download_file\n    url: https://x/b.zip\n    path: ./tmp/b.zip\n  - action: unzip\n    src: ./tmp/b.zip\n    dest: ./resources/[y]\n  - action: remove_path\n    path: ./tmp\n`, { get, query: async q => queries.push(q) })
+  assert.deepStrictEqual(m, { name: 'Test', onesync: 'on', build: '3258' }); assert.deepStrictEqual(queries, ['CREATE TABLE x;'])
+  assert.deepStrictEqual(F.findResources(path.join(rdir, 'resources')).map(r => r.name).sort(), ['a', 'b'])
+  assert.strictEqual(fs.readFileSync(path.join(rdir, 'recipe.cfg'), 'utf8'), 'ensure [qbx]\n\n'); assert(!fs.existsSync(path.join(rdir, 'server.cfg')))
+  assert.match(F.cfgText({ ...fivem.status(a.id), recipeCfg: true }, 'k', []), /exec recipe\.cfg/)
+  await assert.rejects(F.runRecipe(rdir, 'tasks:\n  - action: move_path\n    src: ../../etc\n    dest: ./x\n', {}), /Unsafe path/)
+  await assert.rejects(F.runRecipe(rdir, 'tasks:\n  - action: run_exe\n', {}), /can't run/)
+  await assert.rejects(F.runRecipe(rdir, 'tasks:\n  - action: connect_database\n', {}), /needs the MySQL/)
+
   // Start: needs a license key (unless txAdmin), and Windows.
   await assert.rejects(fivem.start(b.id), /license key/)
   if (process.platform !== 'win32') { await assert.rejects(fivem.start(a.id), /Windows only/); assert.deepStrictEqual(fivem.running(), []) }
   await assert.rejects(fivem.share(a.id), /Start the server first/)
-  assert(fivem.remove(b.id)); assert.deepStrictEqual(fivem.list().map(x => x.id), [a.id])
+  assert(fivem.remove(b.id)); assert(fivem.remove(t.id)); assert.deepStrictEqual(fivem.list().map(x => x.id), [a.id])
   console.log('fivem ok')
 })().catch(e => { console.error(e); process.exit(1) })
