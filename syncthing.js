@@ -85,7 +85,9 @@ module.exports = (dataDir, { kill = p => p.kill() } = {}) => {
       await killStale(exe); await new Promise(r => setTimeout(r, 2000 * (i + 1)))
     }
     // No usage-report question, no browser, no self-update (the app pins the version), no crash reports.
-    await api('PATCH', 'config/options', { urAccepted: -1, startBrowser: false, autoUpgradeIntervalH: 0, crashReportingEnabled: false })
+    // No router port forwarding (natEnabled): Syncthing's own UPnP forwards stayed on the router after it stopped. Friends still
+    // connect through Syncthing's relays and discovery.
+    await api('PATCH', 'config/options', { urAccepted: -1, startBrowser: false, autoUpgradeIntervalH: 0, crashReportingEnabled: false, natEnabled: false })
     myID = (await api('GET', 'system/status')).myID
     return myID
   })().catch(e => { ready = null; throw e })

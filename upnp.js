@@ -76,13 +76,15 @@ const writeJournal = (f, list) => { try { list.length ? fs.writeFileSync(f, JSON
 
 // Forwards each { port, protocol } to this PC. Resolves { ip, close() }; close() removes the forwards again.
 // journal: file listing forwards that never expire (routers without timed leases), removed by cleanup() after a crash.
-async function map(ports, description = 'Mod Manager', { journal } = {}) {
-  let desc, svc
+async function router() {
   for (const loc of await discover()) {
-    desc = await request(loc).catch(() => null); svc = desc && service(desc.data, loc)
-    if (svc) break
+    const desc = await request(loc).catch(() => null), svc = desc && service(desc.data, loc)
+    if (svc) return { desc, svc }
   }
-  if (!svc) throw new Error('Your router has UPnP but no port forwarding service')
+  throw new Error('Your router has UPnP but no port forwarding service')
+}
+async function map(ports, description = 'Mod Manager', { journal } = {}) {
+  const { desc, svc } = await router()
   const ip = (await soap(svc, 'GetExternalIPAddress')).match(/<NewExternalIPAddress>([^<]*)/)?.[1]
   if (!ip) throw new Error('The router did not say its public IP address')
   if (privateIp(ip)) throw new Error(`Your router's internet address (${ip}) is shared by your provider or behind another router, so forwarding can't work. Use playit.gg instead.`)
@@ -122,4 +124,16 @@ async function cleanup(journal) {
   return n
 }
 
-module.exports = { map, cleanup, service, privateIp }
+// Forwards to this PC whose description matches re (e.g. ones Syncthing made on its own). Returns how many were removed.
+async function removeMatching(re) {
+  const { desc, svc } = await router(), gone = []
+  for (let i = 0; i < 500; i++) { // the router's list, entry by entry, until it says there are no more
+    const e = await soap(svc, 'GetGenericPortMappingEntry', { NewPortMappingIndex: i }).catch(() => null); if (!e) break
+    const v = k => e.match(new RegExp(`<${k}>([^<]*)`))?.[1]
+    if (re.test(v('NewPortMappingDescription') || '') && v('NewInternalClient') === desc.local) gone.push({ port: v('NewExternalPort'), protocol: v('NewProtocol') })
+  }
+  for (const g of gone) await soap(svc, 'DeletePortMapping', { NewRemoteHost: '', NewExternalPort: g.port, NewProtocol: g.protocol }).catch(() => {})
+  return gone.length
+}
+
+module.exports = { map, cleanup, removeMatching, service, privateIp }

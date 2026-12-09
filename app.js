@@ -156,12 +156,26 @@ async function fvDraw() {
   $('#fvTabName').textContent = $('#fvTabs .on').textContent.trim()
   ;({ console: fvConsole, players: fvPlayers, resources: fvResources, config: fvConfig, settings: fvKind === 'acevo' ? aceSettings : fvSettings })[fvTab](s)
 }
+// Console lines come in bursts (hundreds a second while a server starts): appended once per frame, not per line. Adding to
+// textContent per line re-laid out the whole log every time and froze the window.
+let fvLogQ = []
+const fvLogAdd = line => {
+  if (fvLogQ.push(line) > 1) return
+  requestAnimationFrame(() => {
+    const v = $('#fvLog'), lines = fvLogQ; fvLogQ = []
+    if (!v) return
+    const stick = v.scrollTop + v.clientHeight >= v.scrollHeight - 30
+    v.append(lines.join('\n') + '\n')
+    if (v.childNodes.length > 400) v.textContent = v.textContent.split('\n').slice(-2001).join('\n') // keep the last 2000 lines
+    if (stick) v.scrollTop = v.scrollHeight
+  })
+}
 function fvConsole(s) {
   $('#fvBody').innerHTML = (s.address ? `<div class="banner"><div><b>${fvKind === 'acevo' ? 'Public address' : 'Friends join with F8 → <code>connect'} ${esc(s.address)}${fvKind === 'acevo' ? '' : '</code>'}</b>${fvKind === 'acevo' ? '<p>Friends find the server in the in-game server list.</p>' : ''}</div><button type="button" class="grow0" data-fvcopy="${esc(s.address)}">${ic('copy')} Copy</button></div>` : '')
     + (fvKind === 'acevo' && !s.installed ? `<div class="banner warn">${ic('alert')}<div><b>Install the AC EVO dedicated server</b><p>It's free with the game: Steam → Library → Tools → Assetto Corsa EVO Dedicated Server. Or pick its folder in Settings.</p></div><button type="button" class="grow0" id="aceInstall">Install in Steam</button></div>` : '')
     + (fvKind === 'fivem' && !s.txadmin && !s.hasLicense ? `<div class="banner warn">${ic('alert')}<div><b>Add your license key first</b><p>It's free: portal.cfx.re → Server keys. Paste it in Settings.</p></div><button type="button" class="grow0" data-fvtab="settings">Settings</button></div>` : '')
  + `<pre id="fvLog" class="console"></pre><div class="row" ${fvKind === 'fivem' ? '' : 'hidden'}><input id="fvCmd" placeholder="${s.running ? 'Console command, e.g. restart chat' : 'Start the server to send commands'}" autocomplete="off" ${s.running ? '' : 'disabled'}></div>`
-  $('#fvLog').textContent = s.log.join('\n') + '\n'; $('#fvLog').scrollTop = 1e9
+  fvLogQ = []; $('#fvLog').textContent = s.log.join('\n') + '\n'; $('#fvLog').scrollTop = 1e9
 }
 async function fvPlayers(s) {
   if (!s.running) return $('#fvBody').innerHTML = fvHint('user', 'Start the server to see who is playing.')
@@ -1377,7 +1391,7 @@ function playButton() {
   b.innerHTML = isRun ? `${ic('stop')} Stop` : st ? `${ic('refresh', 'i spin')} <span id="pplay">${esc(st)}${pct == null ? '' : ` · ${pct}%`}</span><span class="cancel">${ic('x')} Cancel</span>` : `${ic('play')} Play`
 }
 window.onEvent?.((e, d) => {
-  if (e === 'fivem' || e === 'acevo') return d.line ? e === fvKind && d.id === fvSel && $('#fvLog') && ($('#fvLog').textContent += d.line + '\n', $('#fvLog').scrollTop = 1e9)
+  if (e === 'fivem' || e === 'acevo') return d.line ? e === fvKind && d.id === fvSel && fvLogAdd(d.line)
     : e === fvKind ? fvDraw() : SERVER_KINDS.find(k => k.id === e).list().then(l => setHosted(e, l))
   if (e === 'status') {
     if (d.text === null) {
@@ -1415,12 +1429,22 @@ window.onEvent?.((e, d) => {
 })
 
 const logClass = l => /ERROR|Exception|FATAL/.test(l) ? 'e' : /WARN/.test(l) ? 'w' : ''
-function appendLog(line) {
-  const v = $('#logview'), stick = v.scrollTop + v.clientHeight >= v.scrollHeight - 30
-  const div = document.createElement('div'); div.textContent = line; div.className = logClass(line); v.append(div)
-  if (v.childElementCount > 5000) v.firstChild.remove()
-  if (stick) v.scrollTop = v.scrollHeight
+// Log lines arrive in bursts: added once per frame (one layout), not one layout per line, which froze the window.
+const logQ = new Map()
+function logBatch(v, line) {
+  const q = logQ.get(v); if (q) return q.push(line)
+  logQ.set(v, [line])
+  requestAnimationFrame(() => {
+    const lines = logQ.get(v); logQ.delete(v)
+    if (!v.isConnected) return
+    const stick = v.scrollTop + v.clientHeight >= v.scrollHeight - 30, f = document.createDocumentFragment()
+    for (const l of lines.slice(-5000)) { const d = document.createElement('div'); d.textContent = l; d.className = logClass(l); f.append(d) }
+    v.append(f)
+    for (let n = v.childElementCount - 5000; n > 0; n--) v.firstChild.remove()
+    if (stick) v.scrollTop = v.scrollHeight
+  })
 }
+const appendLog = line => { const v = $('#logview'); if (v) logBatch(v, line) }
 // Startup time (recorded when the game closes, see recordStartup in core.js); a clearly slower start names the mods added since the fastest one.
 function startupCard() {
   const s = cur.startup || []
@@ -2263,7 +2287,7 @@ function dlUpdate(d) {
 }
 
 // ---- Minecraft server ----
-const appendTo = (v, line) => { if (!v) return; const stick = v.scrollTop + v.clientHeight >= v.scrollHeight - 30; const d = document.createElement('div'); d.textContent = line; d.className = logClass(line); v.append(d); if (v.childElementCount > 5000) v.firstChild.remove(); if (stick) v.scrollTop = v.scrollHeight }
+const appendTo = (v, line) => v && logBatch(v, line)
 const syncProg = {} // pid -> { text, pct } while a shared world downloads
 const syncBar = pid => { const g = syncProg[pid]; return g ? `<div id="syncBar"><small>${esc(g.text)}${g.pct == null ? '' : ` · ${g.pct}%`}</small><progress max="100" ${g.pct == null ? '' : `value="${g.pct}"`}></progress></div>` : '' }
 let plugTimer, srvSaveT, srvTab = 'console', plugSrc = 'modrinth', selPlayers = new Set(), pfilter = 'all', smodFilter = 'all', smodQ = ''

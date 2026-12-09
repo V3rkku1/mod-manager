@@ -1,7 +1,7 @@
 // UPnP port forwarding against a fake router (SSDP + description XML + SOAP). Run: node test/test-upnp.js
 const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), dgram = require('dgram'), upnp = require('../upnp')
 assert(upnp.privateIp('100.72.1.5') && upnp.privateIp('192.168.1.2') && !upnp.privateIp('84.12.3.4') && !upnp.privateIp('100.128.0.1'))
-const calls = [], router = { permanentOnly: false, forwardsTo: null }
+const calls = [], router = { permanentOnly: false, forwardsTo: null, list: [] }
 const tag = (b, t) => b.match(new RegExp(`<${t}>([^<]*)`))?.[1]
 const srv = http.createServer((req, res) => {
   if (req.method === 'GET' && req.url === '/tv.xml') return res.end('<root><device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType></device></root>')
@@ -14,6 +14,7 @@ const srv = http.createServer((req, res) => {
     if (action === 'AddPortMapping' && tag(b, 'NewExternalPort') === '9999') return fail(718, 'ConflictInMappingEntry')
     if (action === 'AddPortMapping' && router.permanentOnly && tag(b, 'NewLeaseDuration') !== '0') return fail(725, 'OnlyPermanentLeasesSupported')
     res.end(action === 'GetExternalIPAddress' ? '<NewExternalIPAddress>84.12.3.4</NewExternalIPAddress>'
+      : action === 'GetGenericPortMappingEntry' ? (router.list[+tag(b, 'NewPortMappingIndex')] ? `<NewExternalPort>${router.list[+tag(b, 'NewPortMappingIndex')][0]}</NewExternalPort><NewProtocol>UDP</NewProtocol><NewInternalClient>${router.list[+tag(b, 'NewPortMappingIndex')][2]}</NewInternalClient><NewPortMappingDescription>${router.list[+tag(b, 'NewPortMappingIndex')][1]}</NewPortMappingDescription>` : fail(713, 'SpecifiedArrayIndexInvalid'))
       : action === 'GetSpecificPortMappingEntry' ? `<NewInternalClient>${router.forwardsTo || '127.0.0.1'}</NewInternalClient>` : '<ok/>')
   })
 }).listen(0, '127.0.0.1', async () => {
@@ -28,6 +29,10 @@ const srv = http.createServer((req, res) => {
     assert.strictEqual(m.ip, '84.12.3.4'); assert.strictEqual(m.permanent, false)
     assert.deepStrictEqual(adds(), [['25565', 'TCP', '127.0.0.1', '3600'], ['24454', 'UDP', '127.0.0.1', '3600']])
     await m.close(); assert.deepStrictEqual(dels(), ['25565TCP', '24454UDP'])
+
+    // Syncthing's own forwards to this PC are removed; another PC's and other apps' stay.
+    calls.length = 0; router.list = [[22000, 'syncthing-22000', '127.0.0.1'], [3074, 'Xbox', '127.0.0.1'], [22001, 'syncthing', '192.168.1.9']]
+    assert.strictEqual(await upnp.removeMatching(/^syncthing/i), 1); assert.deepStrictEqual(dels(), ['22000UDP']); router.list = []
 
     // A refused port undoes the ones already made.
     calls.length = 0
