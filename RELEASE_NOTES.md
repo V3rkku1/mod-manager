@@ -1,9 +1,8 @@
-## What's new in 0.43.0
+## What's new in 0.43.1
 
-**FiveM servers: GTA 5 Legacy or Enhanced**
-- New **GTA 5 version** setting: Legacy or Enhanced (FiveM for GTA V Enhanced). Each downloads its own server build.
-- Enhanced always uses OneSync and the newest game build; pick **Base game (no DLC)** to turn DLC off.
-
-**FiveM servers: templates, like txAdmin**
-- New **Template** setting, chosen before the first start: **Default (CFX)**, **Qbox** (roleplay framework with jobs, inventory and phone) or **Custom recipe** (paste any txAdmin recipe link).
-- Templates install on the first start without txAdmin, set up the MySQL database and turn on OneSync. Qbox takes a few minutes the first time.
+**FiveM servers**
+- New **Config** tab: edit server.cfg, custom.cfg, resources.cfg and a template's .cfg files right in the app. **Save & restart** applies a change while the server runs.
+- server.cfg shows as a preview (keys hidden). Turn on **Edit server.cfg yourself** in Settings to write it by hand; Settings then stop changing it.
+- The resources started on boot now live in **resources.cfg**, which is never rewritten: your order, comments and own lines stay. The Resources tab only adds or removes a resource's own line.
+- More settings: Steam Web API key, hide player IPs, allow ScriptHook mods.
+- Fixed: the folder button didn't open the server folder.

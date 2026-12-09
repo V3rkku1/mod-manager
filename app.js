@@ -182,7 +182,7 @@ async function fvConfig(s) {
   if (!files.some(f => f.name === fvCfgFile)) fvCfgFile = 'custom.cfg'
   const f = files.find(f => f.name === fvCfgFile), text = await api.fivemConfigRead(fvSel, fvCfgFile)
   $('#fvBody').innerHTML = `<div class="row fvtools"><select id="fvCfgFile" class="grow0">${files.map(x => `<option ${x.name === fvCfgFile ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select><span></span>
-      ${f.locked ? `<button type="button" class="grow0" id="fvCfgManual">${ic('pencil')} Edit server.cfg yourself</button>` : `<button type="button" class="primary grow0" id="fvCfgSave">${ic('check')} Save</button>`}</div>
+      ${f.locked ? `<button type="button" class="grow0" id="fvCfgManual">${ic('pencil')} Edit server.cfg yourself</button>` : `${s.running ? `<button type="button" class="grow0" id="fvCfgRestart" title="Save, then restart the server so the change applies">${ic('refresh')} Save &amp; restart</button>` : ''}<button type="button" class="primary grow0" id="fvCfgSave">${ic('check')} Save</button>`}</div>
     <p class="muted small">${f.locked ? 'Written by Mod Manager from Settings on every start (keys hidden here). Put your own lines in custom.cfg, or edit it yourself.'
       : fvCfgFile === 'server.cfg' ? 'You edit this file: Settings (port, players, license…) no longer change it. Turn it off in Settings to go back.'
       : fvCfgFile === 'resources.cfg' ? 'Resources started on boot, in this order. Never rewritten: the Resources tab only adds or removes a resource\'s line.'
@@ -251,6 +251,7 @@ $('#fivemPage').addEventListener('click', async e => {
   if (t.dataset.kick) { const r = await ask(`Kick ${t.dataset.name}? Reason:`, 'Kicked by the host'); if (r !== null) api.fivemKick(fvSel, t.dataset.kick, r), toast(`${t.dataset.name} kicked`) }
   if (t.dataset.resrestart) return e.preventDefault(), api.fivemRestartResource(fvSel, t.dataset.resrestart), toast(`Restarting ${t.dataset.resrestart}`)
   if (t.dataset.res) return run(() => api.fivemSetResource(fvSel, t.dataset.res, t.checked))
+  if (t.id === 'fvCfgRestart') { if (await run(() => api.fivemConfigSave(fvSel, fvCfgFile, $('#fvCfgText').value)) && await run(() => api.fivemRestart(fvSel))) toast('Saved, restarting'); return }
   if (t.id === 'fvCfgSave') { if (await run(() => api.fivemConfigSave(fvSel, fvCfgFile, $('#fvCfgText').value))) toast(`${fvCfgFile} saved`); return }
   if (t.id === 'fvCfgManual') { if (await run(() => api.fivemUpdate(fvSel, { manualCfg: true }))) toast('server.cfg is yours to edit now'), fvDraw(); return }
   if (t.id === 'fvAddRes') { const f = await api.openFile(['zip', '7z', 'rar']); if (!f) return; const added = await run(() => api.fivemAddResource(fvSel, f)); if (added) toast(`Added ${added.join(', ')}`), fvDraw() }
