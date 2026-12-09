@@ -185,6 +185,7 @@ async function fvConfig(s) {
       ${f.locked ? `<button type="button" class="grow0" id="fvCfgManual">${ic('pencil')} Edit server.cfg yourself</button>` : `<button type="button" class="primary grow0" id="fvCfgSave">${ic('check')} Save</button>`}</div>
     <p class="muted small">${f.locked ? 'Written by Mod Manager from Settings on every start (keys hidden here). Put your own lines in custom.cfg, or edit it yourself.'
       : fvCfgFile === 'server.cfg' ? 'You edit this file: Settings (port, players, license…) no longer change it. Turn it off in Settings to go back.'
+      : fvCfgFile === 'resources.cfg' ? 'Resources started on boot, in this order. Never rewritten: the Resources tab only adds or removes a resource\'s line.'
       : fvCfgFile === 'custom.cfg' ? 'Run at the end of server.cfg: your own convars, ensure lines, permissions (add_ace, add_principal).' : 'A config file in the server folder.'}${s.running ? ' Changes apply on the next restart.' : ''}</p>
     <textarea id="fvCfgText" spellcheck="false" rows="26" ${f.locked ? 'readonly' : ''}>${esc(text)}</textarea>`
 }

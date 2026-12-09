@@ -17,6 +17,7 @@ const OXMYSQL = 'https://github.com/overextended/oxmysql/releases/latest/downloa
 const DEFAULT_ON = ['mapmanager', 'chat', 'spawnmanager', 'sessionmanager', 'basic-gamemode', 'hardcap', 'rconlog']
 const BUILDS = ['', '2189', '2372', '2545', '2612', '2699', '2802', '2944', '3095', '3258', '3323', '3407']
 const QBOX = 'https://raw.githubusercontent.com/Qbox-project/txAdminRecipe/main/qbox.yaml'
+const startName = l => l.match(/^\s*(?:ensure|start)\s+(\S+)/)?.[1]
 const str = (v, max) => String(v ?? '').replace(/["\r\n]/g, '').slice(0, max) // cfg values: no quotes or line breaks
 
 // Resources: folders with fxmanifest.lua / __resource.lua; [name] folders are categories and are searched inside.
@@ -29,8 +30,7 @@ function findResources(dir, cat = '') {
   })
 }
 
-function cfgText(o, license, resources, dbPassword, steamKey) {
-  const on = new Set(o.enabled)
+function cfgText(o, license, dbPassword, steamKey) {
   return [
     '# Written by Mod Manager on every start. Put your own lines in custom.cfg.',
     `endpoint_add_tcp "0.0.0.0:${o.port}"`, `endpoint_add_udp "0.0.0.0:${o.port}"`,
@@ -40,11 +40,8 @@ function cfgText(o, license, resources, dbPassword, steamKey) {
     steamKey && `set steam_webApiKey "${str(steamKey, 100)}"`, o.hideIps && 'sv_endpointPrivacy true', o.scriptHook && 'sv_scriptHookAllowed 1',
     'add_ace group.admin command allow', 'add_ace resource.mm command allow',
     dbPassword && `set mysql_connection_string "mysql://root:${dbPassword}@127.0.0.1:${o.dbPort}/fivem?charset=utf8mb4"`,
-    // A template's own config (from its server.cfg), then resources added here.
-    o.recipeCfg && 'exec recipe.cfg',
-    // oxmysql first: resources that use the database need it running.
-    ...resources.filter(r => on.has(r.name)).sort((a, b) => (b.name === 'oxmysql') - (a.name === 'oxmysql')).map(r => `ensure ${r.name}`),
-    'exec custom.cfg', '',
+    // A template's own config (from its server.cfg), then the startup list (the Resources tab and you edit it, never rewritten).
+    o.recipeCfg && 'exec recipe.cfg', 'exec resources.cfg', 'exec custom.cfg', '',
   ].filter(Boolean).join('\n')
 }
 
@@ -96,7 +93,26 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
   const save = o => (fs.writeFileSync(path.join(idir(o.id), 'instance.json'), JSON.stringify(o, null, 1)), o)
   const pub = o => ({ ...o, license: undefined, hasLicense: !!o.license, dbPassword: undefined, steamKey: undefined, hasSteamKey: !!o.steamKey }) // secrets never go back to the window
   // server.cfg as the app writes it; masked: shown in the window as a preview.
-  const genCfg = (id, mask) => { const o = load(id), m = v => v && (mask ? '********' : decrypt(v)); return cfgText(o, m(o.license), findResources(path.join(idir(id), 'resources')), o.db && m(o.dbPassword), m(o.steamKey)) }
+  const genCfg = (id, mask) => { const o = load(id), m = v => v && (mask ? '********' : decrypt(v)); return cfgText(o, m(o.license), o.db && m(o.dbPassword), m(o.steamKey)) }
+  // Startup list: resources.cfg, made once from the saved list, then only changed line by line (Resources tab) or by you.
+  const resCfg = id => path.join(idir(id), 'resources.cfg')
+  const startList = id => {
+    if (!fs.existsSync(resCfg(id))) fs.writeFileSync(resCfg(id), ['# Resources started on boot, in this order. The Resources tab adds and removes lines here; edit freely.',
+      ...[...load(id).enabled || []].sort((a, b) => (b === 'oxmysql') - (a === 'oxmysql')).map(n => `ensure ${n}`), ''].join('\n'))
+    return fs.readFileSync(resCfg(id), 'utf8')
+  }
+  const setStart = (id, names, on) => {
+    let lines = startList(id).split(/\r?\n/)
+    for (const n of names) {
+      if (!on) { lines = lines.filter(l => startName(l) !== n); continue }
+      if (lines.some(l => startName(l) === n)) continue
+      const first = lines.findIndex(startName), at = n === 'oxmysql' && first >= 0 ? first : lines.at(-1) === '' ? lines.length - 1 : lines.length // oxmysql first: database users need it
+      lines.splice(at, 0, `ensure ${n}`)
+    }
+    fs.writeFileSync(resCfg(id), lines.join('\n'))
+  }
+  // Started by recipe.cfg / custom.cfg too (names or [category] lines).
+  const startedElsewhere = id => new Set(['recipe.cfg', 'custom.cfg'].flatMap(f => { const p = path.join(idir(id), f); return fs.existsSync(p) ? fs.readFileSync(p, 'utf8').split(/\r?\n/).map(startName).filter(Boolean) : [] }))
   const cfgPath = (id, name) => { if (!/^[\w.-]+\.cfg$/i.test(name || '')) throw new Error('Not a .cfg file'); return path.join(idir(checkId(id)), name) }
   const log = (id, line) => { const l = run[id]?.log || (lastLog[id] ||= []); l.push(line); if (l.length > 2000) l.shift(); emit('fivem', { id, line }) }
   const changed = id => emit('fivem', { id })
@@ -203,7 +219,7 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
       for (const [f, d] of Object.entries(files)) if (r ? f.startsWith(r + '/') : true) write(path.join(res, name), r ? f.slice(r.length + 1) : f, d)
       added.push(name)
     }
-    o.enabled = [...new Set([...o.enabled, ...added])]; save(o)
+    setStart(id, added, true)
     if (run[id]?.ready && !o.txadmin) api.cmd(id, 'refresh'), added.forEach(n => api.cmd(id, `ensure ${n}`))
     return added
   }
@@ -242,7 +258,7 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
         if (['default', 'qbox', 'custom'].includes(p.template)) o.template = p.template
         if ('recipeUrl' in p) o.recipeUrl = /^https:\/\/\S+$/.test(p.recipeUrl) ? String(p.recipeUrl) : ''
         if (o.template === 'custom' && !o.recipeUrl) throw new Error('Paste the recipe link (https://…yaml)')
-        if (o.template && o.template !== 'default') o.db = true, o.onesync = true, o.enabled = [] // templates need MySQL and start their own resources
+        if (o.template && o.template !== 'default') o.db = true, o.onesync = true, o.enabled = [], fs.rmSync(resCfg(id), { force: true }) // templates need MySQL and start their own resources
       }
       if ('db' in p && (!o.template || o.template === 'default')) o.db = !!p.db
       if (o.db && !o.dbPassword) { // first time on: own port and a random root password, kept with the database
@@ -277,7 +293,7 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
         if (run[id] !== s) return dbStop(id), false // stopped while downloading
         let args = [], env = process.env
         if (o.txadmin) env = { ...process.env, TXHOST_DATA_PATH: path.join(idir(id), 'txData'), TXHOST_TXA_PORT: String(PANEL_PORT) }
-        else { if (!o.manualCfg || !fs.existsSync(path.join(idir(id), 'server.cfg'))) fs.writeFileSync(path.join(idir(id), 'server.cfg'), genCfg(id)); args = ['+exec', 'server.cfg'] }
+        else { startList(id); if (!o.manualCfg || !fs.existsSync(path.join(idir(id), 'server.cfg'))) fs.writeFileSync(path.join(idir(id), 'server.cfg'), genCfg(id)); args = ['+exec', 'server.cfg'] }
         log(id, o.txadmin ? `Starting with txAdmin: http://localhost:${PANEL_PORT}` : `Starting on port ${o.port}…`)
         s.child = spawn(exe, args, { cwd: idir(id), env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
         s.since = Date.now()
@@ -327,7 +343,8 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
 
     // Config files in the server folder. server.cfg is read-only (a masked preview) unless "Edit server.cfg yourself" is on.
     configs: id => {
-      const o = load(id), names = new Set(['server.cfg', 'custom.cfg', ...fs.readdirSync(idir(id)).filter(f => /^[\w.-]+\.cfg$/i.test(f))])
+      startList(checkId(id))
+      const o = load(id), names = new Set(['server.cfg', 'resources.cfg', 'custom.cfg', ...fs.readdirSync(idir(id)).filter(f => /^[\w.-]+\.cfg$/i.test(f))])
       return [...names].map(name => ({ name, locked: name === 'server.cfg' && !o.manualCfg }))
     },
     configRead: (id, name) => {
@@ -340,12 +357,18 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
       if (name === 'server.cfg' && !load(id).manualCfg) throw new Error('Turn on "Edit server.cfg yourself" first, or put your lines in custom.cfg')
       fs.writeFileSync(f, String(text)); return true
     },
-    resources: id => { const on = new Set(load(id).enabled); return findResources(path.join(idir(id), 'resources')).map(r => ({ name: r.name, category: r.category, on: on.has(r.name) })).sort((a, b) => a.name.localeCompare(b.name)) },
-    // Turning a resource on/off is saved for the next start and applied now when the server runs.
+    resources: id => {
+      const mine = new Set(startList(checkId(id)).split(/\r?\n/).map(startName).filter(Boolean)), other = startedElsewhere(id), on = r => mine.has(r.name) || other.has(r.name) || other.has(r.category) || mine.has(r.category)
+      return findResources(path.join(idir(id), 'resources')).map(r => ({ name: r.name, category: r.category, on: on(r) })).sort((a, b) => a.name.localeCompare(b.name))
+    },
+    // Turning a resource on/off adds or removes its line in resources.cfg and applies it now when the server runs.
     setResource: (id, name, on) => {
-      const o = load(id)
-      if (!findResources(path.join(idir(id), 'resources')).some(r => r.name === name)) throw new Error('Unknown resource')
-      o.enabled = on ? [...new Set([...o.enabled, name])] : o.enabled.filter(n => n !== name); save(o)
+      const o = load(id), r = findResources(path.join(idir(id), 'resources')).find(r => r.name === name)
+      if (!r) throw new Error('Unknown resource')
+      const other = startedElsewhere(id)
+      if (!on && [r.name, r.category].some(n => other.has(n) || n !== r.name && startList(id).split(/\r?\n/).some(l => startName(l) === n)))
+        throw new Error(`${name} is started by an ensure line for it or its ${r.category || 'folder'} in recipe.cfg, custom.cfg or resources.cfg. Remove that line in Config`)
+      setStart(id, [name], on)
       if (run[id]?.ready && !o.txadmin) api.cmd(id, `${on ? 'ensure' : 'stop'} ${name}`)
       return true
     },

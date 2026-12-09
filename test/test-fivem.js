@@ -29,14 +29,21 @@ const fivem = F(dir, { pit: {}, playitSecret: () => null, encrypt: s => 'enc:' +
   const zip = path.join(dir, 'cars.zip'); fs.writeFileSync(zip, zipSync({ 'cars-main/fxmanifest.lua': strToU8('fx_version "cerulean"'), 'cars-main/stream/a.yft': strToU8('x') }))
   assert.deepStrictEqual(await fivem.addResource(a.id, zip), ['cars'])
   assert(fs.existsSync(path.join(res, '[added]/cars/stream/a.yft')))
-  const cfg = F.cfgText(fivem.status(a.id), 'cfxk_abc', F.findResources(res))
+  const cfg = F.cfgText(fivem.status(a.id), 'cfxk_abc')
   assert.match(cfg, /endpoint_add_udp "0\.0\.0\.0:1024"/); assert.match(cfg, /sv_maxclients 48/); assert.match(cfg, /set onesync off/)
-  assert.match(cfg, /ensure cars/); assert.doesNotMatch(cfg, /ensure chat/); assert.match(cfg, /sv_licenseKey "cfxk_abc"/)
+  assert.match(cfg, /exec resources\.cfg\nexec custom\.cfg/); assert.doesNotMatch(cfg, /ensure/); assert.match(cfg, /sv_licenseKey "cfxk_abc"/)
+  // Startup list: resources.cfg keeps your own edits; the Resources tab only adds/removes its lines.
+  const rcfg = () => fivem.configRead(a.id, 'resources.cfg')
+  assert.match(rcfg(), /ensure cars/); assert.doesNotMatch(rcfg(), /ensure chat\b/); assert.match(rcfg(), /ensure spawnmanager/)
+  fivem.configSave(a.id, 'resources.cfg', rcfg() + '# my note\nsetr foo 1\n'); fivem.setResource(a.id, 'chat', true)
+  assert.match(rcfg(), /# my note\nsetr foo 1\nensure chat\n$/); fivem.setResource(a.id, 'chat', false); assert.match(rcfg(), /setr foo 1\n$/)
+  fivem.configSave(a.id, 'custom.cfg', 'ensure [gameplay]'); assert.strictEqual(fivem.resources(a.id).find(r => r.name === 'spawnmanager').on, true)
+  assert.throws(() => fivem.setResource(a.id, 'spawnmanager', false), /Remove that line in Config/); fivem.configSave(a.id, 'custom.cfg', '')
 
   // Config editor: server.cfg is a masked preview until edited by hand; other .cfg files are text.
   fivem.update(a.id, { steamKey: 'STEAMKEY', hideIps: true, scriptHook: true })
   assert.strictEqual(fivem.status(a.id).steamKey, undefined); assert.strictEqual(fivem.status(a.id).hasSteamKey, true)
-  assert.deepStrictEqual(fivem.configs(a.id), [{ name: 'server.cfg', locked: true }, { name: 'custom.cfg', locked: false }])
+  assert.deepStrictEqual(fivem.configs(a.id), [{ name: 'server.cfg', locked: true }, { name: 'resources.cfg', locked: false }, { name: 'custom.cfg', locked: false }])
   let prev = fivem.configRead(a.id, 'server.cfg')
   assert.match(prev, /sv_licenseKey "\*{8}"/); assert.match(prev, /steam_webApiKey "\*{8}"/); assert.match(prev, /sv_endpointPrivacy true/); assert.match(prev, /sv_scriptHookAllowed 1/)
   assert.throws(() => fivem.configSave(a.id, 'server.cfg', 'x'), /yourself/)
@@ -53,9 +60,9 @@ const fivem = F(dir, { pit: {}, playitSecret: () => null, encrypt: s => 'enc:' +
   const login = fivem.dbInfo(a.id); assert.match(login.password, /^[0-9a-f]{32}$/); assert.notStrictEqual(login.password, fivem.dbInfo(b.id).password)
   assert.strictEqual(fivem.update(a.id, { db: false }).dbPort, 3306); fivem.update(a.id, { db: true }); assert.strictEqual(fivem.dbInfo(a.id).password, login.password) // off/on keeps the database login
   fs.mkdirSync(path.join(res, '[added]/oxmysql'), { recursive: true }); fs.writeFileSync(path.join(res, '[added]/oxmysql/fxmanifest.lua'), ''); fivem.setResource(a.id, 'oxmysql', true)
-  const dbcfg = F.cfgText(fivem.status(a.id), 'k', F.findResources(res), login.password)
+  const dbcfg = F.cfgText(fivem.status(a.id), 'k', login.password)
   assert.match(dbcfg, new RegExp(`set mysql_connection_string "mysql://root:${login.password}@127\\.0\\.0\\.1:3306/fivem`))
-  assert(dbcfg.indexOf('ensure oxmysql') < dbcfg.indexOf('ensure cars'))
+  assert(rcfg().indexOf('ensure oxmysql') < rcfg().indexOf('ensure cars')) // oxmysql goes first
 
   // Templates: chosen before the first start, turn on MySQL; a recipe runs inside the folder only.
   const t = fivem.create('Qbox'); o = fivem.update(t.id, { template: 'qbox', db: false })
@@ -68,7 +75,7 @@ const fivem = F(dir, { pit: {}, playitSecret: () => null, encrypt: s => 'enc:' +
   assert.deepStrictEqual(m, { name: 'Test', onesync: 'on', build: '3258' }); assert.deepStrictEqual(queries, ['CREATE TABLE x;'])
   assert.deepStrictEqual(F.findResources(path.join(rdir, 'resources')).map(r => r.name).sort(), ['a', 'b'])
   assert.strictEqual(fs.readFileSync(path.join(rdir, 'recipe.cfg'), 'utf8'), 'ensure [qbx]\n\n'); assert(!fs.existsSync(path.join(rdir, 'server.cfg')))
-  assert.match(F.cfgText({ ...fivem.status(a.id), recipeCfg: true }, 'k', []), /exec recipe\.cfg/)
+  assert.match(F.cfgText({ ...fivem.status(a.id), recipeCfg: true }, 'k'), /exec recipe\.cfg\nexec resources\.cfg/)
   await assert.rejects(F.runRecipe(rdir, 'tasks:\n  - action: move_path\n    src: ../../etc\n    dest: ./x\n', {}), /Unsafe path/)
   await assert.rejects(F.runRecipe(rdir, 'tasks:\n  - action: run_exe\n', {}), /can't run/)
   await assert.rejects(F.runRecipe(rdir, 'tasks:\n  - action: connect_database\n', {}), /needs the MySQL/)
