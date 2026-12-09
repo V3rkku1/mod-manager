@@ -4,6 +4,9 @@
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), net = require('net'), { spawn, execFile } = require('child_process'), { unzipSync } = require('fflate')
 const { json, bytes, extract, write } = require('./lib')
 const VERSIONS = 'https://changelogs-live.fivem.net/api/changelog/versions/win32/server'
+// GTA V Enhanced servers are a separate build (cfx-server.exe) with no versions API: its link is read from the download page.
+const ENHANCED_PAGE = 'https://docs.fivem.net/docs/server-download/'
+const ENHANCED_BUILDS = ['', '1'] // Enhanced runs only the latest game build; 1 = base game without DLC
 const BASE_RES = 'https://codeload.github.com/citizenfx/cfx-server-data/zip/refs/heads/master'
 const PANEL_PORT = 40120
 // MySQL for frameworks (ESX, QBCore…): MariaDB's portable Windows zip (checksum from its API) and the oxmysql resource.
@@ -29,7 +32,7 @@ function cfgText(o, license, resources, dbPassword) {
     '# Written by Mod Manager on every start. Put your own lines in custom.cfg.',
     `endpoint_add_tcp "0.0.0.0:${o.port}"`, `endpoint_add_udp "0.0.0.0:${o.port}"`,
     `sv_hostname "${str(o.hostname, 120)}"`, `sets sv_projectName "${str(o.hostname, 120)}"`, `sets sv_projectDesc "${str(o.desc, 200)}"`,
-    o.tags && `sets tags "${str(o.tags, 200)}"`, `sv_maxclients ${o.maxPlayers}`, `set onesync ${o.onesync ? 'on' : 'off'}`,
+    o.tags && `sets tags "${str(o.tags, 200)}"`, `sv_maxclients ${o.maxPlayers}`, `set onesync ${o.onesync || o.game === 'enhanced' ? 'on' : 'off'}`,
     o.gameBuild && `sv_enforceGameBuild ${o.gameBuild}`, o.private && 'sv_master1 ""', license && `sv_licenseKey "${str(license, 200)}"`,
     'add_ace group.admin command allow', 'add_ace resource.mm command allow',
     dbPassword && `set mysql_connection_string "mysql://root:${dbPassword}@127.0.0.1:${o.dbPort}/fivem?charset=utf8mb4"`,
@@ -49,14 +52,21 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
   const log = (id, line) => { const l = run[id]?.log || (lastLog[id] ||= []); l.push(line); if (l.length > 2000) l.shift(); emit('fivem', { id, line }) }
   const changed = id => emit('fivem', { id })
 
-  // Shared FXServer build, updated to the recommended one when a new one is out (only while no instance runs).
-  async function binary(id) {
+  // Enhanced: newest Windows build linked on the download page.
+  async function enhancedLatest() {
+    const html = await (await fetch(ENHANCED_PAGE)).text()
+    const m = html.match(/"enhanced":\{.*?"windows":\[\{[^}]*?"subtitle":"([^"]*)","downloadURL":"(https:\/\/[^"]+\.zip)"/)
+    return m && { recommended: m[1].replace(/^build /, ''), recommended_download: m[2] }
+  }
+  // Shared server build per game (Legacy, Enhanced), updated to the recommended one when a new one is out (only while no instance of that game runs).
+  async function binary(id, game) {
     if (process.platform !== 'win32') throw new Error('The FiveM server runs on Windows only in Mod Manager')
-    const exe = path.join(art, 'FXServer.exe'), verFile = path.join(art, '.version')
-    const v = await fetchJson(VERSIONS).catch(() => null), have = fs.existsSync(exe) && fs.existsSync(verFile) && fs.readFileSync(verFile, 'utf8')
-    if (v?.recommended_download && have !== v.recommended && (!have || Object.keys(run).length === 1)) {
-      log(id, `Downloading FiveM server build ${v.recommended}…`)
-      for (const [f, d] of Object.entries(await extract('server.zip', await bytes(v.recommended_download)))) write(art, f, d)
+    const enh = game === 'enhanced', dir = enh ? art + '-enhanced' : art
+    const exe = path.join(dir, enh ? 'cfx-server.exe' : 'FXServer.exe'), verFile = path.join(dir, '.version')
+    const v = await (enh ? enhancedLatest() : fetchJson(VERSIONS)).catch(() => null), have = fs.existsSync(exe) && fs.existsSync(verFile) && fs.readFileSync(verFile, 'utf8')
+    if (v?.recommended_download && have !== v.recommended && (!have || Object.keys(run).filter(i => (load(i).game === 'enhanced') === enh).length === 1)) {
+      log(id, `Downloading FiveM ${enh ? 'Enhanced ' : ''}server build ${v.recommended}…`)
+      for (const [f, d] of Object.entries(await extract('server.zip', await bytes(v.recommended_download)))) write(dir, f, d)
       fs.writeFileSync(verFile, v.recommended)
     }
     if (!fs.existsSync(exe)) throw new Error('Could not download the FiveM server. Check your internet connection.')
@@ -141,7 +151,7 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
       const used = new Set(api.list().map(o => o.port))
       let port = 30120; while (used.has(port)) port++
       return pub(save({ id, created: Date.now(), name: str(name, 40) || 'FiveM server', hostname: str(name, 120) || 'My FiveM server', desc: '', tags: '',
-        port, maxPlayers: 32, onesync: true, gameBuild: '', private: false, autoRestart: true, txadmin: false, enabled: DEFAULT_ON }))
+        port, maxPlayers: 32, onesync: true, game: 'legacy', gameBuild: '', private: false, autoRestart: true, txadmin: false, enabled: DEFAULT_ON }))
     },
     update: (id, patch = {}) => {
       if (run[id]) throw new Error('Stop the server before changing its settings')
@@ -152,7 +162,10 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
       for (const k of ['onesync', 'private', 'autoRestart', 'autoPublic', 'txadmin']) if (k in p) o[k] = !!p[k]
       if ('maxPlayers' in p) o.maxPlayers = n(p.maxPlayers, 1, 2048)
       if (!o.onesync) o.maxPlayers = Math.min(o.maxPlayers, 48) // more than 48 needs OneSync
-      if ('gameBuild' in p && BUILDS.includes(String(p.gameBuild))) o.gameBuild = String(p.gameBuild)
+      if (['legacy', 'enhanced'].includes(p.game)) o.game = p.game
+      if (o.game === 'enhanced') o.onesync = true // Enhanced has only OneSync
+      if ('gameBuild' in p && api.builds(o.game).includes(String(p.gameBuild))) o.gameBuild = String(p.gameBuild)
+      if (!api.builds(o.game).includes(o.gameBuild || '')) o.gameBuild = '' // switched game: Legacy build numbers fail on Enhanced
       if (p.license !== undefined) o.license = String(p.license).trim() ? encrypt(String(p.license).trim()) : ''
       if ('db' in p) o.db = !!p.db
       if (o.db && !o.dbPassword) { // first time on: own port and a random root password, kept with the database
@@ -166,7 +179,7 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
       fs.rmSync(idir(checkId(id)), { recursive: true, force: true }); delete lastLog[id]; return true
     },
     dir: id => idir(checkId(id)),
-    builds: () => BUILDS,
+    builds: game => game === 'enhanced' ? ENHANCED_BUILDS : BUILDS,
     // For txAdmin's setup or a database tool such as HeidiSQL.
     dbInfo: id => { const o = load(id); if (!o.dbPassword) throw new Error('Turn on the MySQL database in Settings first'); return { host: '127.0.0.1', port: o.dbPort, user: 'root', password: decrypt(o.dbPassword), database: 'fivem' } },
     status: id => { const o = load(id), s = run[id]; return { ...pub(o), dbOn: !!dbs[id], running: !!s, ready: !!s?.ready, since: s?.since, address: s?.address, log: s?.log || lastLog[id] || [], panel: o.txadmin ? `http://localhost:${PANEL_PORT}` : null, playit: !!playitSecret() } },
@@ -179,7 +192,7 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
       if (!o.txadmin && !o.license) throw new Error('Add your free license key in Settings first (portal.cfx.re → Server keys)')
       const s = run[id] = { log: [], crashes: [] }; lastLog[id] = []; changed(id)
       try {
-        const exe = await binary(id)
+        const exe = await binary(id, o.game)
         if (!o.txadmin) await baseResources(id)
         if (o.db) {
           if (!o.txadmin && !findResources(path.join(idir(id), 'resources')).some(r => r.name === 'oxmysql'))

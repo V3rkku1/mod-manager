@@ -134,7 +134,7 @@ async function fvDraw() {
   clearInterval(fvTimer)
   const s = await api.fivemStatus(fvSel)
   $('#fvSideName').textContent = s.name
-  $('#fvSideMeta').textContent = `FiveM · ${s.txadmin ? 'txAdmin' : `port ${s.port}`}`
+  $('#fvSideMeta').textContent = `FiveM${s.game === 'enhanced' ? ' Enhanced' : ''} · ${s.txadmin ? 'txAdmin' : `port ${s.port}`}`
   $('#fvName').textContent = s.name
   $('#fvState').textContent = s.running ? s.ready ? 'Online' : 'Starting…' : 'Offline'
   $('#fvState').className = 'tag ' + (s.running ? s.ready ? 'ok' : 'upd' : '')
@@ -175,7 +175,7 @@ async function fvResources(s) {
       : fvHint('package', 'The standard resources (chat, spawn, map manager…) download on the first start. Add your own with Add resource.'))
 }
 async function fvSettings(s) {
-  const builds = await api.fivemBuilds(), row = (t, d, c) => `<label class="setrow"><div><b>${t}</b>${d ? `<small>${d}</small>` : ''}</div>${c}</label>`
+  const builds = await api.fivemBuilds(s.game), row = (t, d, c) => `<label class="setrow"><div><b>${t}</b>${d ? `<small>${d}</small>` : ''}</div>${c}</label>`
   const sw = (n, on) => `<input type="checkbox" class="switch" name="${n}" ${on ? 'checked' : ''}>`
   $('#fvBody').innerHTML = `<form id="fvForm" class="srvopts"><fieldset ${s.running ? 'disabled' : ''}>
     ${s.running ? '<p class="muted small">Stop the server to change its settings.</p>' : ''}
@@ -194,7 +194,8 @@ async function fvSettings(s) {
       ${row('Public address on start', 'Gets the public address every time the server starts, no button press', sw('autoPublic', s.autoPublic))}
     </div>
     <h4>Game</h4><div class="setcard">
-      ${row('Game build', 'Newer builds unlock newer GTA DLC cars and maps; players download it on join', `<select name="gameBuild">${builds.map(b => `<option value="${b}" ${b === s.gameBuild ? 'selected' : ''}>${b || 'Default'}</option>`).join('')}</select>`)}
+      ${row('GTA 5 version', 'Players need the same one. Enhanced: FiveM for GTA V Enhanced, always OneSync', `<select name="game">${[['legacy', 'Legacy'], ['enhanced', 'Enhanced']].map(([v, t]) => `<option value="${v}" ${v === (s.game || 'legacy') ? 'selected' : ''}>${t}</option>`).join('')}</select>`)}
+      ${row('Game build', s.game === 'enhanced' ? 'Enhanced always runs the newest build; Base game turns off all DLC' : 'Newer builds unlock newer GTA DLC cars and maps; players download it on join', `<select name="gameBuild">${builds.map(b => `<option value="${b}" ${b === s.gameBuild ? 'selected' : ''}>${b === '1' && s.game === 'enhanced' ? 'Base game (no DLC)' : b || 'Default'}</option>`).join('')}</select>`)}
       ${row('Restart after a crash', 'At most 3 times in 10 minutes', sw('autoRestart', s.autoRestart))}
       ${row('Manage with txAdmin', 'FiveM\'s web panel with recipes (QBCore, ESX), bans and admins. Settings and resources here are then not used', sw('txadmin', s.txadmin))}
     </div>
@@ -207,7 +208,7 @@ async function fvSettings(s) {
   </form>`
   $('#fvForm').onsubmit = async e => {
     e.preventDefault()
-    const f = e.target.elements, v = { gameBuild: f.gameBuild.value }
+    const f = e.target.elements, v = { game: f.game.value, gameBuild: f.gameBuild.value }
     for (const k of ['name', 'hostname', 'desc', 'tags', 'maxPlayers', 'port']) v[k] = f[k].value
     for (const k of ['onesync', 'private', 'autoRestart', 'autoPublic', 'txadmin', 'db']) v[k] = f[k].checked
     if (f.license.value.trim()) v.license = f.license.value

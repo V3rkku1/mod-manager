@@ -11,6 +11,12 @@ const fivem = F(dir, { pit: {}, playitSecret: () => null, encrypt: s => 'enc:' +
   assert.strictEqual(o.license, undefined); assert.strictEqual(o.hasLicense, true)
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(fivem.dir(a.id), 'instance.json'))).license, 'enc:cfxk_abc')
   assert.throws(() => fivem.status('../x'), /Unknown FiveM server/)
+  // Enhanced: OneSync forced, Legacy build pin dropped, only '' or 1 allowed.
+  o = fivem.update(b.id, { gameBuild: '3095' }); o = fivem.update(b.id, { game: 'enhanced', onesync: false })
+  assert.strictEqual(o.game, 'enhanced'); assert.strictEqual(o.onesync, true); assert.strictEqual(o.gameBuild, '')
+  assert.strictEqual(fivem.update(b.id, { gameBuild: '3095' }).gameBuild, ''); assert.strictEqual(fivem.update(b.id, { gameBuild: '1' }).gameBuild, '1')
+  assert.strictEqual(fivem.update(b.id, { game: 'nope' }).game, 'enhanced')
+  assert.strictEqual(fivem.update(b.id, { game: 'legacy' }).gameBuild, '') // Legacy has no build 1
 
   // Resources: category folders are searched, toggles saved, zip import finds fxmanifest folders.
   const res = path.join(fivem.dir(a.id), 'resources')
