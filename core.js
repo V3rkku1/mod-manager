@@ -742,6 +742,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const upnpJournal = path.join(root, '..', 'upnp.json'), forward = (ports, name) => upnp.map(ports, `Mod Manager: ${name}`, { journal: upnpJournal })
   setTimeout(() => upnp.cleanup(upnpJournal).catch(() => {}), 5000).unref()
   const fivem = require('./fivem')(path.join(root, '..'), { emit, pit, playitSecret, encrypt, decrypt, forward: () => settings().tunnel === 'upnp' && forward })
+  const acevo = require('./acevo')(path.join(root, '..'), { emit, pit, playitSecret, encrypt, decrypt, steamLibs, forward: () => settings().tunnel === 'upnp' && forward })
   lib.progress.hook = d => emit('dl', d)
   const diff = (p, d) => {
     const have = Object.fromEntries(p.mods.filter(m => m.src !== 'local').map(m => [m.id, vidOf(m)])), want = Object.fromEntries(d.m.map(([id, v]) => [id, v]))
@@ -1723,7 +1724,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   }
   const serialDeploy = (id, o) => serial(deployRaw)(id, o)
   const parallel = ['groupSync', 'listProfiles', 'getProfile', 'syncthingStop', 'syncthingState', 'games', 'modpacks', 'modpackVersions', 'modpackUpdate', 'cfNeeds', 'mcVersions', 'search', 'checkUpdates', 'details', 'getSettings', 'setSettings', 'launch', 'exportCode', 'exportR2', 'exportFile',
-    'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'configs', 'configRead', 'configSearch', 'fixPlan', 'conflicts', 'orphans', 'serverStatus', 'serversState', 'serverDir', 'fivemDir', 'serverMods', 'packMods', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning', 'fivemList', 'fivemCreate', 'fivemUpdate', 'fivemRemove', 'fivemStatus', 'fivemStart', 'fivemStop', 'fivemRestart', 'fivemCmd', 'fivemPlayers', 'fivemKick', 'fivemResources', 'fivemSetResource', 'fivemRestartResource', 'fivemAddResource', 'fivemShare', 'fivemBuilds', 'fivemDbInfo', 'fivemConfigs', 'fivemConfigRead',
+    'preview', 'checkFollow', 'analyzeCrash', 'javaList', 'configs', 'configRead', 'configSearch', 'fixPlan', 'conflicts', 'orphans', 'serverStatus', 'serversState', 'serverDir', 'fivemDir', 'acevoDir', 'acevoCatalog', 'acevoList', 'acevoStatus', 'serverMods', 'packMods', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serversRunning', 'fivemList', 'fivemCreate', 'fivemUpdate', 'fivemRemove', 'fivemStatus', 'fivemStart', 'fivemStop', 'fivemRestart', 'fivemCmd', 'fivemPlayers', 'fivemKick', 'fivemResources', 'fivemSetResource', 'fivemRestartResource', 'fivemAddResource', 'fivemShare', 'fivemBuilds', 'fivemDbInfo', 'fivemConfigs', 'fivemConfigRead',
     'serverProps', 'serverPlayers', 'playerAction', 'backups', 'backup', 'pluginSearch', 'shareLog', 'diagnostics', 'sha1Url', 'playitStatus', 'playitLinkStart', 'playitLinkFinish', 'syncStatus', 'snapshots', 'changelog', 'setupStatus', 'watchGame', 'playCustom', 'loadOrder', 'collections', 'collectionMods', 'endorse', 'runTool', 'diskUsage', 'friends', 'presenceTick',
     'githubStatus', 'githubLogin', 'githubLoginFinish', 'githubLogout', 'accounts', 'loginStart', 'loginFinish', 'loginCancel', 'loginWithCode', 'filters', 'running', 'getLog', 'stop', 'play', 'repair', 'worlds', 'logFiles', 'readLog', 'exportMrpack', 'sharePending', 'steamCollections', 'steamCollectionItems', 'steamState', 'diskOverview']
 
@@ -2339,15 +2340,17 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     serverCmd: (pid, cmd) => { servers[pid]?.child?.stdin.write(String(cmd).replace(/\n/g, ' ') + '\n'); return true },
     serverStop: pid => {
       if (String(pid).startsWith('fivem:')) return fivem.stop(pid.slice(6)) // so tray and quit stop FiveM like the Minecraft servers
+      if (String(pid).startsWith('acevo:')) return acevo.stop(pid.slice(6))
       const s = servers[pid]; if (!s || s.saving) return true
       s.stopping = true
       if (!s.child) throw new Error('The server is still preparing — wait a moment')
       String(s.stopCmds || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).forEach(c => s.child.stdin.write(c + '\n'))
       s.child.stdin.write('stop\n'); return true
     },
-    serversRunning: () => [...Object.keys(servers), ...fivem.running().map(id => 'fivem:' + id)],
+    serversRunning: () => [...Object.keys(servers), ...fivem.running().map(id => 'fivem:' + id), ...acevo.running().map(id => 'acevo:' + id)],
     ...Object.fromEntries(Object.entries(fivem).filter(([k]) => !['running', 'dir'].includes(k)).map(([k, f]) => ['fivem' + k[0].toUpperCase() + k.slice(1), f])),
     fivemDir: fivem.dir,
+    ...Object.fromEntries(Object.entries(acevo).filter(([k]) => k !== 'running').map(([k, f]) => ['acevo' + k[0].toUpperCase() + k.slice(1), f])),
     // Quitting: 'sending' while a connected friend is still getting your newest world, 'unsent' when nobody has it and nobody
     // is online to get it, else null.
     syncthingState: async () => {

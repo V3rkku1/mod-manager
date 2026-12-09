@@ -114,27 +114,32 @@ const rbadge = (key, n) => { const pop = shownBadge[key] !== n; shownBadge[key] 
 const SERVER_KINDS = [
   { id: 'fivem', name: 'FiveM', desc: 'GTA 5 multiplayer: roleplay, racing, drifting. Windows', icon: 'server',
     create: name => api.fivemCreate(name), list: () => api.fivemList(), open: id => openFivem(id) },
+  { id: 'acevo', name: 'Assetto Corsa EVO', desc: 'Racing server: practice or race weekends. Needs the game on Steam. Windows', icon: 'server',
+    create: name => api.acevoCreate(name), list: () => api.acevoList(), open: id => openFivem(id, 'acevo') },
 ]
 let hosted = [] // every kind's servers: { kind, id, name, running, created }
 const setHosted = (kind, list) => { hosted = [...hosted.filter(h => h.kind !== kind), ...list.map(o => ({ ...o, kind }))].sort((a, b) => a.created - b.created); renderRail() }
 const loadHosted = () => Promise.all(SERVER_KINDS.map(k => k.list().then(l => setHosted(k.id, l), () => {})))
 $('#srvKinds').innerHTML = SERVER_KINDS.map((k, i) => `<label class="kindcard"><input type="radio" name="srvkind" value="${k.id}" ${i ? '' : 'checked'}><b>${ic(k.icon)} ${k.name}</b><small>${k.desc}</small></label>`).join('')
 
-// FiveM page (a FiveM server's rail icon): the server runs in the main process; this page shows and controls it.
-let fvSel = null, fvTab = 'console', fvTimer
+// Hosted server page (a server's rail icon), shared by the kinds: the server runs in the main process; this page shows and
+// controls it. fvKind picks the main-process API (api.fivemX / api.acevoX) and the tabs.
+let fvSel = null, fvTab = 'console', fvTimer, fvKind = 'fivem'
+const K = n => api[fvKind + n], FV_TABS = { fivem: ['console', 'players', 'resources', 'config', 'settings'], acevo: ['console', 'settings'] }
 const fivemOpen = () => $('#app').classList.contains('fivem')
-function openFivem(id) { closeFriends(); fvSel = id; $('#app').classList.add('fivem'); siteClose(); renderRail(); fvDraw() }
+function openFivem(id, kind = 'fivem') { closeFriends(); fvSel = id; fvKind = kind; if (!FV_TABS[kind].includes(fvTab)) fvTab = 'console'; $('#app').classList.add('fivem'); siteClose(); renderRail(); fvDraw() }
 function closeFivem() { if (fivemOpen()) $('#app').classList.remove('fivem'), clearInterval(fvTimer), renderRail() }
 const fvHint = (icon, text) => `<div class="hint">${ic(icon)}<p>${text}</p></div>`
 async function fvDraw() {
-  const list = await api.fivemList()
-  setHosted('fivem', list)
+  const kind = fvKind, list = await K('List')()
+  setHosted(kind, list)
+  if (kind !== fvKind) return // switched server kind meanwhile
   if (!fivemOpen()) return
   if (!list.some(o => o.id === fvSel)) return closeFivem(), render() // deleted
   clearInterval(fvTimer)
-  const s = await api.fivemStatus(fvSel)
+  const s = await K('Status')(fvSel)
   $('#fvSideName').textContent = s.name
-  $('#fvSideMeta').textContent = `FiveM${s.game === 'enhanced' ? ' Enhanced' : ''} · ${s.txadmin ? 'txAdmin' : `port ${s.port}`}`
+  $('#fvSideMeta').textContent = fvKind === 'acevo' ? `AC EVO · port ${s.port}` : `FiveM${s.game === 'enhanced' ? ' Enhanced' : ''} · ${s.txadmin ? 'txAdmin' : `port ${s.port}`}`
   $('#fvName').textContent = s.name
   $('#fvState').textContent = s.running ? s.ready ? 'Online' : 'Starting…' : 'Offline'
   $('#fvState').className = 'tag ' + (s.running ? s.ready ? 'ok' : 'upd' : '')
@@ -143,14 +148,15 @@ async function fvDraw() {
   $('#fvRestart').disabled = !s.running
   $('#fvShare').disabled = !s.running || !!s.address
   $('#fvPanel').hidden = !s.txadmin; $('#fvPanel').disabled = !s.ready
-  document.querySelectorAll('#fvTabs [data-fvtab]').forEach(b => b.classList.toggle('on', b.dataset.fvtab === fvTab))
+  document.querySelectorAll('#fvTabs [data-fvtab]').forEach(b => (b.classList.toggle('on', b.dataset.fvtab === fvTab), b.hidden = !FV_TABS[fvKind].includes(b.dataset.fvtab)))
   $('#fvTabName').textContent = $('#fvTabs .on').textContent.trim()
-  ;({ console: fvConsole, players: fvPlayers, resources: fvResources, config: fvConfig, settings: fvSettings })[fvTab](s)
+  ;({ console: fvConsole, players: fvPlayers, resources: fvResources, config: fvConfig, settings: fvKind === 'acevo' ? aceSettings : fvSettings })[fvTab](s)
 }
 function fvConsole(s) {
-  $('#fvBody').innerHTML = (s.address ? `<div class="banner"><div><b>Friends join with F8 → <code>connect ${esc(s.address)}</code></b></div><button type="button" class="grow0" data-fvcopy="${esc(s.address)}">${ic('copy')} Copy</button></div>` : '')
-    + (!s.txadmin && !s.hasLicense ? `<div class="banner warn">${ic('alert')}<div><b>Add your license key first</b><p>It's free: portal.cfx.re → Server keys. Paste it in Settings.</p></div><button type="button" class="grow0" data-fvtab="settings">Settings</button></div>` : '')
-    + `<pre id="fvLog" class="console"></pre><div class="row"><input id="fvCmd" placeholder="${s.running ? 'Console command, e.g. restart chat' : 'Start the server to send commands'}" autocomplete="off" ${s.running ? '' : 'disabled'}></div>`
+  $('#fvBody').innerHTML = (s.address ? `<div class="banner"><div><b>${fvKind === 'acevo' ? 'Public address' : 'Friends join with F8 → <code>connect'} ${esc(s.address)}${fvKind === 'acevo' ? '' : '</code>'}</b>${fvKind === 'acevo' ? '<p>Friends find the server in the in-game server list.</p>' : ''}</div><button type="button" class="grow0" data-fvcopy="${esc(s.address)}">${ic('copy')} Copy</button></div>` : '')
+    + (fvKind === 'acevo' && !s.installed ? `<div class="banner warn">${ic('alert')}<div><b>Install the AC EVO dedicated server</b><p>It's free with the game: Steam → Library → Tools → Assetto Corsa EVO Dedicated Server. Or pick its folder in Settings.</p></div><button type="button" class="grow0" id="aceInstall">Install in Steam</button></div>` : '')
+    + (fvKind === 'fivem' && !s.txadmin && !s.hasLicense ? `<div class="banner warn">${ic('alert')}<div><b>Add your license key first</b><p>It's free: portal.cfx.re → Server keys. Paste it in Settings.</p></div><button type="button" class="grow0" data-fvtab="settings">Settings</button></div>` : '')
+ + `<pre id="fvLog" class="console"></pre><div class="row" ${fvKind === 'fivem' ? '' : 'hidden'}><input id="fvCmd" placeholder="${s.running ? 'Console command, e.g. restart chat' : 'Start the server to send commands'}" autocomplete="off" ${s.running ? '' : 'disabled'}></div>`
   $('#fvLog').textContent = s.log.join('\n') + '\n'; $('#fvLog').scrollTop = 1e9
 }
 async function fvPlayers(s) {
@@ -188,6 +194,60 @@ async function fvConfig(s) {
       : fvCfgFile === 'resources.cfg' ? 'Resources started on boot, in this order. Never rewritten: the Resources tab only adds or removes a resource\'s line.'
       : fvCfgFile === 'custom.cfg' ? 'Run at the end of server.cfg: your own convars, ensure lines, permissions (add_ace, add_principal).' : 'A config file in the server folder.'}${s.running ? ' Changes apply on the next restart.' : ''}</p>
     <textarea id="fvCfgText" spellcheck="false" rows="26" ${f.locked ? 'readonly' : ''}>${esc(text)}</textarea>`
+}
+// AC EVO settings: tracks and cars come from the installed server program's own lists.
+async function aceSettings(s) {
+  const c = await api.acevoCatalog(fvSel), row = (t, d, x) => `<label class="setrow"><div><b>${t}</b>${d ? `<small>${d}</small>` : ''}</div>${x}</label>`
+  const sw = (n, on) => `<input type="checkbox" class="switch" name="${n}" ${on ? 'checked' : ''}>`, num = (n, lo, hi) => `<input name="${n}" type="number" class="num" min="${lo}" max="${hi}" value="${s[n]}">`
+  const sel = (n, opts) => `<select name="${n}">${opts.map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(s[n]) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`
+  const tracks = (s.mode === 'race' ? c.race : c.practice).map(e => [`${e.track}|${e.layout}|${e.event_name}`, `${e.track} ${e.layout} · ${(e.track_length / 1000).toFixed(2)} km · ${e.max_pit_slot || '?'} pits`])
+  const want = new Set(s.cars), on = car => want.size ? want.has(car.name) : car.is_selected
+  const human = v => v.toLowerCase().replace(/_/g, ' ').replace(/^./, x => x.toUpperCase())
+  $('#fvBody').innerHTML = `<form id="fvForm" class="srvopts"><fieldset ${s.running ? 'disabled' : ''}>
+    ${s.running ? '<p class="muted small">Stop the server to change its settings.</p>' : ''}
+    <h4>Server</h4><div class="setcard">
+      ${row('Name', 'Shown in Mod Manager', `<input name="name" value="${esc(s.name)}" maxlength="40">`)}
+      ${row('Server name', 'Shown in the in-game server list', `<input name="hostname" value="${esc(s.hostname)}" maxlength="80">`)}
+      ${row('Password', 'Empty: anyone can join', `<input name="password" value="${esc(s.password)}" maxlength="40" autocomplete="off">`)}
+      ${row('Admin password', 'Log in as admin while driving. Stored encrypted', `<input name="adminPassword" type="password" placeholder="${s.hasAdmin ? 'Saved: type to replace' : 'Optional'}" autocomplete="off">`)}
+      ${row('Ranked', 'Counts for driver ratings', sw('ranked', s.ranked))}
+      ${row('Car setups allowed', 'Off: everyone drives the default setup', sw('tuning', s.tuning))}
+      ${row('Max players', 'Capped by the track\'s pit boxes', num('maxPlayers', 1, 64))}
+      ${row('Port', 'TCP and UDP. Each server needs its own', num('port', 1024, 65535))}
+      ${row('HTTP port', 'For the server list', num('httpPort', 1024, 65535))}
+      ${row('Public address on start', 'Opens the ports every time the server starts', sw('autoPublic', s.autoPublic))}
+      ${row('Server program', c.found ? esc(c.dir) : 'Not found: install it in Steam, or pick its folder', `<button type="button" class="grow0" id="acePickDir">${ic('folder')} Pick folder</button>`)}
+    </div>
+    <h4>Event</h4><div class="setcard">
+      ${row('Mode', 'Race weekend: practice, qualifying, warmup and race', sel('mode', [['practice', 'Practice'], ['race', 'Race weekend']]))}
+      ${row('Track', c.found ? 'Save after changing Mode to see its tracks' : 'Install the server program to see tracks', sel('track', [['', 'Pick a track'], ...tracks]))}
+      ${row('Weather', '', sel('weather', ['CLEAR', 'SCATTERED_CLOUDS', 'BROKEN_CLOUDS', 'OVERCAST', 'DRIZZLE', 'RAIN', 'HEAVY_RAIN', 'DAMP'].map(w => [w, human(w)])))}
+      ${row('Changing weather', '', sw('dynamicWeather', s.dynamicWeather))}
+      ${row('Track grip at start', '', sel('grip', [['GREEN', 'Green'], ['FAST', 'Fast'], ['OPTIMUM', 'Optimum']]))}
+      ${row('Start time', 'Hour of the day', num('hour', 0, 23))}
+      ${row('Time speed', '', sel('timeSpeed', [1, 2, 4, 8, 16, 32, 64, 128].map(x => [x, `${x}×`])))}
+      ${row('Repeat the event', 'Starts over when it ends', sw('cycle', s.cycle))}
+      ${row('Restart after a crash', 'At most 3 times in 10 minutes', sw('autoRestart', s.autoRestart))}
+    </div>
+    <h4>Sessions (minutes)</h4><div class="setcard">
+      ${row('Practice', s.mode === 'race' ? '0 = none' : '', num('practiceMin', 0, 600))}
+      ${s.mode === 'race' ? `${row('Qualifying', '0 = none', num('qualifyMin', 0, 120))}${row('Warmup', '0 = none', num('warmupMin', 0, 30))}
+        ${row('Race', '', num('raceMin', 1, 600))}${row('Race by laps', '0 = race by time above', num('raceLaps', 0, 200))}` : ''}
+    </div>
+    <h4>Cars</h4>${c.cars.length ? `<div class="row"><button type="button" class="grow0" data-acecars="all">All</button><button type="button" class="grow0" data-acecars="none">None</button></div>
+      <div class="setcard">${c.cars.map(car => `<label class="setrow"><div><b>${esc(car.display_name || car.name)}</b></div><input type="checkbox" class="switch" name="car" value="${esc(car.name)}" ${on(car) ? 'checked' : ''}></label>`).join('')}</div>`
+      : '<p class="muted small">Install the server program to pick cars.</p>'}
+    <div class="row fvsave"><button type="submit" class="primary grow0">${ic('check')} Save</button><span></span><button type="button" class="danger grow0" id="fvDelete">${ic('trash')} Delete server</button></div>
+  </fieldset></form>`
+  $('#fvForm').onsubmit = async e => {
+    e.preventDefault()
+    const f = e.target.elements, v = {}
+    for (const k of ['name', 'hostname', 'password', 'maxPlayers', 'port', 'httpPort', 'mode', 'track', 'weather', 'grip', 'hour', 'timeSpeed', 'practiceMin', 'qualifyMin', 'warmupMin', 'raceMin', 'raceLaps']) if (f[k]) v[k] = f[k].value
+    for (const k of ['ranked', 'tuning', 'autoPublic', 'dynamicWeather', 'cycle', 'autoRestart']) v[k] = f[k].checked
+    if (f.adminPassword.value) v.adminPassword = f.adminPassword.value
+    if (c.cars.length) v.cars = [...e.target.querySelectorAll('[name=car]:checked')].map(x => x.value)
+    if (await run(() => api.acevoUpdate(fvSel, v))) toast('Saved'), fvDraw()
+  }
 }
 async function fvSettings(s) {
   const builds = await api.fivemBuilds(s.game), row = (t, d, c) => `<label class="setrow"><div><b>${t}</b>${d ? `<small>${d}</small>` : ''}</div>${c}</label>`
@@ -238,11 +298,11 @@ async function fvSettings(s) {
     if (await run(() => api.fivemUpdate(fvSel, v))) toast('Saved'), fvDraw()
   }
 }
-$('#fvStart').onclick = async () => { $('#fvStart').disabled = true; const on = $('#fvStart').classList.contains('danger'); await run(() => on ? api.fivemStop(fvSel) : api.fivemStart(fvSel)); $('#fvStart').disabled = false; fvDraw() }
-$('#fvRestart').onclick = () => run(() => api.fivemRestart(fvSel))
-$('#fvShare').onclick = async () => { $('#fvShare').disabled = true; await run(() => api.fivemShare(fvSel)); fvTab = 'console'; fvDraw() }
+$('#fvStart').onclick = async () => { $('#fvStart').disabled = true; const on = $('#fvStart').classList.contains('danger'); await run(() => on ? K('Stop')(fvSel) : K('Start')(fvSel)); $('#fvStart').disabled = false; fvDraw() }
+$('#fvRestart').onclick = () => run(() => K('Restart')(fvSel))
+$('#fvShare').onclick = async () => { $('#fvShare').disabled = true; await run(() => K('Share')(fvSel)); fvTab = 'console'; fvDraw() }
 $('#fvPanel').onclick = () => api.fivemPanel()
-$('#fvFolder').onclick = () => fvSel && api.fivemFolder(fvSel)
+$('#fvFolder').onclick = () => fvSel && K('Folder')(fvSel)
 $('#fivemPage').addEventListener('click', async e => {
   const t = e.target.closest('button, input.switch'); if (!t) return
   if (t.dataset.fvtab) return fvTab = t.dataset.fvtab, fvDraw()
@@ -255,9 +315,12 @@ $('#fivemPage').addEventListener('click', async e => {
   if (t.id === 'fvCfgSave') { if (await run(() => api.fivemConfigSave(fvSel, fvCfgFile, $('#fvCfgText').value))) toast(`${fvCfgFile} saved`); return }
   if (t.id === 'fvCfgManual') { if (await run(() => api.fivemUpdate(fvSel, { manualCfg: true }))) toast('server.cfg is yours to edit now'), fvDraw(); return }
   if (t.id === 'fvAddRes') { const f = await api.openFile(['zip', '7z', 'rar']); if (!f) return; const added = await run(() => api.fivemAddResource(fvSel, f)); if (added) toast(`Added ${added.join(', ')}`), fvDraw() }
+  if (t.id === 'aceInstall') return api.acevoInstall()
+  if (t.id === 'acePickDir') { const d = await api.pickFolder(); if (d && await run(() => api.acevoUpdate(fvSel, { serverDir: d }))) toast('Server folder set'), fvDraw(); return }
+  if (t.dataset.acecars !== undefined) { document.querySelectorAll('#fvBody [name=car]').forEach(c => c.checked = t.dataset.acecars === 'all'); return }
   if (t.id === 'fvDelete') {
-    if (!confirm(`Delete "${$('#fvName').textContent}"?\n\nIts resources, settings, MySQL database and txAdmin data are deleted for good.`)) return
-    if (await run(() => api.fivemRemove(fvSel))) fvSel = null, toast('Server deleted'), fvDraw()
+    if (!confirm(`Delete "${$('#fvName').textContent}"?\n\n${fvKind === 'acevo' ? 'Its settings are deleted for good (the server program stays in Steam).' : 'Its resources, settings, MySQL database and txAdmin data are deleted for good.'}`)) return
+    if (await run(() => K('Remove')(fvSel))) fvSel = null, toast('Server deleted'), fvDraw()
   }
 })
 $('#fivemPage').addEventListener('input', e => {
@@ -272,7 +335,7 @@ function renderRail() {
     + groups.map(g => (g ? `<div class="sep"></div><div class="rail-group" title="${esc(g)}">${esc(g)}</div>` : '')
     + profiles.filter(p => (p.group || '') === g).map(p => `<button class="pfp ${p.id === cur?.id ? 'on' : ''} ${running.has(p.id) ? 'playing' : ''} ${p.shared ? 'shared' : ''} ${srvState[p.id]?.online ? 'srvon' : ''}" data-id="${p.id}" data-tip="${esc(p.name)}${p.shared ? ' · shared group' : ''}${srvState[p.id] ? ` · server ${srvState[p.id].online ? `online (${srvState[p.id].players.length} playing)` : 'starting'}` : ''}">${avatar(p)}${rbadge(p.id, Object.keys(updates[p.id] || {}).length)}</button>`).join('')).join('')
     + (profiles.length ? '<div class="sep"></div>' : '')
-    + hosted.map(h => `<button class="pfp hosted ${h.running ? 'srvon' : ''} ${$('#app').classList.contains(h.kind) && h.id === fvSel ? 'on' : ''}" data-srv="${h.kind}:${h.id}"
+    + hosted.map(h => `<button class="pfp hosted ${h.running ? 'srvon' : ''} ${fivemOpen() && h.kind === fvKind && h.id === fvSel ? 'on' : ''}" data-srv="${h.kind}:${h.id}"
         data-tip="${esc(h.name)} · ${SERVER_KINDS.find(k => k.id === h.kind)?.name} server${h.running ? h.ready ? ' · online' : ' · starting' : ''}">${esc((h.name.trim().split(/\s+/).length > 1 ? h.name.trim().split(/\s+/).map(w => [...w][0]).join('') : h.name).slice(0, 2).toUpperCase())}</button>`).join('')
     + (hosted.length ? '<div class="sep"></div>' : '')
     + `<button class="pfp add" id="add" data-tip="New profile or server">${ic('plus')}</button>`
@@ -1307,7 +1370,8 @@ function playButton() {
   b.innerHTML = isRun ? `${ic('stop')} Stop` : st ? `${ic('refresh', 'i spin')} <span id="pplay">${esc(st)}${pct == null ? '' : ` · ${pct}%`}</span><span class="cancel">${ic('x')} Cancel</span>` : `${ic('play')} Play`
 }
 window.onEvent?.((e, d) => {
-  if (e === 'fivem') return d.line ? d.id === fvSel && $('#fvLog') && ($('#fvLog').textContent += d.line + '\n', $('#fvLog').scrollTop = 1e9) : fvDraw()
+  if (e === 'fivem' || e === 'acevo') return d.line ? e === fvKind && d.id === fvSel && $('#fvLog') && ($('#fvLog').textContent += d.line + '\n', $('#fvLog').scrollTop = 1e9)
+    : e === fvKind ? fvDraw() : SERVER_KINDS.find(k => k.id === e).list().then(l => setHosted(e, l))
   if (e === 'status') {
     if (d.text === null) {
       running.delete(d.pid); delete status[d.pid]

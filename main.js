@@ -339,6 +339,8 @@ app.whenReady().then(() => {
   ipcMain.handle('openExternal', (_, u) => /^https:\/\//.test(u) && shell.openExternal(u))
   ipcMain.handle('fivemPanel', () => shell.openExternal('http://localhost:40120')) // txAdmin is local http, which openExternal refuses
   ipcMain.handle('fivemFolder', async (_, id) => shell.openPath(core.fivemDir(id)))
+  ipcMain.handle('acevoFolder', async (_, id) => shell.openPath(core.acevoDir(id)))
+  ipcMain.handle('acevoInstall', () => shell.openExternal('steam://install/4564210')) // Steam's own install dialog for the server tool
   // Screenshots of a Minecraft profile: the newest 60 as small JPEG thumbnails (the page can't show file:// pictures).
   const shotDir = id => { try { const p = core.getProfile(id); return p.type === 'modrinth' && p.target && path.join(p.target, 'screenshots') } catch { return null } }
   ipcMain.handle('screenshots', async (_, id) => {
