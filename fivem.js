@@ -29,7 +29,7 @@ function findResources(dir, cat = '') {
   })
 }
 
-function cfgText(o, license, resources, dbPassword) {
+function cfgText(o, license, resources, dbPassword, steamKey) {
   const on = new Set(o.enabled)
   return [
     '# Written by Mod Manager on every start. Put your own lines in custom.cfg.',
@@ -37,6 +37,7 @@ function cfgText(o, license, resources, dbPassword) {
     `sv_hostname "${str(o.hostname, 120)}"`, `sets sv_projectName "${str(o.hostname, 120)}"`, `sets sv_projectDesc "${str(o.desc, 200)}"`,
     o.tags && `sets tags "${str(o.tags, 200)}"`, `sv_maxclients ${o.maxPlayers}`, `set onesync ${o.onesync || o.game === 'enhanced' ? 'on' : 'off'}`,
     o.gameBuild && `sv_enforceGameBuild ${o.gameBuild}`, o.private && 'sv_master1 ""', license && `sv_licenseKey "${str(license, 200)}"`,
+    steamKey && `set steam_webApiKey "${str(steamKey, 100)}"`, o.hideIps && 'sv_endpointPrivacy true', o.scriptHook && 'sv_scriptHookAllowed 1',
     'add_ace group.admin command allow', 'add_ace resource.mm command allow',
     dbPassword && `set mysql_connection_string "mysql://root:${dbPassword}@127.0.0.1:${o.dbPort}/fivem?charset=utf8mb4"`,
     // A template's own config (from its server.cfg), then resources added here.
@@ -93,7 +94,10 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
   const checkId = id => { if (!/^[a-z0-9]+$/.test(id || '') || !fs.existsSync(path.join(idir(id), 'instance.json'))) throw new Error('Unknown FiveM server'); return id }
   const load = id => JSON.parse(fs.readFileSync(path.join(idir(checkId(id)), 'instance.json'), 'utf8'))
   const save = o => (fs.writeFileSync(path.join(idir(o.id), 'instance.json'), JSON.stringify(o, null, 1)), o)
-  const pub = o => ({ ...o, license: undefined, hasLicense: !!o.license, dbPassword: undefined }) // secrets never go back to the window
+  const pub = o => ({ ...o, license: undefined, hasLicense: !!o.license, dbPassword: undefined, steamKey: undefined, hasSteamKey: !!o.steamKey }) // secrets never go back to the window
+  // server.cfg as the app writes it; masked: shown in the window as a preview.
+  const genCfg = (id, mask) => { const o = load(id), m = v => v && (mask ? '********' : decrypt(v)); return cfgText(o, m(o.license), findResources(path.join(idir(id), 'resources')), o.db && m(o.dbPassword), m(o.steamKey)) }
+  const cfgPath = (id, name) => { if (!/^[\w.-]+\.cfg$/i.test(name || '')) throw new Error('Not a .cfg file'); return path.join(idir(checkId(id)), name) }
   const log = (id, line) => { const l = run[id]?.log || (lastLog[id] ||= []); l.push(line); if (l.length > 2000) l.shift(); emit('fivem', { id, line }) }
   const changed = id => emit('fivem', { id })
 
@@ -221,7 +225,12 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
       if ('name' in p) o.name = str(p.name, 40) || o.name
       for (const k of ['hostname', 'desc', 'tags']) if (k in p) o[k] = str(p[k], k === 'hostname' ? 120 : 200)
       if ('port' in p) o.port = n(p.port, 1024, 65535)
-      for (const k of ['onesync', 'private', 'autoRestart', 'autoPublic', 'txadmin']) if (k in p) o[k] = !!p[k]
+      for (const k of ['onesync', 'private', 'autoRestart', 'autoPublic', 'txadmin', 'hideIps', 'scriptHook']) if (k in p) o[k] = !!p[k]
+      if (p.steamKey !== undefined) o.steamKey = String(p.steamKey).trim() ? encrypt(String(p.steamKey).trim()) : ''
+      if ('manualCfg' in p && !!p.manualCfg !== !!o.manualCfg) { // switching on: start from what the app wrote
+        if (p.manualCfg) save(o), fs.writeFileSync(path.join(idir(id), 'server.cfg'), genCfg(id).replace(/^# Written by .*\n/, '# Edited in Mod Manager. Settings here no longer change this file.\n'))
+        o.manualCfg = !!p.manualCfg
+      }
       if ('maxPlayers' in p) o.maxPlayers = n(p.maxPlayers, 1, 2048)
       if (!o.onesync) o.maxPlayers = Math.min(o.maxPlayers, 48) // more than 48 needs OneSync
       if (['legacy', 'enhanced'].includes(p.game)) o.game = p.game
@@ -257,7 +266,7 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
       if (run[id]) return true
       const clash = Object.keys(run).map(load).find(x => x.port === o.port || (o.txadmin && x.txadmin))
       if (clash) throw new Error(clash.port === o.port ? `${clash.name} already uses port ${o.port}. Pick another port in Settings.` : 'Only one txAdmin server can run at a time')
-      if (!o.txadmin && !o.license) throw new Error('Add your free license key in Settings first (portal.cfx.re → Server keys)')
+      if (!o.txadmin && !o.license && !o.manualCfg) throw new Error('Add your free license key in Settings first (portal.cfx.re → Server keys)')
       const s = run[id] = { log: [], crashes: [] }; lastLog[id] = []; changed(id)
       try {
         const exe = await binary(id, o.game)
@@ -268,7 +277,7 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
         if (run[id] !== s) return dbStop(id), false // stopped while downloading
         let args = [], env = process.env
         if (o.txadmin) env = { ...process.env, TXHOST_DATA_PATH: path.join(idir(id), 'txData'), TXHOST_TXA_PORT: String(PANEL_PORT) }
-        else fs.writeFileSync(path.join(idir(id), 'server.cfg'), cfgText(load(id), decrypt(o.license), findResources(path.join(idir(id), 'resources')), o.db && decrypt(o.dbPassword))), args = ['+exec', 'server.cfg']
+        else { if (!o.manualCfg || !fs.existsSync(path.join(idir(id), 'server.cfg'))) fs.writeFileSync(path.join(idir(id), 'server.cfg'), genCfg(id)); args = ['+exec', 'server.cfg'] }
         log(id, o.txadmin ? `Starting with txAdmin: http://localhost:${PANEL_PORT}` : `Starting on port ${o.port}…`)
         s.child = spawn(exe, args, { cwd: idir(id), env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
         s.since = Date.now()
@@ -316,6 +325,21 @@ module.exports = (dataDir, { emit = () => {}, pit, playitSecret, forward = () =>
     },
     kick: (id, player, reason = 'Kicked') => api.cmd(id, `clientkick ${+player} ${str(reason, 100)}`),
 
+    // Config files in the server folder. server.cfg is read-only (a masked preview) unless "Edit server.cfg yourself" is on.
+    configs: id => {
+      const o = load(id), names = new Set(['server.cfg', 'custom.cfg', ...fs.readdirSync(idir(id)).filter(f => /^[\w.-]+\.cfg$/i.test(f))])
+      return [...names].map(name => ({ name, locked: name === 'server.cfg' && !o.manualCfg }))
+    },
+    configRead: (id, name) => {
+      const f = cfgPath(id, name), o = load(id)
+      if (name === 'server.cfg' && !o.manualCfg) return genCfg(id, true)
+      return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''
+    },
+    configSave: (id, name, text) => {
+      const f = cfgPath(id, name)
+      if (name === 'server.cfg' && !load(id).manualCfg) throw new Error('Turn on "Edit server.cfg yourself" first, or put your lines in custom.cfg')
+      fs.writeFileSync(f, String(text)); return true
+    },
     resources: id => { const on = new Set(load(id).enabled); return findResources(path.join(idir(id), 'resources')).map(r => ({ name: r.name, category: r.category, on: on.has(r.name) })).sort((a, b) => a.name.localeCompare(b.name)) },
     // Turning a resource on/off is saved for the next start and applied now when the server runs.
     setResource: (id, name, on) => {

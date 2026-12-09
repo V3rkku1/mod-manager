@@ -145,7 +145,7 @@ async function fvDraw() {
   $('#fvPanel').hidden = !s.txadmin; $('#fvPanel').disabled = !s.ready
   document.querySelectorAll('#fvTabs [data-fvtab]').forEach(b => b.classList.toggle('on', b.dataset.fvtab === fvTab))
   $('#fvTabName').textContent = $('#fvTabs .on').textContent.trim()
-  ;({ console: fvConsole, players: fvPlayers, resources: fvResources, settings: fvSettings })[fvTab](s)
+  ;({ console: fvConsole, players: fvPlayers, resources: fvResources, config: fvConfig, settings: fvSettings })[fvTab](s)
 }
 function fvConsole(s) {
   $('#fvBody').innerHTML = (s.address ? `<div class="banner"><div><b>Friends join with F8 → <code>connect ${esc(s.address)}</code></b></div><button type="button" class="grow0" data-fvcopy="${esc(s.address)}">${ic('copy')} Copy</button></div>` : '')
@@ -174,6 +174,20 @@ async function fvResources(s) {
         <span class="row grow0">${s.ready && r.on ? `<button type="button" class="icon" data-resrestart="${esc(r.name)}" title="Restart this resource">${ic('refresh')}</button>` : ''}<input type="checkbox" class="switch" data-res="${esc(r.name)}" ${r.on ? 'checked' : ''}></span></label>`).join('')}</div>`
       : fvHint('package', 'The standard resources (chat, spawn, map manager…) download on the first start. Add your own with Add resource.'))
 }
+// Config: every .cfg in the server folder as text. server.cfg is the app's own unless "Edit server.cfg yourself" is on.
+let fvCfgFile = 'custom.cfg'
+async function fvConfig(s) {
+  if (s.txadmin) return $('#fvBody').innerHTML = fvHint('file', 'This server is managed in txAdmin: edit server.cfg there (CFG Editor).')
+  const files = await api.fivemConfigs(fvSel)
+  if (!files.some(f => f.name === fvCfgFile)) fvCfgFile = 'custom.cfg'
+  const f = files.find(f => f.name === fvCfgFile), text = await api.fivemConfigRead(fvSel, fvCfgFile)
+  $('#fvBody').innerHTML = `<div class="row fvtools"><select id="fvCfgFile" class="grow0">${files.map(x => `<option ${x.name === fvCfgFile ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select><span></span>
+      ${f.locked ? `<button type="button" class="grow0" id="fvCfgManual">${ic('pencil')} Edit server.cfg yourself</button>` : `<button type="button" class="primary grow0" id="fvCfgSave">${ic('check')} Save</button>`}</div>
+    <p class="muted small">${f.locked ? 'Written by Mod Manager from Settings on every start (keys hidden here). Put your own lines in custom.cfg, or edit it yourself.'
+      : fvCfgFile === 'server.cfg' ? 'You edit this file: Settings (port, players, license…) no longer change it. Turn it off in Settings to go back.'
+      : fvCfgFile === 'custom.cfg' ? 'Run at the end of server.cfg: your own convars, ensure lines, permissions (add_ace, add_principal).' : 'A config file in the server folder.'}${s.running ? ' Changes apply on the next restart.' : ''}</p>
+    <textarea id="fvCfgText" spellcheck="false" rows="26" ${f.locked ? 'readonly' : ''}>${esc(text)}</textarea>`
+}
 async function fvSettings(s) {
   const builds = await api.fivemBuilds(s.game), row = (t, d, c) => `<label class="setrow"><div><b>${t}</b>${d ? `<small>${d}</small>` : ''}</div>${c}</label>`
   const sw = (n, on) => `<input type="checkbox" class="switch" name="${n}" ${on ? 'checked' : ''}>`
@@ -184,12 +198,15 @@ async function fvSettings(s) {
       ${row('Server name', 'Shown in the FiveM server list', `<input name="hostname" value="${esc(s.hostname)}" maxlength="120">`)}
       ${row('Description', '', `<input name="desc" value="${esc(s.desc)}" maxlength="200">`)}
       ${row('Tags', 'Comma separated, e.g. roleplay, drift', `<input name="tags" value="${esc(s.tags)}" maxlength="200">`)}
+      ${row('Steam Web API key', `Lets players use Steam identifiers (many frameworks need it). Free at <a data-href="https://steamcommunity.com/dev/apikey">steamcommunity.com</a>. Stored encrypted`, `<input name="steamKey" type="password" placeholder="${s.hasSteamKey ? 'Saved: type to replace' : 'Optional'}" autocomplete="off">`)}
       ${row('License key', `Free at <a data-href="https://portal.cfx.re/servers/registration-keys">portal.cfx.re</a>. Stored encrypted on this PC`, `<input name="license" type="password" placeholder="${s.hasLicense ? 'Saved: type to replace' : 'cfxk_…'}" autocomplete="off">`)}
     </div>
     <h4>Players and network</h4><div class="setcard">
       ${row('Max players', 'Up to 48 without OneSync, 2048 with it', `<input name="maxPlayers" type="number" class="num" min="1" max="2048" value="${s.maxPlayers}">`)}
       ${row('Port', 'TCP and UDP. Each server needs its own', `<input name="port" type="number" class="num" min="1024" max="65535" value="${s.port}">`)}
       ${row('OneSync', 'Server-side game state: needed for more than 48 players and most frameworks', sw('onesync', s.onesync))}
+      ${row('Hide player IPs', 'Players can\'t see each other\'s IP addresses', sw('hideIps', s.hideIps))}
+      ${row('Allow ScriptHook mods', 'Players may join with single-player ScriptHook mods (cheating risk)', sw('scriptHook', s.scriptHook))}
       ${row('Hide from the server list', 'Friends still join with connect &lt;address&gt;', sw('private', s.private))}
       ${row('Public address on start', 'Gets the public address every time the server starts, no button press', sw('autoPublic', s.autoPublic))}
     </div>
@@ -198,6 +215,7 @@ async function fvSettings(s) {
       ${s.template === 'custom' || s.fresh ? row('Recipe link', 'For Custom: a txAdmin recipe .yaml, e.g. raw.githubusercontent.com/…/recipe.yaml', `<input name="recipeUrl" value="${esc(s.recipeUrl || '')}" placeholder="https://…yaml" ${s.fresh ? '' : 'disabled'}>`) : ''}
       ${row('GTA 5 version', 'Players need the same one. Enhanced: FiveM for GTA V Enhanced, always OneSync', `<select name="game">${[['legacy', 'Legacy'], ['enhanced', 'Enhanced']].map(([v, t]) => `<option value="${v}" ${v === (s.game || 'legacy') ? 'selected' : ''}>${t}</option>`).join('')}</select>`)}
       ${row('Game build', s.game === 'enhanced' ? 'Enhanced always runs the newest build; Base game turns off all DLC' : 'Newer builds unlock newer GTA DLC cars and maps; players download it on join', `<select name="gameBuild">${builds.map(b => `<option value="${b}" ${b === s.gameBuild ? 'selected' : ''}>${b === '1' && s.game === 'enhanced' ? 'Base game (no DLC)' : b || 'Default'}</option>`).join('')}</select>`)}
+      ${row('Edit server.cfg yourself', 'Off: Mod Manager writes server.cfg from these settings on every start. On: you edit it in Config and these settings stop changing it', sw('manualCfg', s.manualCfg))}
       ${row('Restart after a crash', 'At most 3 times in 10 minutes', sw('autoRestart', s.autoRestart))}
       ${row('Manage with txAdmin', 'FiveM\'s web panel with recipes (QBCore, ESX), bans and admins. Settings and resources here are then not used', sw('txadmin', s.txadmin))}
     </div>
@@ -212,8 +230,9 @@ async function fvSettings(s) {
     e.preventDefault()
     const f = e.target.elements, v = { game: f.game.value, gameBuild: f.gameBuild.value }
     for (const k of ['name', 'hostname', 'desc', 'tags', 'maxPlayers', 'port']) v[k] = f[k].value
-    for (const k of ['onesync', 'private', 'autoRestart', 'autoPublic', 'txadmin', 'db']) v[k] = f[k].checked
+    for (const k of ['onesync', 'private', 'autoRestart', 'autoPublic', 'txadmin', 'db', 'hideIps', 'scriptHook', 'manualCfg']) v[k] = f[k].checked
     if (f.license.value.trim()) v.license = f.license.value
+    if (f.steamKey.value.trim()) v.steamKey = f.steamKey.value
     if (s.fresh) v.template = f.template.value, v.recipeUrl = f.recipeUrl.value.trim()
     if (await run(() => api.fivemUpdate(fvSel, v))) toast('Saved'), fvDraw()
   }
@@ -231,6 +250,8 @@ $('#fivemPage').addEventListener('click', async e => {
   if (t.dataset.kick) { const r = await ask(`Kick ${t.dataset.name}? Reason:`, 'Kicked by the host'); if (r !== null) api.fivemKick(fvSel, t.dataset.kick, r), toast(`${t.dataset.name} kicked`) }
   if (t.dataset.resrestart) return e.preventDefault(), api.fivemRestartResource(fvSel, t.dataset.resrestart), toast(`Restarting ${t.dataset.resrestart}`)
   if (t.dataset.res) return run(() => api.fivemSetResource(fvSel, t.dataset.res, t.checked))
+  if (t.id === 'fvCfgSave') { if (await run(() => api.fivemConfigSave(fvSel, fvCfgFile, $('#fvCfgText').value))) toast(`${fvCfgFile} saved`); return }
+  if (t.id === 'fvCfgManual') { if (await run(() => api.fivemUpdate(fvSel, { manualCfg: true }))) toast('server.cfg is yours to edit now'), fvDraw(); return }
   if (t.id === 'fvAddRes') { const f = await api.openFile(['zip', '7z', 'rar']); if (!f) return; const added = await run(() => api.fivemAddResource(fvSel, f)); if (added) toast(`Added ${added.join(', ')}`), fvDraw() }
   if (t.id === 'fvDelete') {
     if (!confirm(`Delete "${$('#fvName').textContent}"?\n\nIts resources, settings, MySQL database and txAdmin data are deleted for good.`)) return
@@ -238,9 +259,10 @@ $('#fivemPage').addEventListener('click', async e => {
   }
 })
 $('#fivemPage').addEventListener('input', e => {
+  if (e.target.id === 'fvCfgFile') return fvCfgFile = e.target.value, fvDraw()
   if (e.target.id === 'fvResQ') { const q = e.target.value.toLowerCase(); document.querySelectorAll('[data-res-row]').forEach(r => r.hidden = !r.dataset.resRow.includes(q)) }
 })
-$('#fivemPage').addEventListener('keydown', e => { if (e.target.id === 'fvCmd' && e.key === 'Enter' && e.target.value.trim()) api.fivemCmd(fvSel, e.target.value), e.target.value = '' })
+$('#fivemPage').addEventListener('keydown', e => { if (e.target.id === 'fvCfgText' && (e.ctrlKey || e.metaKey) && e.key === 's') return e.preventDefault(), $('#fvCfgSave')?.click(); if (e.target.id === 'fvCmd' && e.key === 'Enter' && e.target.value.trim()) api.fivemCmd(fvSel, e.target.value), e.target.value = '' })
 function renderRail() {
   if (railDrag) return
   const groups = [...new Set(profiles.map(p => p.group || ''))].sort()

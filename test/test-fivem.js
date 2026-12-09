@@ -33,6 +33,20 @@ const fivem = F(dir, { pit: {}, playitSecret: () => null, encrypt: s => 'enc:' +
   assert.match(cfg, /endpoint_add_udp "0\.0\.0\.0:1024"/); assert.match(cfg, /sv_maxclients 48/); assert.match(cfg, /set onesync off/)
   assert.match(cfg, /ensure cars/); assert.doesNotMatch(cfg, /ensure chat/); assert.match(cfg, /sv_licenseKey "cfxk_abc"/)
 
+  // Config editor: server.cfg is a masked preview until edited by hand; other .cfg files are text.
+  fivem.update(a.id, { steamKey: 'STEAMKEY', hideIps: true, scriptHook: true })
+  assert.strictEqual(fivem.status(a.id).steamKey, undefined); assert.strictEqual(fivem.status(a.id).hasSteamKey, true)
+  assert.deepStrictEqual(fivem.configs(a.id), [{ name: 'server.cfg', locked: true }, { name: 'custom.cfg', locked: false }])
+  let prev = fivem.configRead(a.id, 'server.cfg')
+  assert.match(prev, /sv_licenseKey "\*{8}"/); assert.match(prev, /steam_webApiKey "\*{8}"/); assert.match(prev, /sv_endpointPrivacy true/); assert.match(prev, /sv_scriptHookAllowed 1/)
+  assert.throws(() => fivem.configSave(a.id, 'server.cfg', 'x'), /yourself/)
+  assert.throws(() => fivem.configRead(a.id, '../instance.json'), /Not a \.cfg/)
+  fivem.configSave(a.id, 'custom.cfg', 'set foo 1'); assert.strictEqual(fivem.configRead(a.id, 'custom.cfg'), 'set foo 1')
+  fivem.update(a.id, { manualCfg: true })
+  prev = fivem.configRead(a.id, 'server.cfg'); assert.match(prev, /sv_licenseKey "cfxk_abc"/); assert.match(prev, /^# Edited in Mod Manager/)
+  fivem.configSave(a.id, 'server.cfg', 'mine'); fivem.update(a.id, { port: 30200 }); assert.strictEqual(fivem.configRead(a.id, 'server.cfg'), 'mine') // settings don't overwrite it
+  fivem.update(a.id, { manualCfg: false, port: 1024, steamKey: '', hideIps: false, scriptHook: false }); fs.rmSync(path.join(fivem.dir(a.id), 'server.cfg'))
+
   // MySQL: own port and password per server, password never sent to the window, oxmysql ensured first.
   o = fivem.update(a.id, { db: true }); const o2 = fivem.update(b.id, { db: true })
   assert.strictEqual(o.dbPort, 3306); assert.strictEqual(o2.dbPort, 3307); assert.strictEqual(o.dbPassword, undefined)
