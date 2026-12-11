@@ -14,6 +14,10 @@ const updater = () => {
   au.on('error', e => win?.webContents.send('event', 'appUpdate', { error: String(e?.message || e).split('\n')[0].slice(0, 200) }))
   return au
 }
+// Crashes go to errors.log in the app's data folder (Settings → General → Copy debug info includes it).
+const logErr = (what, e) => { try { require('fs').appendFileSync(path.join(app.getPath('userData'), 'errors.log'), `${new Date().toISOString()} ${what}: ${e?.stack || e}\n`) } catch {} }
+process.on('uncaughtException', e => logErr('crash', e))
+process.on('unhandledRejection', e => logErr('unhandled', e))
 const nxmArg = argv => argv.find(a => a.startsWith('nxm://'))
 const linkArg = argv => argv.find(a => a.startsWith('modmanager://'))
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -364,6 +368,11 @@ app.whenReady().then(() => {
   // Silent (no installer wizard) and start the app again afterwards.
   ipcMain.handle('installUpdate', () => updater().quitAndInstall(true, true))
   ipcMain.handle('appVersion', () => app.getVersion())
+  // For bug reports: version, system, and the end of the error and freeze logs.
+  ipcMain.handle('debugInfo', () => {
+    const tail = f => { try { return require('fs').readFileSync(path.join(app.getPath('userData'), f), 'utf8').split('\n').slice(-31).join('\n').trim() || '(empty)' } catch { return '(none)' } }
+    return `Mod Manager ${app.getVersion()} · Electron ${process.versions.electron} · ${process.platform} ${require('os').release()} ${process.arch} · ${Math.round(require('os').totalmem() / 1073741824)} GB RAM\n\nerrors.log:\n${tail('errors.log')}\n\nstalls.log:\n${tail('stalls.log')}`
+  })
   ipcMain.handle('downloadUpdate', () => updater().downloadUpdate())
   // Settings > App > Check for updates. A found update downloads in the background and shows the bar when ready.
   ipcMain.handle('checkUpdate', async () => {
@@ -396,6 +405,10 @@ app.whenReady().then(() => {
     const { pid, kind, start } = pending; pending = null
     SITES[kind](wc, pid, start).catch(e => win?.webContents.send('event', 'toast', { text: e.message, error: true }))
   })
+  // The window's page crashed or was killed: log it and load it again instead of leaving a blank window.
+  let reloads = 0
+  win.webContents.on('render-process-gone', (_, d) => { logErr('window', d.reason); if (d.reason !== 'clean-exit' && reloads++ < 3) win.reload() })
+  win.webContents.on('console-message', e => { if (e.level === 'error') logErr('page', `${e.message} (${e.sourceId}:${e.lineNumber})`) })
   win.once('ready-to-show', () => { if (bounds.max) win.maximize(); win.show() })
   // npm run test:ui: print how long the first screen took after the process started, then quit.
   if (process.env.MM_STARTUP_TEST) win.webContents.once('did-finish-load', async () => {

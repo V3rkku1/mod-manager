@@ -205,7 +205,7 @@ function deadlockGameinfo(addons) {
   const nl = s.includes('\r\n') ? '\r\n' : '\n', t = s.replace(/(SearchPaths\s*\{[ \t]*\r?\n)/, `$1\t\t\tGame\t\t\t\tcitadel/addons${nl}`)
   if (t === s) return false
   if (!fs.existsSync(f + '.mm-backup')) fs.copyFileSync(f, f + '.mm-backup')
-  fs.writeFileSync(f, t)
+  writeAtomic(f, t)
   return true
 }
 // Minecraft version + loader a .mrpack index asks for.
@@ -284,6 +284,8 @@ const presetOf = p => PRESETS.find(x => (p.type === 'nexus' && x.domain === p.ga
 
 module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, steamWeb = { call: async () => { throw new Error('Steam sign-in works in the app only') } } } = {}) => {
   fs.mkdirSync(root, { recursive: true })
+  // errors.log in the app's data folder (main.js writes crashes there too): failures that must not stop the action.
+  const logErr = (what, e) => fs.appendFile(path.join(root, '..', 'errors.log'), `${new Date().toISOString()} ${what}: ${e?.message || e}\n`, () => {})
   const mcl = MC(path.join(root, '..', 'minecraft'))
   const horizon = require('./horizon')(path.join(root, '..', 'horizon'))
   const settingsFile = path.join(root, '..', 'settings.json')
@@ -693,7 +695,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   // Accounts: refresh tokens are encrypted with the OS keychain (Electron safeStorage) via encrypt/decrypt.
   const accountsFile = path.join(root, '..', 'accounts.json')
   const readAccounts = () => { try { return JSON.parse(fs.readFileSync(accountsFile, 'utf8')).map(a => ({ ...a, refresh: decrypt(a.refresh), token: decrypt(a.token) })) } catch { return [] } }
-  const writeAccounts = list => fs.writeFileSync(accountsFile, JSON.stringify(list.map(a => ({ ...a, refresh: encrypt(a.refresh), token: encrypt(a.token) }))))
+  const writeAccounts = list => writeAtomic(accountsFile, JSON.stringify(list.map(a => ({ ...a, refresh: encrypt(a.refresh), token: encrypt(a.token) }))))
   const clientId = () => settings().msClientId || '241df450-cc2b-42b9-8738-9fbbc5ef3069'
   let pending = null, pkce = null
   // QR code as SVG: round dots, rounded corner squares, 2-module white border (scanners need the quiet zone).
@@ -853,7 +855,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     const secs = startupSecs(fs.readFileSync(f, 'utf8')); if (!secs) return
     q.startup = [...(q.startup || []).slice(-19), { at: Date.now(), secs, mods: q.mods.filter(m => !m.disabled).map(m => m.id) }]
   }
-  const addPlaytime = (pid, start) => serial(id => { const q = load(id); q.playtime = (q.playtime || 0) + Math.round((Date.now() - start) / 1000); q.lastPlayed = Date.now(); try { recordStartup(q, start) } catch {}; save(q); try { pushOptions(q) } catch {} })(pid).catch(() => {})
+  const addPlaytime = (pid, start) => serial(id => { const q = load(id); q.playtime = (q.playtime || 0) + Math.round((Date.now() - start) / 1000); q.lastPlayed = Date.now(); try { recordStartup(q, start) } catch (e) { logErr('startup time', e) }; save(q); try { pushOptions(q) } catch (e) { logErr('push options.txt', e) } })(pid).catch(e => logErr('playtime', e))
   // Game started by your own launcher: spot it by its --gameDir (for 15 min after Play), then track it so Play shows Stop.
   const watching = {}, depNames = {}
   async function watchGame(pid, dir) {
@@ -1090,7 +1092,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   // unsubscribes the ones switched off; Steam downloads them. Files that older versions copied into the game are taken back.
   const steamDeploy = async pid => {
     const p = load(pid), app = +p.game
-    if (p.target) for (const f of p.deployed || []) try { undeploy(p, f) } catch {}
+    if (p.target) for (const f of p.deployed || []) try { undeploy(p, f) } catch (e) { logErr(`undeploy ${f}`, e) }
     p.deployed = []
     for (const m of p.mods.filter(m => m.src !== 'local')) {
       const want = !m.disabled
@@ -1123,7 +1125,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const deployRaw = async (id, { vanilla } = {}) => {
     const p = load(id)
     if (!p.target) throw new Error('Set the target folder first')
-    try { pullOptions(p) } catch {} // never block Play over settings
+    try { pullOptions(p) } catch (e) { logErr('pull options.txt', e) } // never block Play over settings
     const on = vanilla ? [] : p.mods.filter(m => !m.disabled)
     // Later mods in the list win file conflicts; shared configs (extra) win over everything.
     const src = new Map(), pre = presetOf(p)
@@ -1160,7 +1162,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       names.sort((a, b) => (master(b) - master(a)) || rank(a) - rank(b))
       const off = new Set(p.pluginsOff || [])
       const lines = names.map(n => pre.star ? `${off.has(n) ? '' : '*'}${n}` : off.has(n) ? null : n).filter(Boolean)
-      try { fs.mkdirSync(path.dirname(pluginsTxt(pre)), { recursive: true }); fs.writeFileSync(pluginsTxt(pre), '# Written by Mod Manager\r\n' + lines.join('\r\n') + '\r\n') } catch {}
+      try { fs.mkdirSync(path.dirname(pluginsTxt(pre)), { recursive: true }); fs.writeFileSync(pluginsTxt(pre), '# Written by Mod Manager\r\n' + lines.join('\r\n') + '\r\n') } catch (e) { logErr('plugins.txt', e) }
     }
     // tModLoader loads only mods listed in Mods/enabled.json.
     if (p.type === 'terraria') write(p.target, 'Mods/enabled.json', JSON.stringify(on.flatMap(m => m.files).filter(f => f.endsWith('.tmod')).map(f => path.basename(f, '.tmod'))))
@@ -1779,7 +1781,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     deleteProfile: id => {
       if (servers[id] || running[id]) throw new Error('Stop the game and server of this profile first')
       // Mods it put into a game folder outside the profile (e.g. garrysmod/addons) go too, or the game keeps loading them.
-      try { const p = load(id); if (p.target && !path.resolve(p.target).startsWith(dir(id))) for (const f of p.deployed || []) try { undeploy(p, f) } catch {} } catch {}
+      try { const p = load(id); if (p.target && !path.resolve(p.target).startsWith(dir(id))) for (const f of p.deployed || []) try { undeploy(p, f) } catch (e) { logErr(`undeploy ${f}`, e) } } catch (e) { logErr(`delete profile ${id}`, e) }
       // Big profiles (Garry's Mod Workshop items) take long to delete: move the folder aside (instant), delete it in the background.
       const t = path.join(trash, `${id}-${Date.now()}`)
       try { fs.mkdirSync(trash, { recursive: true }); fs.renameSync(dir(id), t) } catch { return fs.rmSync(dir(id), { recursive: true, force: true }) }
@@ -1793,11 +1795,12 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
         scale: v => v >= 80 && v <= 130, motion: v => typeof v === 'boolean', descs: v => typeof v === 'boolean', rememberLast: v => typeof v === 'boolean', syncOptions: v => typeof v === 'boolean' }
       for (const [k, ok] of Object.entries(LOOK)) if (k in patch && !ok(patch[k])) delete patch[k]
       if ('launcher' in patch && !['app', 'custom'].includes(patch.launcher)) delete patch.launcher
+      if ('hideGrp' in patch && !(Array.isArray(patch.hideGrp) && patch.hideGrp.every(g => ['g-mc', 'g-games', 'g-srv'].includes(g)))) delete patch.hideGrp
       if ('updateMode' in patch && !['auto', 'ask', 'manual'].includes(patch.updateMode)) delete patch.updateMode
       if ('tunnel' in patch && !['auto', 'upnp', 'bore'].includes(patch.tunnel)) delete patch.tunnel
       if ('profileOrder' in patch && !(Array.isArray(patch.profileOrder) && patch.profileOrder.length < 1000 && patch.profileOrder.every(x => typeof x === 'string' && /^\w+$/.test(x)))) delete patch.profileOrder
       if ('presence' in patch) patch.presence = !!patch.presence
-      const pick = ['presence', 'profileOrder', 'modioKey', 'curseforgeKey', 'nexusKey', 'nxmHandler', 'modrinthToken', 'msClientId', 'githubToken', 'launcher', 'customCmd', 'autoStart', 'autoUpdate', 'updateMode', 'tunnel', 'deployMode', ...Object.keys(LOOK)].filter(k => k in patch)
+      const pick = ['presence', 'profileOrder', 'hideGrp', 'modioKey', 'curseforgeKey', 'nexusKey', 'nxmHandler', 'modrinthToken', 'msClientId', 'githubToken', 'launcher', 'customCmd', 'autoStart', 'autoUpdate', 'updateMode', 'tunnel', 'deployMode', ...Object.keys(LOOK)].filter(k => k in patch)
       return setSettingsRaw({ ...Object.fromEntries(pick.map(k => [k, patch[k]])), ...(patch.launch ? { launch: cleanLaunch(patch.launch) } : {}) })
     },
 

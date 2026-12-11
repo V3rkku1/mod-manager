@@ -339,7 +339,7 @@ $('#fivemPage').addEventListener('click', async e => {
   if (t.id === 'acePickDir') { const d = await api.pickFolder(); if (d && await run(() => api.acevoUpdate(fvSel, { serverDir: d }))) toast('Server folder set'), fvDraw(); return }
   if (t.dataset.acecars !== undefined) { document.querySelectorAll('#fvBody [name=car]').forEach(c => c.checked = t.dataset.acecars === 'all'); return }
   if (t.id === 'fvDelete') {
-    if (!confirm(`Delete "${$('#fvName').textContent}"?\n\n${fvKind === 'acevo' ? 'Its settings are deleted for good (the server program stays in Steam).' : 'Its resources, settings, MySQL database and txAdmin data are deleted for good.'}`)) return
+    if (!await sure(`Delete "${$('#fvName').textContent}"?\n\n${fvKind === 'acevo' ? 'Its settings are deleted for good (the server program stays in Steam).' : 'Its resources, settings, MySQL database and txAdmin data are deleted for good.'}`)) return
     if (await run(() => K('Remove')(fvSel))) fvSel = null, toast('Server deleted'), fvDraw()
   }
 })
@@ -771,7 +771,7 @@ $('#list').onclick = async e => {
   const fx = e.target.closest('[data-fixinc]')
   if (fx) { fx.disabled = true; const r = await run(() => api.resolveConflict(cur.id, ...fx.dataset.fixinc.split('|'))); if (r) setProfile(r.profile), showInstalled(), toast(r.text); else fx.disabled = false; return }
   const w = e.target.closest('[data-win]'); if (w) { const p = await run(() => api.moveMod(cur.id, w.dataset.win, w.dataset.after)); if (p) setProfile(p), showInstalled(), toast('Order changed — Deploy to apply'); return }
-  if (e.target.id === 'unfollow') return confirm('Stop following? The pack stays, with your changes, and no longer gets your friend\'s updates.') && run(async () => { setProfile(await api.unfollow(cur.id)); render(); toast('Unfollowed — this pack is yours now') })
+  if (e.target.id === 'unfollow') return await sure('Stop following? The pack stays, with your changes, and no longer gets your friend\'s updates.') && run(async () => { setProfile(await api.unfollow(cur.id)); render(); toast('Unfollowed — this pack is yours now') })
   if (e.target.id === 'cfNeedGet') return cfNeedGet(e.target)
   if (e.target.id === 'packUpd') return run(async () => { e.target.disabled = true; e.target.textContent = 'Updating…'; const p = await api.updateModpack(cur.id, e.target.dataset.vid); setProfile(p); render(); toast(packMsg(p.packUpdate)) }).finally(() => e.target.disabled = false)
   if (e.target.id === 'syncFollow') return run(async () => { e.target.disabled = true; const r = await api.sync(cur.id, `gist:${cur.follow.gist}`, { remove: true }); setProfile(r.profile); render(); toast(r.failed.length ? `Synced, ${r.failed.length} failed` : 'Synced with your friend', !!r.failed.length) })
@@ -981,7 +981,7 @@ async function startGame(id, quick = {}) {
     status[id] = 'Backing up worlds…'; playButton()
     const r = await api.backupWorlds(id).catch(e => ({ done: [], failed: [e.message] }))
     if (r.done.length) toast(`Backed up ${r.done.join(', ')}`)
-    if (r.failed.length && !confirm(`World backup failed: ${r.failed.join('; ')}\n\nPlay anyway?`)) { delete status[id]; return playButton() }
+    if (r.failed.length && !await sure(`World backup failed: ${r.failed.join('; ')}\n\nPlay anyway?`)) { delete status[id]; return playButton() }
   }
   status[id] = 'Preparing…'; playButton()
   try {
@@ -990,7 +990,7 @@ async function startGame(id, quick = {}) {
     await api.play(id, quick); running.add(id)
   } finally { if (!running.has(id)) delete status[id]; playButton() }
 }
-$('#del').onclick = () => confirm(`Delete profile "${cur.name}" and its downloaded mods?\nFiles already deployed stay in the target folder.`)
+$('#del').onclick = async () => await sure(`Delete profile "${cur.name}" and its downloaded mods?\nFiles already deployed stay in the target folder.`)
   && run(async () => { await api.deleteProfile(cur.id); cur = null; await refresh() })
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close())
 
@@ -1054,7 +1054,7 @@ $('#list').addEventListener('click', async e => {
   if (t.dataset.c === 'page') return openSite('steam', collLink(cid))
   if (t.dataset.c === 'copy') return navigator.clipboard.writeText(collLink(cid)).then(() => toast('Copied. Friends paste it in Mod Manager and press Install all.'))
   if (t.dataset.c === 'items') return collItems(card)
-  if (t.dataset.c === 'exact' && !confirm('Make this collection exactly this profile\'s mods? Items you don\'t have are taken out of it.')) return
+  if (t.dataset.c === 'exact' && !await sure('Make this collection exactly this profile\'s mods? Items you don\'t have are taken out of it.')) return
   if (['fill', 'exact'].includes(t.dataset.c)) {
     t.disabled = true
     const r = await run(() => api.steamCollectionFill(cur.id, cid, t.dataset.c === 'exact'))
@@ -1108,15 +1108,15 @@ $('#list').addEventListener('click', async e => {
   if (t.id === 'saveFile') { const file = await api.saveFile(`${cur.name.replace(/[^\w -]/g, '')}.mmpack`); if (!file) return; const n = await run(() => api.exportFile(id, file)); if (n != null) toast(`Saved with ${n} config file${n === 1 ? '' : 's'}`); return }
   if (t.id === 'gCreate') { t.disabled = true; const r = await run(() => api.groupCreate(id)); if (r) groupResult(r), toast('Shared group made. Invite friends below.'); return groupCard() }
   if (t.id === 'gCheck' || t.id === 'gResync') {
-    if (t.id === 'gResync' && !confirm('Download every mod of this group again? Takes a while for big packs.')) return
+    if (t.id === 'gResync' && !await sure('Download every mod of this group again? Takes a while for big packs.')) return
     t.disabled = true; t.lastChild.textContent = t.id === 'gCheck' ? ' Checking…' : ' Downloading…'
     const r = await run(() => t.id === 'gCheck' ? api.groupCheck(id) : api.groupResync(id)); t.disabled = false
     if (!r) return groupCard()
     groupResult(r, true); await groupCard(); return showDiff(r.diff)
   }
   if (t.id === 'gSync') { t.disabled = true; t.lastChild.textContent = ' Syncing…'; const r = await run(() => api.groupSync(id)); if (r) groupResult(r), r.changes.length || toast('Already up to date'); return groupCard() }
-  if (t.id === 'gLeave' && confirm('Leave this group? The profile stays here with its mods; it just stops syncing.')) { const r = await run(() => api.groupLeave(id)); if (r) setProfile(r.profile), renderRail(), toast('Left the group'); return groupCard() }
-  if (t.dataset.gkick && confirm(`Remove ${t.dataset.gkick} from the group? Their copy stops syncing.`)) { const r = await run(() => api.groupKick(id, t.dataset.gkick)); if (r) groupResult(r); return groupCard() }
+  if (t.id === 'gLeave' && await sure('Leave this group? The profile stays here with its mods; it just stops syncing.')) { const r = await run(() => api.groupLeave(id)); if (r) setProfile(r.profile), renderRail(), toast('Left the group'); return groupCard() }
+  if (t.dataset.gkick && await sure(`Remove ${t.dataset.gkick} from the group? Their copy stops syncing.`)) { const r = await run(() => api.groupKick(id, t.dataset.gkick)); if (r) groupResult(r); return groupCard() }
   if (t.dataset.ginvite) { t.disabled = true; t.textContent = 'Inviting…'; const r = await run(() => api.groupInvite(id, t.dataset.ginvite)); if (r) groupResult(r), toast(`Invited ${t.dataset.ginvite}. They see it under Friends within a minute.`); return groupCard() }
   if (t.id === 'gFriends') return ftab = 'add', openFriends()
   if (t.id === 'gSettings') return openSettings('accounts')
@@ -1138,6 +1138,7 @@ async function openSettings(section = 'general') {
   const s = await api.getSettings(), f = $('#settingsForm'), el = f.elements
   el.curseforgeKey.value = s.curseforgeKey || ''; el.modioKey.value = s.modioKey || ''; el.nexusKey.value = s.nexusKey || ''; el.nxmHandler.checked = !!s.nxmHandler
   el.msClientId.value = s.msClientId || ''; el.launcher.value = s.launcher === 'custom' ? 'custom' : 'app'; el.customCmd.value = s.customCmd || ''; el.autoStart.checked = !!s.autoStart; el.updateMode.value = s.updateMode || (s.autoUpdate === false ? 'manual' : 'auto'); el.hardlink.checked = s.deployMode === 'hardlink'; el.rememberLast.checked = s.rememberLast !== false; el.syncOptions.checked = s.syncOptions !== false
+  el.showGrp.forEach(c => c.checked = !(s.hideGrp || []).includes(c.value))
   el.githubToken.value = s.githubToken || ''; el.modrinthToken.value = s.modrinthToken || ''; el.maxMem.value = s.launch?.maxMem || ''
   el.theme.value = look.theme; el.density.value = look.density; el.scale.value = look.scale; el.motion.checked = look.motion; el.descs.checked = look.descs
   el.accent.value = look.accent; $('#accentPick').value = look.accent; $('#scaleOut').textContent = look.scale + '%'
@@ -1187,7 +1188,7 @@ async function saveSettingsNow() {
   const f = $('#settingsForm'), el = f.elements, l = lookFrom(f)
   if (await run(() => api.saveSettings({ curseforgeKey: el.curseforgeKey.value.trim(), modioKey: el.modioKey.value.trim(), nexusKey: el.nexusKey.value.trim(), nxmHandler: el.nxmHandler.checked,
     msClientId: el.msClientId.value.trim(), launcher: el.launcher.value, customCmd: el.customCmd.value.trim(), autoStart: el.autoStart.checked, updateMode: el.updateMode.value, deployMode: el.hardlink.checked ? 'hardlink' : 'copy', rememberLast: el.rememberLast.checked, syncOptions: el.syncOptions.checked,
-    githubToken: el.githubToken.value.trim(), modrinthToken: el.modrinthToken.value.trim(), launch: { maxMem: el.maxMem.value }, ...l }))) {
+    githubToken: el.githubToken.value.trim(), modrinthToken: el.modrinthToken.value.trim(), hideGrp: [...el.showGrp].filter(c => !c.checked).map(c => c.value), launch: { maxMem: el.maxMem.value }, ...l }))) {
     look = l; setSaved = true; Object.keys(gameCache).forEach(k => delete gameCache[k]); searchCache.clear()
   }
 }
@@ -1246,6 +1247,10 @@ async function packVers(id) {
 }
 async function openNew(mode = 'thunderstore') {
   $('#newForm').reset(); picked = null; $('#impPreview').hidden = true; packVers()
+  // Settings → General: kinds the user hid. A hidden default falls to the first kind still shown (Import is never hidden).
+  const hide = (await api.getSettings()).hideGrp || []
+  document.querySelectorAll('#newForm [name=grp]').forEach(r => r.closest('label').hidden = hide.includes(r.value))
+  if (hide.includes(grpOf(mode))) mode = ['g-games', 'g-mc', 'g-srv'].filter(g => !hide.includes(g)).map(g => $(`.subseg [data-g=${g}] input`).value)[0] || 'import'
   $(`[name=type][value=${mode}]`).checked = true; $(`[name=grp][value=${grpOf(mode)}]`).checked = true
   $('#newDlg').showModal(); showGames()
   if (!$('#vers').options.length) await loadVersions()
@@ -1565,7 +1570,7 @@ async function showLogs() {
   $('#logcopy').onclick = () => navigator.clipboard.writeText($('#logview').innerText).then(() => toast('Log copied'))
   $('#logdir').onclick = () => api.openProfileFolder(cur.id, 'logs')
   $('#logshare').onclick = async () => {
-    if (!confirm('Upload the game log to mclo.gs (public link)? Logs can contain your username and paths.')) return
+    if (!await sure('Upload the game log to mclo.gs (public link)? Logs can contain your username and paths.')) return
     const url = await run(() => api.shareLog(cur.id, 'game')); if (url) navigator.clipboard.writeText(url), toast(`Log link copied: ${url}`)
   }
   load()
@@ -1597,7 +1602,7 @@ async function worldToServer(id, name) {
   const accts = await api.accounts().catch(() => []), acct = accts.find(a => a.active) || accts[0]
   let player = null
   if (!acct) { player = await ask('Your Minecraft name (so your own items come along)', ''); if (player === null) return }
-  if (!confirm(`Use "${name}" as this profile's server world?\n\nYour singleplayer copy stays as it is. If the server already has a world, it is backed up first (Server → Backups).`)) return
+  if (!await sure(`Use "${name}" as this profile's server world?\n\nYour singleplayer copy stays as it is. If the server already has a world, it is backed up first (Server → Backups).`)) return
   const r = await run(() => api.worldToServer(id, name, { player: player || undefined })); if (!r) return
   toast(`"${name}" is now the server world${r.host ? `, with ${r.host}'s items` : ''}${r.backup ? '. The old one is in Backups' : ''}`)
   if (r.warn) toast(r.warn, true)
@@ -1649,7 +1654,7 @@ $('#list').addEventListener('click', async e => {
     return run(() => startGame(id, t.dataset.world ? { world: t.dataset.world } : { server: t.dataset.server }))
   }
   if (t.dataset.wbackup) { t.disabled = true; if (await run(() => api.worldBackup(id, t.dataset.wbackup))) toast(`${t.dataset.wbackup} backed up`); return showWorlds() }
-  if (t.dataset.wrestore && confirm('Restore this backup? The world as it is now is kept, renamed "(before restore …)".')) { const w = await run(() => api.worldRestore(id, t.dataset.wrestore)); if (w) toast(`${w} restored`), showWorlds(); return }
+  if (t.dataset.wrestore && await sure('Restore this backup? The world as it is now is kept, renamed "(before restore …)".')) { const w = await run(() => api.worldRestore(id, t.dataset.wrestore)); if (w) toast(`${w} restored`), showWorlds(); return }
   if (t.dataset.rmserver) { const w = await run(() => api.removeServer(id, t.dataset.rmserver)); if (w) showWorlds(); return }
   if (t.id === 'addServer') {
     const f = t.closest('.section'), name = f.querySelector('[name=sname]').value.trim(), ip = f.querySelector('[name=sip]').value.trim()
@@ -1775,11 +1780,18 @@ $('#rail').oncontextmenu = e => {
   const m = $('#ctx'); m.hidden = false; m.style.left = e.clientX + 'px'; m.style.top = Math.min(e.clientY, innerHeight - 220) + 'px'
 }
 document.addEventListener('click', e => { if (!e.target.closest('#ctx')) $('#ctx').hidden = true })
+// value null: a yes/no question without the text field (sure() below), resolves true / false.
 const ask = (title, value = '') => new Promise(res => {
-  const d = $('#askDlg'); $('#askTitle').textContent = title; $('#askInput').value = value
-  $('#askForm').onsubmit = e => { e.preventDefault(); d.close(); res($('#askInput').value) }
-  d.onclose = () => res(null); d.showModal(); $('#askInput').select()
+  const d = $('#askDlg'), yn = value === null; $('#askTitle').textContent = title; $('#askTitle').classList.toggle('q', yn); $('#askInput').hidden = yn; $('#askInput').value = value ?? ''
+  $('#askForm').onsubmit = e => { e.preventDefault(); d.close(); res(yn || $('#askInput').value) }
+  d.onclose = () => res(yn ? false : null); d.showModal(); yn ? $('#askForm .primary').focus() : $('#askInput').select()
 })
+// In-app replacement for confirm(), which blocks the whole window and looks like a system pop-up.
+const sure = msg => ask(msg, null)
+$('#copyDebug').onclick = async () => {
+  const p = cur && `\n\nProfile: ${cur.type}${cur.game ? ' · ' + cur.game : ''}${cur.mc ? ` · Minecraft ${cur.mc.version} ${cur.mc.loader}` : ''} · ${cur.mods?.length ?? 0} mods`
+  await navigator.clipboard.writeText(await api.debugInfo() + (p || '')); toast('Debug info copied. Paths in it can show your Windows user name.')
+}
 $('#ctx').onclick = async e => {
   const a = e.target.closest('[data-ctx]')?.dataset.ctx; if (!a) return
   $('#ctx').hidden = true
@@ -1788,7 +1800,7 @@ $('#ctx').onclick = async e => {
   if (a === 'icon') { $('#iconInput').dataset.id = p.id; $('#iconInput').click() }
   if (a === 'group') { const g = await ask('Group name (empty = none)', p.group || ''); if (g !== null) { await run(() => api.updateProfile(p.id, { group: g.trim() })); refresh() } }
   if (a === 'folder') api.openProfileFolder(p.id, p.type === 'modrinth' ? '' : 'files')
-  if (a === 'delete' && confirm(`Delete profile "${p.name}"?`)) { await run(() => api.deleteProfile(p.id)); if (cur?.id === p.id) cur = null; refresh() }
+  if (a === 'delete' && await sure(`Delete profile "${p.name}"?`)) { await run(() => api.deleteProfile(p.id)); if (cur?.id === p.id) cur = null; refresh() }
 }
 $('#iconInput').onchange = async e => {
   const file = e.target.files[0], id = e.target.dataset.id; e.target.value = ''
@@ -1811,7 +1823,7 @@ $('#accts').onclick = async e => {
   const u = e.target.closest('[data-use]')?.dataset.use, r = e.target.closest('[data-rm]')?.dataset.rm
   const sk = e.target.closest('[data-skin]'); if (sk) return openSkin(sk.dataset.skin, sk.dataset.name)
   if (u) await api.setActiveAccount(u)
-  if (r && confirm('Remove this account?')) await api.removeAccount(r)
+  if (r && await sure('Remove this account?')) await api.removeAccount(r)
   showAccounts()
 }
 // Skin & cape of one account (changes it on Minecraft's side, for every launcher).
@@ -1961,7 +1973,7 @@ $('#skinBody').onclick = async e => {
   if (e.target.closest('#skinPick')) return $('#skinFile').click()
   if (e.target.closest('#skinEdit')) return openSkinEditor(skinFor, $('#skinBody img.skin')?.src, $('#skinVar').value)
   const c = e.target.closest('[data-cape]')
-  if (c || e.target.id === 'skinReset') { if (!c && !confirm('Go back to the default skin?')) return; const s = await run(() => c ? api.capeSet(skinFor, c.dataset.cape) : api.skinReset(skinFor)); if (s) drawSkin(s), toast(c ? 'Cape changed' : 'Skin reset') }
+  if (c || e.target.id === 'skinReset') { if (!c && !await sure('Go back to the default skin?')) return; const s = await run(() => c ? api.capeSet(skinFor, c.dataset.cape) : api.skinReset(skinFor)); if (s) drawSkin(s), toast(c ? 'Cape changed' : 'Skin reset') }
 }
 // One Sign in: phone (QR + code) and this PC (sign-in window) are both offered; whichever finishes first is used.
 $('#addAcct').onclick = () => run(async () => {
@@ -2000,7 +2012,7 @@ async function showGithub() {
     : s.app ? `<button type="button" class="primary" id="ghIn">${ic('user')} Sign in with GitHub</button>` : '<p class="muted small">Paste a token under Advanced.</p>'
 }
 $('#ghBox').onclick = async e => {
-  if (e.target.closest('#ghOut') && confirm('Sign out of GitHub in Mod Manager? Friends and groups stop syncing.')) { await api.githubLogout(); return showGithub() }
+  if (e.target.closest('#ghOut') && await sure('Sign out of GitHub in Mod Manager? Friends and groups stop syncing.')) { await api.githubLogout(); return showGithub() }
   if (!e.target.closest('#ghIn')) return
   const d = await run(() => api.githubLogin()); if (!d) return
   navigator.clipboard.writeText(d.code).catch(() => {}); api.openExternal(d.url)
@@ -2020,7 +2032,7 @@ async function showSteam() {
     : `<button type="button" class="primary" id="steamIn">Sign in with Steam</button>`
 }
 $('#steamBox').onclick = async e => {
-  if (e.target.closest('#steamOut') && confirm('Sign out of Steam in Mod Manager?')) { await run(() => api.steamLogout()); return showSteam() }
+  if (e.target.closest('#steamOut') && await sure('Sign out of Steam in Mod Manager?')) { await run(() => api.steamLogout()); return showSteam() }
   if (!e.target.closest('#steamIn')) return
   const part = await run(() => api.siteOpen(null, 'steamlogin')); if (!part) return
   const v = document.createElement('webview'); v.setAttribute('partition', part); v.src = 'about:blank'
@@ -2042,7 +2054,7 @@ async function showPlayit() {
 }
 $('#pitBox').addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return
-  if (t.id === 'pitUnlink' && confirm('Unlink playit.gg? Servers fall back to bore.pub.')) { await run(() => api.playitUnlink()); return showPlayit() }
+  if (t.id === 'pitUnlink' && await sure('Unlink playit.gg? Servers fall back to bore.pub.')) { await run(() => api.playitUnlink()); return showPlayit() }
   if (t.id === 'pitCancel') return showPlayit() // the wait ends by itself (10 min); a late approval still links
   if (t.id === 'pitLink') run(async () => {
     t.disabled = true
@@ -2074,7 +2086,7 @@ $('#history').onclick = () => { showHistory(); $('#histDlg').showModal() }
 $('#snapNow').onclick = async () => { if (await run(() => api.snapshot(cur.id, 'Manual'))) toast('Snapshot saved'); showHistory() }
 $('#histList').onclick = async e => {
   const id = e.target.closest('[data-snap]')?.dataset.snap
-  if (!id || !confirm('Roll the mod list back to this snapshot? A snapshot of the current list is saved first.')) return
+  if (!id || !await sure('Roll the mod list back to this snapshot? A snapshot of the current list is saved first.')) return
   e.target.disabled = true; e.target.textContent = 'Restoring…'
   const r = await run(() => api.restoreSnapshot(cur.id, id))
   if (r) { setProfile(r.profile); toast(r.failed.length ? `Restored, ${r.failed.length} failed` : 'Mod list restored', !!r.failed.length); render() }
@@ -2226,7 +2238,7 @@ api.getSettings().then(s => {
 async function bulkAction(kind) {
   const id = cur.id, ids = [...selected]
   if (kind === 'none') return document.querySelectorAll('#list .mod.sel').forEach(r => setPicked(r, false)), selected.clear(), drawBulk()
-  if (kind === 'remove' && !confirm(`Remove ${ids.length} mods?`)) return
+  if (kind === 'remove' && !await sure(`Remove ${ids.length} mods?`)) return
   if (kind === 'remove' || kind === 'update') await api.snapshot(id, `Before ${kind === "remove" ? "removing" : "updating"} ${ids.length} mod${ids.length === 1 ? "" : "s"}`).catch(() => {})
   for (const mid of ids) {
     const p = await run(() => kind === 'update' ? api.update(id, mid) : kind === 'remove' ? api.uninstall(id, mid) : api.setDisabled(id, mid, kind === 'disable'))
@@ -2237,7 +2249,7 @@ async function bulkAction(kind) {
 }
 async function askOrphans() {
   const id = cur.id, o = await api.orphans(id).catch(() => [])
-  if (!o.length || !confirm(`These dependencies are no longer needed:\n${o.map(m => '• ' + m.name).join('\n')}\n\nRemove them too?`)) return
+  if (!o.length || !await sure(`These dependencies are no longer needed:\n${o.map(m => '• ' + m.name).join('\n')}\n\nRemove them too?`)) return
   for (const m of o) { const p = await run(() => api.uninstall(id, m.id)); if (p) setProfile(p) }
   if (cur?.id === id) updateBadges(), showInstalled()
 }
@@ -2547,7 +2559,7 @@ async function serverStart(btn) {
   // Asked once per memory setting (not on every start); the Settings slider shows the same hint live.
   const okKey = `ramOk:${cur.id}`, okd = (() => { try { return localStorage.getItem(okKey) } catch {} })()
   if (o.kind !== 'bedrock' && +o.maxMem > st.ram * 0.75 && okd !== String(o.maxMem)) {
-    if (!confirm(`${(o.maxMem / 1024).toFixed(1)} GB is most of this PC's ${(st.ram / 1024).toFixed(0)} GB memory: Windows and the game get very little and everything can slow down. Start anyway? (Not asked again for this setting.)`)) return
+    if (!await sure(`${(o.maxMem / 1024).toFixed(1)} GB is most of this PC's ${(st.ram / 1024).toFixed(0)} GB memory: Windows and the game get very little and everything can slow down. Start anyway? (Not asked again for this setting.)`)) return
     try { localStorage.setItem(okKey, String(o.maxMem)) } catch {}
   }
   btn.disabled = true; btn.innerHTML = `${ic('refresh', 'i spin')} Preparing…`
@@ -2564,7 +2576,7 @@ $('#list').addEventListener('click', async e => {
   if (t.id === 'srvRestart') return run(() => api.serverRestart(id))
   if (t.id === 'srvDiag') return showServer()
   if (t.id === 'srvShareLog') {
-    if (!confirm('Upload the server log to mclo.gs (public link)? Logs can contain player names and IP addresses.')) return
+    if (!await sure('Upload the server log to mclo.gs (public link)? Logs can contain player names and IP addresses.')) return
     const url = await run(() => api.shareLog(id, 'server')); if (url) navigator.clipboard.writeText(url), toast(`Log link copied: ${url}`), api.openExternal(url); return
   }
   if (t.dataset.joinhost) return run(() => startGame(id, { server: t.dataset.joinhost }))
@@ -2573,11 +2585,11 @@ $('#list').addEventListener('click', async e => {
     if (r) toast(r.devices.length ? `Syncing with ${r.devices.map(d => d.name).join(', ')}` : 'On. Group members join when they press Sync with my group too')
     return showServer() }
   if (t.id === 'syncPick') { const d = await api.pickFolder(); if (d && await run(() => api.setSyncDir(id, d))) toast('World sync folder set'); return showServer() }
-  if (t.id === 'syncOff' && confirm('Stop syncing this server\'s world? Files in the shared folder stay.')) { await run(() => api.setSyncDir(id, null)); return showServer() }
+  if (t.id === 'syncOff' && await sure('Stop syncing this server\'s world? Files in the shared folder stay.')) { await run(() => api.setSyncDir(id, null)); return showServer() }
   if (t.id === 'syncUp') { t.disabled = true; const v = await run(() => api.syncNow(id)); if (v) toast(`Uploaded world v${v}`); return showServer() }
   if (t.id === 'syncDown') { t.disabled = true; if (await run(() => api.syncPull(id))) toast('Downloaded the latest shared world'); return showServer() }
   if (t.id === 'srvDelete') {
-    if (!confirm(`Delete the server of "${cur.name}"?\n\nIts files and world are deleted for good. Server backups stay (Backups tab of a new server can restore them).`)) return
+    if (!await sure(`Delete the server of "${cur.name}"?\n\nIts files and world are deleted for good. Server backups stay (Backups tab of a new server can restore them).`)) return
     const p = await run(() => api.deleteServer(cur.id)); if (p) setProfile(p), srvTab = 'console', toast('Server deleted')
     return showServer()
   }
@@ -2588,7 +2600,7 @@ $('#list').addEventListener('click', async e => {
     return showServer()
   }
   if (t.id === 'srvLoader') {
-    if (!confirm('Update the mod loader to the newest version? Make a backup first if this world matters.')) return
+    if (!await sure('Update the mod loader to the newest version? Make a backup first if this world matters.')) return
     const r = await run(() => api.updateLoader(id)); if (r) toast(`Loader ${r.from || 'auto'} → ${r.to}`), refresh(); return
   }
   if (t.id === 'srvIconBtn') return $('#srvIconFile').click()
@@ -2597,22 +2609,22 @@ $('#list').addEventListener('click', async e => {
   if (t.dataset.smf) return smodFilter = t.dataset.smf, showServer()
   if (t.dataset.pact) return run(async () => { await api.playerAction(id, t.dataset.pact, t.dataset.name); setTimeout(showServer, 800) })
   if (t.dataset.padd) { const n = $('#plname').value.trim(); if (n) run(async () => { await api.playerAction(id, t.dataset.padd, n); setTimeout(showServer, 800) }); return }
-  if (t.dataset.preset && confirm(`Reset ${t.dataset.preset}'s inventory, position, stats and advancements?`)) { if (await run(() => api.resetPlayer(id, t.dataset.preset))) toast('Player data reset'); return }
+  if (t.dataset.preset && await sure(`Reset ${t.dataset.preset}'s inventory, position, stats and advancements?`)) { if (await run(() => api.resetPlayer(id, t.dataset.preset))) toast('Player data reset'); return }
   if (t.dataset.pbulk) {
     const a = t.dataset.pbulk, names = [...selPlayers]
     if (a === 'none') return selPlayers.clear(), showServer()
-    if (a === 'reset' && !confirm(`Reset data for ${names.length} players?`)) return
+    if (a === 'reset' && !await sure(`Reset data for ${names.length} players?`)) return
     for (const n of names) await run(() => a === 'reset' ? api.resetPlayer(id, n) : api.playerAction(id, a, n))
     selPlayers.clear(); toast('Done'); return setTimeout(showServer, 800)
   }
   if (t.dataset.pinst) { t.disabled = true; t.innerHTML = `${ic('refresh', 'i spin')} Installing…`; const l = await run(() => api.pluginInstall(id, plugSrc, t.dataset.pinst)); if (l) setProfile({ ...cur, server: { ...cur.server, plugins: l } }), toast('Plugin installed — restart the server'); return showServer() }
   if (t.dataset.pmadd) { t.disabled = true; t.innerHTML = `${ic('refresh', 'i spin')} Adding…`; const n = await run(() => api.packModAdd(id, { project: t.dataset.pmadd })); if (n) toast(`${n} added`); return showServer() }
-  if (t.dataset.pmrm) { e.preventDefault(); if (confirm(`Delete ${t.dataset.pmrm} from the server?`) && await run(() => api.packModRemove(id, t.dataset.pmrm))) toast('Mod removed'); return showServer() }
+  if (t.dataset.pmrm) { e.preventDefault(); if (await sure(`Delete ${t.dataset.pmrm} from the server?`) && await run(() => api.packModRemove(id, t.dataset.pmrm))) toast('Mod removed'); return showServer() }
   if (t.id === 'pmJar') { const f = await api.openFile(['jar']); if (f && await run(() => api.packModAdd(id, { file: f }))) toast('Mod added'); return showServer() }
   if (t.dataset.prm) { const l = await run(() => api.pluginRemove(id, t.dataset.prm)); if (l) setProfile({ ...cur, server: { ...cur.server, plugins: l } }); return showServer() }
   if (t.id === 'bkNow') { t.disabled = true; const n = await run(() => api.backup(id)); if (n) toast(`Backup saved: ${n}`); return showServer() }
-  if (t.dataset.restore && confirm(`Restore ${t.dataset.restore}? The current world is replaced.`)) { if (await run(() => api.restoreBackup(id, t.dataset.restore))) toast('World restored'); return showServer() }
-  if (t.dataset.delbk && confirm(`Delete ${t.dataset.delbk}?`)) { await run(() => api.deleteBackup(id, t.dataset.delbk)); return showServer() }
+  if (t.dataset.restore && await sure(`Restore ${t.dataset.restore}? The current world is replaced.`)) { if (await run(() => api.restoreBackup(id, t.dataset.restore))) toast('World restored'); return showServer() }
+  if (t.dataset.delbk && await sure(`Delete ${t.dataset.delbk}?`)) { await run(() => api.deleteBackup(id, t.dataset.delbk)); return showServer() }
 })
 $('#list').addEventListener('change', async e => {
   if (tab !== 'server') return
@@ -2852,7 +2864,7 @@ $('#collBody').onclick = async e => {
   const b = e.target.closest('[data-coll]'); if (!b) return
   const c = await run(() => api.collectionMods(b.dataset.coll)); if (!c) return
   const req = c.mods.filter(m => !m.optional), id = cur.id
-  if (!confirm(`Install ${req.length} required mods from "${c.name}"? Optional mods are skipped. Installers use their default options.`)) return
+  if (!await sure(`Install ${req.length} required mods from "${c.name}"? Optional mods are skipped. Installers use their default options.`)) return
   $('#collDlg').close()
   let ok = 0, fail = []
   for (const [i, m] of req.entries()) {
@@ -2914,7 +2926,7 @@ $('#friendsBody').addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return
   if (t.dataset.ftab) return ftab = t.dataset.ftab, drawFriends()
   if (t.hasAttribute('data-fgo')) return openSettings('accounts')
-  if (t.dataset.fremove && confirm(`Remove ${t.dataset.fremove} from your friends?`)) { await run(() => api.friendRemove(t.dataset.fremove)); return loadFriends() }
+  if (t.dataset.fremove && await sure(`Remove ${t.dataset.fremove} from your friends?`)) { await run(() => api.friendRemove(t.dataset.fremove)); return loadFriends() }
   if (t.dataset.fignore) { await api.ignoreInvite(t.dataset.fignore); return loadFriends() }
   if (t.dataset.faccept) { t.disabled = true; if (await run(() => api.friendAdd(t.dataset.faccept))) toast(`You and ${t.dataset.faccept} are friends`); return loadFriends(true) }
   if (t.dataset.fdecline) { await api.ignoreRequest(t.dataset.fdecline); return loadFriends(true) }
