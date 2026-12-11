@@ -1025,3 +1025,65 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 ::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--muted) 45%, transparent); }
 #askTitle.q { font-size: 15px; font-weight: 500; text-align: left; white-space: pre-line; color: var(--text); }
 .setrow .check { white-space: nowrap; }
+
+/* ---- Modern look: floating rounded panels, hairline borders, softer surfaces, tinted selection, focus glow.
+   Built on the theme variables, so every theme and accent keeps working. ---- */
+:root { --edge: color-mix(in srgb, var(--head) 8%, transparent); --edge-h: color-mix(in srgb, var(--head) 14%, transparent);
+  --tint: color-mix(in srgb, var(--accent) 16%, transparent); --glow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
+  --lift: 0 1px 2px rgba(0,0,0,.18), 0 8px 24px rgba(0,0,0,.18); }
+:root[data-theme=light] { --lift: 0 1px 2px rgba(0,0,0,.06), 0 8px 24px rgba(0,0,0,.06); }
+body { font-feature-settings: "cv11", "ss01"; letter-spacing: -.005em; }
+
+/* Panels float on the rail colour with a gap, like modern desktop apps */
+#app { background: transparent; gap: 8px; padding: 0 8px 8px 0; border: 0; border-radius: 0; }
+#app > * { border-radius: 16px; border: 1px solid var(--edge); overflow: hidden; }
+#app > main, #app > #empty, #app > section { background: var(--main); }
+#side { background: var(--side); border-right: 1px solid var(--edge); }
+#tabs button.on::before { display: none; } /* the tinted pill marks the tab; the bar sat on the panel edge */
+#banner { margin: 8px 8px 0; border-radius: 12px; overflow: hidden; }
+#foot { background: transparent; border-top: 1px solid var(--edge); }
+
+/* Sidebar tabs: tinted pill, accent icon */
+#tabs button { border-radius: 10px; font-size: 14px; font-weight: 500; }
+#tabs button.on { background: var(--tint); color: var(--head); }
+#tabs button.on .i { color: var(--accent); }
+
+/* Rail: rounded squares instead of circles */
+.pfp { border-radius: 16px; }
+.pfp:hover, .pfp.on { border-radius: 14px; }
+
+/* Header: no hard divider */
+main > header { border-bottom: 1px solid var(--edge); }
+#title { font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+
+/* Fields: hairline border, accent glow on focus, custom select arrow */
+input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), select, textarea { border: 1px solid var(--edge); transition: border-color var(--speed), box-shadow var(--speed); }
+input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):hover, select:hover, textarea:hover { border-color: var(--edge-h); }
+input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: var(--glow); }
+select { appearance: none; padding-right: 30px; cursor: pointer;
+  background: var(--input) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b9099' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center/14px; }
+
+/* Buttons: soft surface, subtle depth on primary */
+button:not(.icon):not(.pfp):not(.switch) { border-radius: 10px; }
+button.primary { box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 4px 14px color-mix(in srgb, var(--accent) 28%, transparent); }
+button.primary:hover { box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 6px 18px color-mix(in srgb, var(--accent) 38%, transparent); }
+
+/* Mod rows: glassy cards with hairline edge, gentle lift */
+.mod { background: color-mix(in srgb, var(--card) 70%, transparent); border: 1px solid var(--edge); border-radius: 14px; }
+.mod:hover { background: var(--card); border-color: var(--edge-h); box-shadow: var(--lift); }
+.mod img, .mod .noicon { border-radius: 12px; box-shadow: 0 0 0 1px var(--edge); }
+.mod .noicon { background: var(--tint); color: var(--accent); }
+.tag { border-radius: 999px; padding: 1px 8px; font-weight: 600; background: color-mix(in srgb, var(--text) 9%, transparent); }
+.chip { border-radius: 999px !important; border-color: var(--edge); background: transparent; }
+.chip:hover { border-color: var(--edge-h); color: var(--text); }
+
+/* Dialogs and menus: blurred backdrop, hairline edge */
+dialog { border: 1px solid var(--edge); border-radius: 20px; box-shadow: 0 24px 64px rgba(0,0,0,.45); }
+dialog::backdrop { background: rgba(0,0,0,.55); backdrop-filter: blur(6px); }
+#settingsDlg { border-radius: 16px; }
+.setcard { border: 1px solid var(--edge); }
+#ctx, #tip { border: 1px solid var(--edge); }
+
+/* Thin rounded scrollbars that only show their thumb */
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 18%, transparent); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--text) 30%, transparent); }
