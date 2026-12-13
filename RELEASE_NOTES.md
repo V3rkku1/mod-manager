@@ -1,4 +1,4 @@
-## What's new in 0.45.1
+## What's new in 0.45.2
 
 **Deadlock**
-- Fixed: Deploy put the addons line at the top of `gameinfo.gi`, above the game's language folders. It now goes right above `Game citadel`, where modding guides put it. If your file still has the line at the top, the next Deploy moves it.
+- Fixed: Deadlock said it could not find the default keybinds after Deploy. The game used the addons folder as its own folder, because `gameinfo.gi` has no `Mod` or `Write` line. Deploy now adds `Mod citadel` and `Write citadel` above the addons line, as Deadlock Mod Manager does. Press Deploy or Play once to fix your file.
