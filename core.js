@@ -201,9 +201,11 @@ const PRESETS = [
 function deadlockGameinfo(addons) {
   const f = path.join(addons, '..', 'gameinfo.gi'); let s
   try { s = fs.readFileSync(f, 'utf8') } catch { return false }
-  if (/^[ \t]*"?Game"?[ \t]+"?citadel\/addons"?/m.test(s)) return true
-  const nl = s.includes('\r\n') ? '\r\n' : '\n', t = s.replace(/(SearchPaths\s*\{[ \t]*\r?\n)/, `$1\t\t\tGame\t\t\t\tcitadel/addons${nl}`)
-  if (t === s) return false
+  // Goes right above "Game citadel" as modding guides show: older versions put it first, above Game_Language, so it is moved.
+  const rest = s.replace(/^[ \t]*"?Game"?[ \t]+"?citadel\/addons"?[ \t]*\r?\n/gm, '')
+  const t = rest.replace(/^([ \t]*)Game([ \t]+)citadel([ \t]*\r?\n)/m, '$1Game$2citadel/addons$3$&')
+  if (t === rest) return false
+  if (t === s) return true
   if (!fs.existsSync(f + '.mm-backup')) fs.copyFileSync(f, f + '.mm-backup')
   writeAtomic(f, t)
   return true
