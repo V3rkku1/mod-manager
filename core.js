@@ -201,9 +201,11 @@ const PRESETS = [
 function deadlockGameinfo(addons) {
   const f = path.join(addons, '..', 'gameinfo.gi'); let s
   try { s = fs.readFileSync(f, 'utf8') } catch { return false }
-  // Goes right above "Game citadel" as modding guides show: older versions put it first, above Game_Language, so it is moved.
+  // With no Mod/Write lines the engine uses the first Game path for both, so addons first made Deadlock look for its own
+  // files (default keybinds) there. Mod/Write citadel pin them, as Deadlock Mod Manager does; older lines are moved.
   const rest = s.replace(/^[ \t]*"?Game"?[ \t]+"?citadel\/addons"?[ \t]*\r?\n/gm, '')
-  const t = rest.replace(/^([ \t]*)Game([ \t]+)citadel([ \t]*\r?\n)/m, '$1Game$2citadel/addons$3$&')
+  const t = rest.replace(/^([ \t]*)Game([ \t]+)citadel([ \t]*\r?\n)/m, (line, ind, gap, end) => ['Mod', 'Write']
+    .filter(k => !new RegExp(`^[ \\t]*"?${k}"?[ \\t]`, 'm').test(rest)).map(k => `${ind}${k}${gap}citadel${end}`).join('') + `${ind}Game${gap}citadel/addons${end}${line}`)
   if (t === rest) return false
   if (t === s) return true
   if (!fs.existsSync(f + '.mm-backup')) fs.copyFileSync(f, f + '.mm-backup')
