@@ -96,7 +96,7 @@ let srvState = {} // running servers: { pid: { online, players } }
 // Live-share gist id (32 hex) as F + 22 base64url characters; older ids use the long form.
 const followLink = h => /^[0-9a-f]{32}$/.test(h) ? LINK + 'F' + btoa(String.fromCharCode(...h.match(/../g).map(x => parseInt(x, 16)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : SITE + 'join.html#follow/' + h
 let selected = new Set()
-let setupLeft = 0, running = new Set(), status = {}, filterCache = {}, chips = new Set(), pages = 1, remembering = true
+let setupLeft = 0, running = new Set(), status = {}, filterCache = {}, chips = new Set(), chipSingle = false, pages = 1, remembering = true
 
 // Profile / tab switches render straight away (a page-wide View Transition used to add ~300 ms to each).
 function render() {
@@ -512,7 +512,8 @@ async function loadFilters() {
   const src = curSrc(), kind = $('#kind').value, key = `${cur.id}:${src}:${kind}`
   const f = filterCache[key] ??= await api.filters(cur.id, src, kind).catch(() => ({}))
   if (curSrc() !== src) return
-  $('#chips').innerHTML = (f.categories || []).map(c => `<button class="chip ${chips.has(c.id) ? 'on' : ''}" data-chip="${esc(c.id)}">${esc(c.name.replace(/-/g, ' '))}</button>`).join('')
+  chipSingle = !!f.single
+  $('#chips').innerHTML = (f.categories || []).map(c => `<button class="chip ${chips.has(c.id) ? 'on' : ''}" data-chip="${esc(c.id)}">${c.icon ? `<img src="${esc(c.icon)}" alt="">` : ''}${esc(c.name.replace(/-/g, ' '))}</button>`).join('')
   if ((f.categories || []).length > 12) $('#chips').insertAdjacentHTML('beforeend', `<button class="chip more" data-more>${$('#chips').classList.contains('open') ? 'Less' : 'More…'}</button>`)
   $('#chips').hidden = !f.categories?.length
   const sec = $('#section'), v = sec.value
@@ -713,7 +714,7 @@ $('#sort').onchange = $('#section').onchange = $('#env').onchange = () => search
 $('#kind').onchange = () => { chips.clear(); render() }
 $('#chips').onclick = e => {
   if (e.target.closest('[data-more]')) { $('#chips').classList.toggle('open'); e.target.textContent = $('#chips').classList.contains('open') ? 'Less' : 'More…'; return }
-  const c = e.target.closest('[data-chip]')?.dataset.chip; if (!c) return; chips.has(c) ? chips.delete(c) : chips.add(c); search() }
+  const c = e.target.closest('[data-chip]')?.dataset.chip; if (!c) return; chips.has(c) ? chips.delete(c) : (chipSingle && chips.clear(), chips.add(c)); search() }
 $('#allOff').onclick = () => run(async () => {
   const off = cur.mods.some(m => !m.disabled)
   setProfile(await api.setAllDisabled(cur.id, off)); showInstalled(); allOffLabel()
