@@ -14,7 +14,7 @@ const TS = 'https://thunderstore.io', MR = 'https://api.modrinth.com/v2'
 const GH_CLIENT_ID = process.env.MM_GITHUB_CLIENT_ID || 'Ov23liNhveRh6UJlNsFE'
 // Which sites each profile type can install from; first is the default.
 const SOURCES = { steam: ['workshop'], modio: ['modio'], thunderstore: ['thunderstore'], modrinth: ['modrinth', 'curseforge', 'github'], curseforge: ['curseforge'], nexus: ['nexus'], gamebanana: ['gamebanana'], terraria: ['workshop'] }
-const ID = { thunderstore: /^[\w.-]+-\w+$/, modrinth: /^\w+$/, curseforge: /^\d+$/, nexus: /^\d+$/, gamebanana: /^\d+$/, workshop: /^\d+$/, modio: /^\d+$/, github: /^[\w.+-]+$/ }
+const ID = { thunderstore: /^[\w.-]+-\w+$/, modrinth: /^\w+$/, curseforge: /^\d+$/, nexus: /^\d+$/, gamebanana: /^(sound-)?\d+$/, workshop: /^\d+$/, modio: /^\d+$/, github: /^[\w.+-]+$/ }
 const GAME = { steam: /^\d+$/, modio: /^\d+$/, thunderstore: /^[\w-]+$/, curseforge: /^\d+$/, nexus: /^\w+$/, gamebanana: /^\d+$/, terraria: /^terraria$/ }
 const VER = /^[\w.+-]+$/
 // Shared codes and files carry configs only: a .dll/.exe in one would run inside the game.
