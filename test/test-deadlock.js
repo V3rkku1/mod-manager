@@ -25,5 +25,16 @@ const read = f => fs.readFileSync(path.join(addons, f), 'utf8')
   p = await core.setDisabled(p.id, p.mods.find(m => m.name === 'B').id, true)
   await core.deploy(p.id)
   assert.equal(read('pak01_dir.vpk'), 'A'); assert(!fs.existsSync(path.join(addons, 'pak02_dir.vpk')), 'stale pak removed')
+  // One skin per hero: turning a skin on turns that hero's other skins off; other heroes and HUD mods stay as they are.
+  const pf = path.join(tmp, 'profiles', p.id, 'profile.json'), j = JSON.parse(fs.readFileSync(pf))
+  const skin = (id, cat) => ({ id, name: id, version: '1', src: 'gamebanana', files: [], cat })
+  const abrams = { id: '33306', name: 'Abrams', sup: 'Skins' }
+  j.mods = [skin('s1', abrams), skin('s2', abrams), skin('s3', { id: '33311', name: 'Haze', sup: 'Skins' }), skin('hud', { id: '31713', name: 'HUD' }), skin('hud2', { id: '31713', name: 'HUD' })]
+  fs.writeFileSync(pf, JSON.stringify(j))
+  const on = q => q.mods.filter(m => !m.disabled).map(m => m.id).join()
+  let q = await core.setDisabled(p.id, 's2', false)
+  assert.equal(on(q), 's2,s3,hud,hud2', 'other Abrams skin off, rest untouched')
+  q = await core.setDisabled(p.id, 's1', false)
+  assert.equal(on(q), 's1,s3,hud,hud2', 'switching skins')
   console.log('deadlock ok')
 })().catch(e => { console.error(e); process.exit(1) })

@@ -90,7 +90,7 @@ const avatar = p => p.icon ? `<img src="${esc(p.icon)}" alt="">` : p.type === 'm
 const hours = s => s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m` : `${Math.floor(s / 60)}m`
 const ago = t => { const m = (Date.now() - t) / 60e3; return m < 60 ? 'just now' : m < 1440 ? `${Math.round(m / 60)}h ago` : m < 2 * 1440 ? 'yesterday' : `${Math.round(m / 1440)}d ago` }
 const meta = p => (p.type === 'modrinth' ? `Minecraft ${p.mc.version} · ${p.mc.loader}` : `${p.gameName || p.game} · ${SRC[p.type]}`) + (p.playtime ? ` · ${hours(p.playtime)} played` : '') + (p.lastPlayed ? ` · last ${ago(p.lastPlayed)}` : '')
-const TITLES = { browse: ['Browse', 'compass'], installed: ['Installed', 'package'], share: ['Share', 'share'], collections: ['Collections', 'package'], configs: ['Configs', 'wrench'], worlds: ['Worlds', 'globe'], logs: ['Logs', 'terminal'], server: ['Server', 'server'], options: ['Options', 'sliders'] }
+const TITLES = { heroes: ['Heroes', 'user'], browse: ['Browse', 'compass'], installed: ['Installed', 'package'], share: ['Share', 'share'], collections: ['Collections', 'package'], configs: ['Configs', 'wrench'], worlds: ['Worlds', 'globe'], logs: ['Logs', 'terminal'], server: ['Server', 'server'], options: ['Options', 'sliders'] }
 const SITE = 'https://v3rkku1.github.io/mod-manager/', LINK = SITE + 'j#'
 let srvState = {} // running servers: { pid: { online, players } }
 // Live-share gist id (32 hex) as F + 22 base64url characters; older ids use the long form.
@@ -368,11 +368,13 @@ function renderMain() {
   const mc = cur.type === 'modrinth'
   document.body.classList.toggle('mc', mc)
   document.body.classList.toggle('steamgame', cur.type === 'steam') // Steam keeps the mods: no target folder, no Deploy
+  document.body.classList.toggle('deadlock', isDeadlock(cur))
   document.body.classList.toggle('hascfg', ['modrinth', 'thunderstore', 'terraria'].includes(cur.type)) // games whose config folder the app knows
   document.body.classList.toggle('mc-banner', mc && !cur.banner)
   document.body.classList.toggle('mr', mc && curSrc() === 'modrinth' && !['following'].includes($('#kind').value))
   $('#kind option[value=following]').hidden = curSrc() !== 'modrinth'
-  if (!mc && !['browse', 'installed', 'share', 'options', ...(cur.type === 'steam' ? ['collections'] : []), ...(document.body.classList.contains('hascfg') ? ['configs'] : [])].includes(tab)) tab = 'browse'
+  if (tab === 'heroes' && !isDeadlock(cur)) tab = 'browse'
+  if (!mc && !['browse', 'installed', 'heroes', 'share', 'options', ...(cur.type === 'steam' ? ['collections'] : []), ...(document.body.classList.contains('hascfg') ? ['configs'] : [])].includes(tab)) tab = 'browse'
   playButton()
   $('#banner').style.backgroundImage = cur.banner ? `url("${encodeURI(cur.banner)}")` : ''
   $('#pname').textContent = cur.name
@@ -397,7 +399,7 @@ function renderMain() {
   const list = $('#list'); list.replaceChildren(); list.classList.remove('enter'); void list.offsetWidth; list.classList.add('enter')
   // Tabs that load something show the same placeholder rows until it arrives (a sync tab replaces it before any paint).
   if (!['browse', 'installed'].includes(tab)) list.innerHTML = '<div class="skel"></div>'.repeat(4)
-  ;({ browse: search, installed: showInstalled, share: showShare, collections: showCollections, configs: showConfigs, worlds: showWorlds, logs: showLogs, server: showServer, options: showOptions })[tab]()
+  ;({ heroes: showHeroes, browse: search, installed: showInstalled, share: showShare, collections: showCollections, configs: showConfigs, worlds: showWorlds, logs: showLogs, server: showServer, options: showOptions })[tab]()
   remember()
 
 }
@@ -460,6 +462,35 @@ const row = (m, needs) => {
     <input type="checkbox" class="switch" data-act="enable" title="Enabled" ${m.disabled ? '' : 'checked'}>
   </div></div>`
 }
+
+// Deadlock (GameBanana): the Heroes tab. Every hero with your mods for them; a hero opens those mods and a link to find more.
+const isDeadlock = p => p?.type === 'gamebanana' && String(p.game) === '20948'
+let heroSel = null
+async function showHeroes() {
+  const id = cur.id
+  const [f, p] = await Promise.all([api.filters(id, 'gamebanana').catch(() => ({})), run(() => api.modCats(id))])
+  if (cur?.id !== id || tab !== 'heroes') return
+  if (p) setProfile(p)
+  const heroes = f.categories || [], of = h => cur.mods.filter(m => m.cat?.id === h.id), h = heroes.find(x => x.id === heroSel)
+  if (!h) {
+    heroSel = null
+    const other = cur.mods.filter(m => !heroes.some(x => x.id === m.cat?.id)).length
+    $('#list').innerHTML = (heroes.length ? `<div class="hgrid">${heroes.map(x => { const ms = of(x), on = ms.find(m => !m.disabled)
+      return `<button class="htile ${ms.length ? 'has' : ''}" data-hero="${esc(x.id)}">${x.icon ? `<img src="${esc(x.icon)}" alt="">` : ''}<b>${esc(x.name)}</b>
+        <small>${on ? esc(on.name) : ms.length ? 'All off' : 'No mods'}</small>${ms.length ? `<em>${ms.length}</em>` : ''}</button>` }).join('')}</div>
+      ${other ? `<p class="muted small center">${other} other mod${other > 1 ? 's' : ''} (HUD, maps, sounds…) are in Installed.</p>` : ''}`
+      : `<div class="hint">${ic('alert')}Couldn't load the heroes from GameBanana.</div>`)
+    return
+  }
+  const ms = of(h)
+  $('#list').innerHTML = `<div class="hhead"><button class="icon" data-hero="" title="All heroes">${ic('x')}</button>${h.icon ? `<img src="${esc(h.icon)}" alt="">` : ''}<h3>${esc(h.name)}</h3>
+    <span class="muted small">${ms.length ? 'One skin at a time: turning one on turns the others off.' : 'No mods for this hero yet.'}</span>
+    <button class="primary" data-herofind="${esc(h.id)}">${ic('search')} Find ${esc(h.name)} mods</button></div>` + ms.map(m => row(m, neededBy())).join('')
+}
+$('#list').addEventListener('click', e => {
+  const b = e.target.closest('[data-hero]'); if (b) return heroSel = b.dataset.hero || null, showHeroes()
+  const f = e.target.closest('[data-herofind]'); if (f) { chips.clear(); chips.add(f.dataset.herofind); $('#section').value = ''; $('#q').value = ''; tab = 'browse'; render() }
+})
 
 // Search results are cached for 3 minutes and the next page is prefetched, so paging and tab switches are instant.
 const searchCache = new Map()
@@ -810,6 +841,7 @@ $('#list').onclick = async e => {
   if (cur?.id !== id) return
   updateBadges()
   if (tab === 'installed') return showInstalled(), remove && askOrphans()
+  if (tab === 'heroes') return showHeroes()
   b.disabled = false
   b.classList.toggle('done', !remove)
   b.innerHTML = remove ? `${ic('download')} Install` : installedBtn
@@ -821,7 +853,11 @@ $('#list').onchange = async e => {
   // Shown at once; put back if saving fails.
   const el = e.target.closest('.mod'), on = e.target.checked; el.classList.toggle('off', !on)
   const p = await run(() => api.setDisabled(cur.id, el.dataset.id, !on))
-  if (p) setProfile(p); else el.classList.toggle('off', on), e.target.checked = !on
+  if (!p) return el.classList.toggle('off', on), e.target.checked = !on
+  setProfile(p)
+  // Deadlock turns a hero's other skins off: show that on the rows already drawn.
+  for (const r of document.querySelectorAll('#list .mod[data-id]')) { const sw = r.querySelector('[data-act=enable]'), m = p.mods.find(m => m.id === r.dataset.id); if (sw && m) sw.checked = !m.disabled, r.classList.toggle('off', !!m.disabled) }
+  if (tab === 'heroes' && !heroSel) showHeroes()
 }
 
 // Mod details

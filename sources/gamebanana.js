@@ -3,6 +3,8 @@ const GB = 'https://gamebanana.com/apiv11'
 const SORT = { popular: 'Generic_MostDownloaded', updated: 'Generic_LatestModified', newest: 'Generic_Newest' }
 const img = m => { const i = m._aPreviewMedia?._aImages?.[0]; return i && `${i._sBaseUrl}/${i._sFile220 || i._sFile}` }
 const card = m => ({ id: String(m._idRow), title: m._sName, author: m._aSubmitter?._sName, desc: m._aRootCategory?._sName || '', icon: img(m), tags: m._aSubCategory?._sName ? [m._aSubCategory._sName] : [] })
+// Category (Deadlock: the hero) and its parent (Skins), kept on the installed mod.
+const catOf = m => m._aCategory && { id: String(m._aCategory._idRow), name: m._aCategory._sName, sup: m._aSuperCategory?._sName }
 const cats = q => json(`${GB}/Mod/Categories?${q}&_sSort=a_to_z`)
 
 module.exports = ({ files }) => {
@@ -37,8 +39,11 @@ module.exports = ({ files }) => {
       if (!f) throw new Error(`${m._sName} has no downloadable files`)
       const out = []
       for (const [rel, d] of Object.entries(await extract(f._sFile, await bytes(f._sDownloadUrl)))) write(files(p), rel, d), out.push(rel)
-      return { mod: { id: String(id), name: m._sName, version: f._sVersion || m._sVersion || f._sFile, vid: String(f._idRow), icon: img(m), files: out }, deps: [] }
+      return { mod: { id: String(id), name: m._sName, version: f._sVersion || m._sVersion || f._sFile, vid: String(f._idRow), icon: img(m), files: out, cat: catOf(m) }, deps: [] }
     },
+
+    // Category of an installed mod, for mods installed before it was saved (Deadlock: the hero).
+    cat: async id => catOf(await profile(id)),
 
     latest: async (p, mod) => { const m = await profile(mod.id), f = newest(m)[0]; return f && { version: f._sVersion || m._sVersion || f._sFile, vid: String(f._idRow) } },
 

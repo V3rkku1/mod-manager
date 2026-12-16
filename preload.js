@@ -3,7 +3,7 @@ const names = ['listProfiles', 'getProfile', 'createProfile', 'updateProfile', '
   'games', 'modpacks', 'modpackVersions', 'installModpack', 'modpackUpdate', 'updateModpack', 'cfNeeds', 'cfNeedsInstall', 'mcVersions', 'search', 'details', 'pageUrl', 'install', 'uninstall', 'setDisabled', 'checkUpdates', 'update', 'updateMany',
   'deploy', 'findGame', 'launch', 'exportCode', 'exportR2', 'exportFile', 'importFile', 'importCode', 'handleNxm',
   'accounts', 'loginStart', 'loginFinish', 'loginCancel', 'loginWindow', 'setActiveAccount', 'removeAccount', 'running', 'getLog', 'stop', 'play', 'repair',
-  'worlds', 'logFiles', 'readLog', 'addLocal', 'exportMrpack', 'importInstance', 'duplicate', 'unlinkPack', 'splitPack', 'setAllDisabled', 'filters',
+  'worlds', 'logFiles', 'readLog', 'addLocal', 'exportMrpack', 'importInstance', 'duplicate', 'unlinkPack', 'splitPack', 'setAllDisabled', 'modCats', 'filters',
   'updateMod', 'orphans', 'conflicts', 'preview', 'sync', 'publish', 'follow', 'unfollow', 'checkFollow', 'analyzeCrash', 'javaList',
   'serverStatus', 'serversState', 'serverMods', 'setServerMod', 'packMods', 'packModSet', 'packModRemove', 'packModAdd', 'serverCmd', 'serverStop', 'serverStart', 'serverShare', 'inviteCode', 'serverRestart', 'serverProps', 'setServerProps',
   'serverPlayers', 'playerAction', 'backups', 'backup', 'restoreBackup', 'deleteBackup',

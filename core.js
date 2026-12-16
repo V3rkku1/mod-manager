@@ -586,9 +586,17 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const KEEP = ['disabled', 'pinned', 'note', 'auto', 'channel']
   const chanVid = async (p, m) => m.channel ? (await S[srcOf(p, m)].latest(p, m))?.vid ?? null : null
   // Replacing a mod keeps the old files aside until the new version is in, so a failed download never loses the mod.
+  // Deadlock: two skins for one hero clash in game, so turning one on turns that hero's other skins off.
+  const DEADLOCK_GB = '20948'
+  const oneSkin = (p, m) => {
+    if (p.type !== 'gamebanana' || String(p.game) !== DEADLOCK_GB || !m || m.disabled || m.cat?.sup !== 'Skins') return
+    const off = p.mods.filter(o => o !== m && !o.disabled && o.cat?.id === m.cat.id)
+    off.forEach(o => o.disabled = true)
+    if (off.length) emit('toast', { pid: p.id, text: `Turned off ${off.map(o => o.name).join(', ')}: one ${m.cat.name} skin at a time` })
+  }
   const install = async (pid, src, id, vid, nxm, deps = true) => {
     const old = load(pid).mods.find(m => m.id === id)
-    if (!old) { const p = load(pid), warn = await installMod(p, src, id, vid, deps, nxm); return fomodOut({ ...p, warn }) }
+    if (!old) { const p = load(pid), warn = await installMod(p, src, id, vid, deps, nxm); oneSkin(p, p.mods.find(m => m.id === id)); save(p); return fomodOut({ ...p, warn }) }
     const p0 = load(pid), stash = path.join(dir(pid), '.stash'), moved = []
     fs.rmSync(stash, { recursive: true, force: true })
     for (const f of old.files) {
@@ -1874,6 +1882,14 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
 
     install,
     uninstall,
+    // GameBanana mods installed before their category was saved get it now (Deadlock Heroes tab counts mods per hero).
+    modCats: async pid => {
+      const p = load(pid), miss = p.mods.filter(m => m.src === 'gamebanana' && !m.cat)
+      if (!miss.length) return p
+      const got = new Map(); await pool(miss, 6, m => S.gamebanana.cat(m.id).then(c => got.set(m.id, c || null), () => {}))
+      const q = load(pid); for (const m of q.mods) if (got.has(m.id)) m.cat = got.get(m.id) || { none: true } // none: not asked again
+      return save(q)
+    },
     setAllDisabled: (pid, disabled) => {
       const p = load(pid)
       p.mods.forEach(m => m.disabled = !!disabled || undefined)
@@ -1882,6 +1898,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     setDisabled: (pid, id, disabled) => {
       const p = load(pid), m = p.mods.find(m => m.id === id)
       if (m) m.disabled = !!disabled
+      oneSkin(p, m)
       return save(p)
     },
     // Returns { [modId]: newVersion } for mods with a newer compatible release.
