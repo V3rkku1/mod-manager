@@ -201,9 +201,13 @@ const PRESETS = [
 function deadlockGameinfo(addons) {
   const f = path.join(addons, '..', 'gameinfo.gi'); let s
   try { s = fs.readFileSync(f, 'utf8') } catch { return false }
-  if (/^[ \t]*"?Game"?[ \t]+"?citadel\/addons"?/m.test(s)) return true
-  const nl = s.includes('\r\n') ? '\r\n' : '\n', t = s.replace(/(SearchPaths\s*\{[ \t]*\r?\n)/, `$1\t\t\tGame\t\t\t\tcitadel/addons${nl}`)
-  if (t === s) return false
+  // With no Mod/Write lines the engine uses the first Game path for both, so addons first made Deadlock look for its own
+  // files (default keybinds) there. Mod/Write citadel pin them, as Deadlock Mod Manager does; older lines are moved.
+  const rest = s.replace(/^[ \t]*"?Game"?[ \t]+"?citadel\/addons"?[ \t]*\r?\n/gm, '')
+  const t = rest.replace(/^([ \t]*)Game([ \t]+)citadel([ \t]*\r?\n)/m, (line, ind, gap, end) => ['Mod', 'Write']
+    .filter(k => !new RegExp(`^[ \\t]*"?${k}"?[ \\t]`, 'm').test(rest)).map(k => `${ind}${k}${gap}citadel${end}`).join('') + `${ind}Game${gap}citadel/addons${end}${line}`)
+  if (t === rest) return false
+  if (t === s) return true
   if (!fs.existsSync(f + '.mm-backup')) fs.copyFileSync(f, f + '.mm-backup')
   writeAtomic(f, t)
   return true
