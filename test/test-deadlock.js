@@ -25,6 +25,10 @@ const read = f => fs.readFileSync(path.join(addons, f), 'utf8')
   p = await core.setDisabled(p.id, p.mods.find(m => m.name === 'B').id, true)
   await core.deploy(p.id)
   assert.equal(read('pak01_dir.vpk'), 'A'); assert(!fs.existsSync(path.join(addons, 'pak02_dir.vpk')), 'stale pak removed')
+  // Deploy automatically (default on for Deadlock): turning B back on reaches the game folder without Deploy.
+  p = await core.setDisabled(p.id, p.mods.find(m => m.name === 'B').id, false)
+  await new Promise(r => setTimeout(r, 2500))
+  assert(fs.existsSync(path.join(addons, 'pak02_dir.vpk')), 'deployed by itself after a change')
   // One skin per hero: turning a skin on turns that hero's other skins off; other heroes and HUD mods stay as they are.
   const pf = path.join(tmp, 'profiles', p.id, 'profile.json'), j = JSON.parse(fs.readFileSync(pf))
   const skin = (id, cat) => ({ id, name: id, version: '1', src: 'gamebanana', files: [], cat })

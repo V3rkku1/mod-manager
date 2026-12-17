@@ -53,6 +53,7 @@ async function pingMc(address, timeout = 8000) {
 }
 // Same size and modification time (or the same hard link): treated as the same file, so it isn't copied again.
 const sameFile = (a, b) => { try { const x = fs.statSync(a), y = fs.statSync(b); return x.size === y.size && (x.ino === y.ino || x.mtimeMs === y.mtimeMs) } catch { return false } }
+const DEADLOCK_GB = '20948' // Deadlock's game id on GameBanana
 const writeAtomic = (file, text) => { fs.writeFileSync(file + '.tmp', text); fs.renameSync(file + '.tmp', file) }
 const cfgedit = require('./cfgedit')
 // A zip/jar without its end record was cut off mid-download (or damaged on disk). Cached per file version (size + time).
@@ -332,9 +333,15 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     }
     return structuredClone(c.p)
   }
+  const autoT = {}, deployKey = p => JSON.stringify(p.mods.map(m => [m.id, !m.disabled, m.vid ?? m.version, m.files?.length]))
   const save = p => {
     for (const m of p.mods || []) m.added ||= Date.now() // Installed tab "Newest first"
     writeAtomic(path.join(dir(p.id), 'profile.json'), JSON.stringify(p, null, 1))
+    // Deploy automatically (Options; on by default for Deadlock): the game folder follows every mod change, so a game
+    // started from Steam, not Play, also has them. Deploy's own save stores the key, so it doesn't trigger itself.
+    if (p.target && !['steam', 'modrinth'].includes(p.type) && (p.autoDeploy ?? (p.type === 'gamebanana' && String(p.game) === DEADLOCK_GB)) && p.deployedKey !== deployKey(p)) {
+      clearTimeout(autoT[p.id]); autoT[p.id] = setTimeout(() => serialDeploy(p.id).catch(e => emit('toast', { pid: p.id, error: true, text: `Automatic deploy failed: ${e.message}` })), 1500)
+    }
     // Live share: changes reach friends only when the owner presses Send update, and friends only when they press Sync.
     // Shared group: push my mod changes to the group (debounced); syncs themselves don't re-trigger.
     if (p.shared && !inGroupSync[p.id] && modsKey(p) !== p.shared.key) {
@@ -587,7 +594,6 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const chanVid = async (p, m) => m.channel ? (await S[srcOf(p, m)].latest(p, m))?.vid ?? null : null
   // Replacing a mod keeps the old files aside until the new version is in, so a failed download never loses the mod.
   // Deadlock: two skins for one hero clash in game, so turning one on turns that hero's other skins off.
-  const DEADLOCK_GB = '20948'
   const oneSkin = (p, m) => {
     if (p.type !== 'gamebanana' || String(p.game) !== DEADLOCK_GB || !m || m.disabled || m.cat?.sup !== 'Skins') return
     const off = p.mods.filter(o => o !== m && !o.disabled && o.cat?.id === m.cat.id)
@@ -1182,6 +1188,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
     const g = !vanilla && on.length && gameAt(p.target)
     if (g) { if (p.gameBuild && p.gameBuild !== g.buildid) emit('toast', { pid: p.id, updates: true, text: `${g.name} was updated by Steam since you last played. If it crashes, update your mods or turn off the ones not updated yet.` }); p.gameBuild = g.buildid }
     p.extra = [] // shared configs apply once; afterwards the game's own files win
+    p.deployedKey = deployKey(p) // also after Play without mods: automatic deploy waits for the next real change
     return save(p)
   }
 
@@ -1786,6 +1793,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       if ('icon' in patch) p.icon = url(patch.icon)
       if ('group' in patch) p.group = String(patch.group || '').slice(0, 30) || undefined
       if ('backupWorlds' in patch) p.backupWorlds = !!patch.backupWorlds
+      if ('autoDeploy' in patch) p.autoDeploy = !!patch.autoDeploy
       if ('ignored' in patch) p.ignored = [].concat(patch.ignored || []).map(String).slice(0, 200)
       if (patch.launch) p.launch = cleanLaunch(patch.launch)
       return save(p)

@@ -1654,6 +1654,7 @@ async function showOptions() {
   const o = cur.launch || {}
   if (cur.type !== 'modrinth') return $('#list').innerHTML = `<form class="opts" id="optsForm">
     <label>LAUNCH OPTIONS <span class="muted small">(Steam, used by Play)</span><input name="args" value="${esc(o.args || '')}" placeholder="-windowed -nosplash"></label>
+    ${cur.type === 'steam' ? '' : `<label class="check"><input type="checkbox" id="autoDep" class="switch" ${cur.autoDeploy ?? isDeadlock(cur) ? 'checked' : ''}> Deploy automatically after every change <span class="muted small">(so starting the game from Steam has your mods too)</span></label>`}
     <div class="row">${vanillaBtn}</div></form>` + await gameExtras() + diskBox, showDisk()
   const [javas, ram] = await Promise.all([api.javaList().catch(() => []), api.serverStatus(cur.id).then(s => s.ram, () => 8192)])
   const size = o.fullscreen ? 'full' : o.width ? `${o.width}x${o.height || 480}` : '', sizes = { ...SIZES, ...(size in SIZES ? {} : { [size]: size.replace('x', ' × ') }) }
@@ -1726,7 +1727,9 @@ const saveOptions = async form => {
   const p = await run(() => api.updateProfile(cur.id, { launch: f })); if (p) setProfile(p), toast('Saved')
 }
 $('#list').addEventListener('submit', e => { if (e.target.id === 'optsForm') e.preventDefault(), saveOptions(e.target) })
-$('#list').addEventListener('change', e => { const f = e.target.closest('#optsForm'); if (f && !(e.target.id === 'javaPick' && e.target.value === 'custom')) saveOptions(f) })
+$('#list').addEventListener('change', async e => {
+  if (e.target.id === 'autoDep') { const p = await run(() => api.updateProfile(cur.id, { autoDeploy: e.target.checked })); if (p) setProfile(p), toast(e.target.checked ? 'Mods deploy by themselves after each change' : 'Press Deploy or Play to update the game folder'); return }
+  const f = e.target.closest('#optsForm'); if (f && !(e.target.id === 'javaPick' && e.target.value === 'custom')) saveOptions(f) })
 $('#list').addEventListener('input', e => { if (e.target.name === 'maxMem' && e.target.closest('#optsForm')) $('#memOut').textContent = memText(+e.target.value) })
 
 
