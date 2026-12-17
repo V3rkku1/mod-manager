@@ -1,7 +1,13 @@
-## What's new in 0.46.0
+## What's new in 0.47.0
 
-**Deadlock: find mods by hero**
-- Browse shows every hero as a chip with their icon. Pick one to see only that hero's mods; click it again to see all mods.
-- The new section menu filters by category: Skins, HUD, Maps, Quality of Life/Fixes and more.
-- Each mod shows which hero it is for.
-- Other GameBanana games get the same section menu and chips, built from their own categories.
+**Deadlock**
+- New Heroes tab: every hero as a tile. Pick one to see their mods.
+- One skin per hero: turning on a skin turns off the other skin for that hero.
+- Search finds Sounds too, and pasting a GameBanana link (mods or sounds) finds it directly.
+- Browse shows big screenshots with likes, views and last update, plus a Top rated sort.
+- Sound mods play a preview in their details.
+- Auto deploy: changes to mods are deployed automatically, so the game is ready when you launch. Turn it off in the profile's options.
+
+**Faster start**
+- Fixed freezes shortly after start with many instances and shared groups. Mod files are fingerprinted in the background and remembered between starts.
+- Update checks run a few profiles at a time.
