@@ -1,12 +1,14 @@
 const { json, bytes, q, write, extract } = require('../lib')
 const GB = 'https://gamebanana.com/apiv11'
-const SORT = { popular: 'Generic_MostDownloaded', updated: 'Generic_LatestModified', newest: 'Generic_Newest' }
-const img = m => { const i = m._aPreviewMedia?._aImages?.[0]; return i && `${i._sBaseUrl}/${i._sFile220 || i._sFile}` }
+const SORT = { popular: 'Generic_MostDownloaded', updated: 'Generic_LatestModified', newest: 'Generic_Newest', rated: 'Generic_MostLiked' }
+const img = (m, size = '220') => { const i = m._aPreviewMedia?._aImages?.[0]; return i && `${i._sBaseUrl}/${i[`_sFile${size}`] || i._sFile}` }
 // Mods keep plain ids; Sounds (a separate GameBanana section, e.g. Deadlock voice and ability sounds) are "sound-<id>".
 const ref = id => /^sound-/.test(id) ? ['Sound', id.slice(6)] : ['Mod', String(id)]
 const idOf = m => (m._sModelName === 'Sound' ? 'sound-' : '') + m._idRow
-const card = m => ({ id: idOf(m), title: m._sName, author: m._aSubmitter?._sName, desc: m._aRootCategory?._sName || '', icon: img(m),
-  tags: [...m._sModelName === 'Sound' ? ['Sound'] : [], ...m._aSubCategory?._sName ? [m._aSubCategory._sName] : []] })
+// thumb: the larger screenshot, for grid views (Deadlock Browse).
+const card = m => ({ id: idOf(m), title: m._sName, author: m._aSubmitter?._sName, desc: m._aRootCategory?._sName || '', icon: img(m), thumb: img(m, '530'),
+  likes: m._nLikeCount, views: m._nViewCount, date: m._tsDateUpdated || m._tsDateModified || m._tsDateAdded,
+  tags: [...m._bIsObsolete ? ['Outdated'] : [], ...m._sModelName === 'Sound' ? ['Sound'] : [], ...m._aSubCategory?._sName ? [m._aSubCategory._sName] : []] })
 const LINK = /gamebanana\.com\/(mods|sounds)\/(\d+)/i
 // Category (Deadlock: the hero) and its parent (Skins), kept on the installed mod.
 const catOf = m => m._aCategory && { id: String(m._aCategory._idRow), name: m._aCategory._sName, sup: m._aSuperCategory?._sName }

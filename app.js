@@ -416,10 +416,11 @@ function updateBadges() {
 // { depId: [names of mods that need it] } in one pass (per-row filtering was O(n²) on big packs).
 const neededBy = () => { const o = {}; for (const x of cur.mods) for (const d of x.deps || []) (o[d] ||= []).push(x.name); return o }
 const installedBtn = `<span class="a">${ic('check')} Installed</span><span class="b">${ic('trash')} Remove</span>`
+// Deadlock Browse is a grid of large screenshots (thumb); other lists keep the small icon.
 const card = (m, src, installed) => `<div class="mod" data-id="${esc(m.id)}" data-src="${src}">
-  ${m.icon ? `<img src="${esc(m.icon)}" alt="" loading="lazy" decoding="async">` : `<div class="noicon">${esc([...m.title || '?'][0])}</div>`}
+  ${m.icon ? `<img src="${esc(m.thumb && isDeadlock(cur) ? m.thumb : m.icon)}" alt="" loading="lazy" decoding="async">` : `<div class="noicon">${esc([...m.title || '?'][0])}</div>`}
   <div class="body"><div class="top"><b>${esc(m.title)}</b>${m.author ? `<small>by ${esc(m.author)}</small>` : ''}
-  ${m.downloads != null ? `<small>${ic('download', 'i sm')} ${fmt(m.downloads)}</small>` : ''}${(m.tags || []).slice(0, 3).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div><p>${esc(m.desc)}</p></div>
+  ${m.downloads != null ? `<small>${ic('download', 'i sm')} ${fmt(m.downloads)}</small>` : ''}${m.likes ? `<small class="stat">${ic('heart', 'i sm')} ${fmt(m.likes)}</small>` : ''}${m.views ? `<small class="stat">${ic('eye', 'i sm')} ${fmt(m.views)}</small>` : ''}${m.date ? `<small class="stat" title="Last updated">${ago(m.date * 1000)}</small>` : ''}${(m.tags || []).slice(0, 3).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div><p>${esc(m.desc)}</p></div>
   <div class="actions">
     <button class="icon fav ${isFav(src, m.id) ? 'on' : ''}" data-act="fav" title="Favorite">${ic('star')}</button>
     <button class="icon" data-act="link" title="Open mod page">${ic('external')}</button>

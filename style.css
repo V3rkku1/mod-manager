@@ -1102,3 +1102,17 @@ dialog::backdrop { background: rgba(0,0,0,.55); backdrop-filter: blur(6px); }
 .hhead img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; opacity: 1; }
 .hhead h3 { color: var(--head); font-size: 20px; }
 .hhead .primary { margin-left: auto; }
+/* Deadlock Browse: a grid of large screenshots (skins are picked by look) */
+.mod .stat { display: inline-flex; align-items: center; gap: 3px; }
+body.deadlock main.browse #list { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); grid-auto-rows: max-content; gap: 12px; } /* tiles clip their zooming image, and clipped grid items would otherwise shrink to one row height */
+body.deadlock main.browse #list > :not(.mod) { grid-column: 1 / -1; }
+body.deadlock main.browse .mod { flex-direction: column; align-items: stretch; gap: 0; padding: 0; overflow: hidden; content-visibility: visible; }
+body.deadlock main.browse .mod > img, body.deadlock main.browse .mod > .noicon { width: 100%; height: auto; aspect-ratio: 16 / 10; border-radius: 0; box-shadow: none;
+  display: grid; place-items: center; font-size: 32px; transition: transform .3s ease, opacity .25s; }
+body.deadlock main.browse .mod:hover > img { transform: scale(1.04); }
+body.deadlock main.browse .mod .body { padding: 10px 12px 0; position: relative; background: inherit; }
+body.deadlock main.browse .mod .top { flex-wrap: wrap; row-gap: 4px; }
+body.deadlock main.browse .mod .top b { flex-basis: 100%; }
+body.deadlock main.browse .mod .actions { padding: 10px 12px 12px; background: inherit; position: relative; }
+body.deadlock main.browse .mod .actions .act { flex: 1; min-width: 0; }
+body.deadlock main.browse .mod .tag { background: var(--tint); color: var(--text); }
