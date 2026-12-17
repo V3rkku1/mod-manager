@@ -928,12 +928,17 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   } : null
   // Local jars (added as files, or downloaded on a site) never reach the group, so friends miss them and Minecraft refuses
   // to join ("mismatch"). The ones Modrinth knows (same SHA1) become normal Modrinth mods that sync like any other.
+  const notOnModrinth = new Set()
   async function identifyLocal(pid) {
     const p = load(pid), loc = p.mods.filter(m => m.src === 'local' && !m.pack && m.files.length === 1 && /^mods\/[^/]+\.jar$/i.test(m.files[0]))
     if (!loc.length) return
+    // Runs before every group sync (every 30 s): cached, chunked hashing, and jars Modrinth didn't know aren't asked again.
     const byHash = {}
-    for (const m of loc) try { byHash[crypto.createHash('sha1').update(fs.readFileSync(mf(p, m, m.files[0]))).digest('hex')] = m } catch {}
-    const vers = await json(`${MR}/version_files`, { 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ hashes: Object.keys(byHash), algorithm: 'sha1' }) }).catch(() => ({}))
+    for (const m of loc) try { const h = await fileShaAsync(mf(p, m, m.files[0])); if (!notOnModrinth.has(h)) byHash[h] = m } catch {}
+    if (!Object.keys(byHash).length) return
+    const vers = await json(`${MR}/version_files`, { 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ hashes: Object.keys(byHash), algorithm: 'sha1' }) }).catch(() => null)
+    if (!vers) return
+    for (const h of Object.keys(byHash)) if (!vers[h]) notOnModrinth.add(h)
     const ids = [...new Set(Object.values(vers).map(v => v.project_id))].filter(id => !p.mods.some(m => m.id === id))
     if (!ids.length) return
     const proj = Object.fromEntries((await json(`${MR}/projects?ids=${q(JSON.stringify(ids))}`).catch(() => [])).map(x => [x.id, x]))
@@ -1604,6 +1609,19 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
   const fileSha = f => { const st = fs.statSync(f), k = `${f}|${st.size}|${st.mtimeMs}`
     if (!shaCache.has(k)) { if (shaCache.size > 50000) shaCache.clear(); shaCache.set(k, crypto.createHash('sha1').update(fs.readFileSync(f)).digest('hex')) }
     return shaCache.get(k) }
+  // Same, read in chunks so the app keeps responding: the update check hashes every Minecraft jar of every profile, and
+  // reading them in one go froze the app for seconds with many big instances. Hashes are kept in jar-hashes.json, so
+  // a restart doesn't read every jar again.
+  const jarShaFile = path.join(root, '..', 'jar-hashes.json')
+  try { for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(jarShaFile, 'utf8')))) shaCache.set(k, v) } catch {}
+  let jarShaT
+  const fileShaAsync = async f => { const st = await fsp.stat(f), k = `${f}|${st.size}|${st.mtimeMs}`
+    if (!shaCache.has(k)) {
+      const h = crypto.createHash('sha1'); for await (const c of fs.createReadStream(f)) h.update(c)
+      if (shaCache.size > 50000) shaCache.clear(); shaCache.set(k, h.digest('hex'))
+      clearTimeout(jarShaT); jarShaT = setTimeout(() => fsp.writeFile(jarShaFile, JSON.stringify(Object.fromEntries([...shaCache].slice(-20000)))).catch(() => {}), 3000)
+    }
+    return shaCache.get(k) }
   // Keep our host lock fresh, but never take it over: two friends who started within the cloud/Syncthing delay both
   // hold a lock (Syncthing keeps the other as lock.sync-conflict-*.json). Then each is told; only the lock owner uploads.
   const beat = (pid, extra, log) => {
@@ -1917,7 +1935,7 @@ module.exports = (root, { emit = () => {}, encrypt = s => s, decrypt = s => s, s
       if (p.type === 'modrinth' && p.mc.loader !== 'vanilla') {
         const hashOf = {}
         for (const m of p.mods) if (srcOf(p, m) === 'modrinth' && !m.pinned && !m.channel && !m.pack && m.files.length === 1 && m.files[0].startsWith('mods/')) // channel: the batch can't filter by release type
-          try { hashOf[fileSha(mf(p, m, m.files[0]))] = m.id } catch {} // unchanged jars aren't read again
+          try { hashOf[await fileShaAsync(mf(p, m, m.files[0]))] = m.id } catch {} // unchanged jars aren't read again
         if (Object.keys(hashOf).length) {
           const r = await json(`${MR}/version_files/update`, { 'content-type': 'application/json' },
             { method: 'POST', body: JSON.stringify({ hashes: Object.keys(hashOf), algorithm: 'sha1', loaders: [p.mc.loader], game_versions: [p.mc.version] }) }).catch(() => null)

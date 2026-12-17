@@ -2191,7 +2191,9 @@ $('#favs').onclick = () => { favMode = !favMode; $('#favs').classList.toggle('on
 async function backgroundUpdates() {
   const auto = []
   // followed packs get versions from the owner
-  await Promise.all(profiles.filter(p => p.mods.some(m => m.src !== 'local') && !p.follow).map(async p => {
+  // Three profiles at a time: all at once (dozens of instances) flooded the mod sites and the app with requests.
+  const todo = profiles.filter(p => p.mods.some(m => m.src !== 'local') && !p.follow)
+  await Promise.all([0, 1, 2].map(async () => { for (let p; (p = todo.shift());) await (async p => {
     const r = await api.checkUpdates(p.id).catch(() => null)
     // Marketplace mods (your own repo) update by themselves; other sources only get a badge.
     for (const id of Object.keys(r || {})) {
@@ -2199,7 +2201,7 @@ async function backgroundUpdates() {
       if (m?.src === 'github' && await api.update(p.id, id).then(setProfile, () => false) !== false) delete r[id], auto.push(m.name)
     }
     if (r) updates[p.id] = r
-  }))
+  })(p) }))
   if (auto.length) try { new Notification('Mod Manager', { body: `Marketplace updated: ${[...new Set(auto)].join(', ')}`, silent: true }) } catch {}
   const friends = (await Promise.all(profiles.filter(p => p.follow).map(async p => (await api.checkFollow(p.id).catch(() => null))?.changed && p.name))).filter(Boolean)
   if (friends.length) try { new Notification('Mod Manager', { body: `Your friend updated ${friends.join(', ')}. It syncs by itself when you press Play.`, silent: true }) } catch {}
